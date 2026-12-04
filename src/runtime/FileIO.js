@@ -1,5 +1,7 @@
 // Director's FileIO Xtra. Files under `the moviePath` live in the player's
-// storage, which is the browser's localStorage in the player page.
+// storage, which is the browser's localStorage in the player page. Others are
+// the user's: kept in memory, and handed to the player's `saveFile` when
+// written and closed.
 
 // FileIO's status codes and their messages:
 const messages = {
@@ -15,11 +17,17 @@ export class FileIO {
     this.path = null
     this.text = ''
     this.position = 0
+    this.isChanged = false
     this.code = 0
   }
 
+  // The user's file dialog, which saves to the name it offers:
+  displaySave(/* title, */ _, name) {
+    return name
+  }
+
   createFile(path) {
-    const { storage } = this.player
+    const storage = this.getStorage(path)
     if (storage.getItem(path) === null) {
       storage.setItem(path, '')
       this.code = 0
@@ -30,7 +38,7 @@ export class FileIO {
 
   // Modes: 0 to read and write, 1 to read, 2 to write:
   openFile(path /* mode */) {
-    const text = this.player.storage.getItem(path)
+    const text = this.getStorage(path).getItem(path)
     if (text === null) {
       this.path = null
       this.code = -43
@@ -38,13 +46,18 @@ export class FileIO {
       this.path = path
       this.text = text
       this.position = 0
+      this.isChanged = false
       this.code = 0
     }
   }
 
   closeFile() {
-    if (this.path !== null) {
-      this.player.storage.setItem(this.path, this.text)
+    const { path, text, player } = this
+    if (path !== null) {
+      this.getStorage(path).setItem(path, text)
+      if (this.isChanged && !this.isStored(path)) {
+        player.saveFile(path, text)
+      }
       this.path = null
     }
   }
@@ -69,6 +82,7 @@ export class FileIO {
         text.slice(position + string.length)
       )
       this.position += string.length
+      this.isChanged = true
     } else {
       this.code = -38
     }
@@ -76,7 +90,7 @@ export class FileIO {
 
   delete() {
     if (this.path !== null) {
-      this.player.storage.removeItem(this.path)
+      this.getStorage(this.path).removeItem(this.path)
       this.path = null
     } else {
       this.code = -38
@@ -100,6 +114,14 @@ export class FileIO {
 
   setFilterMask(mask) {
     this.filterMask = mask
+  }
+
+  isStored(path) {
+    return path.startsWith(this.player.moviePath)
+  }
+
+  getStorage(path) {
+    return this.isStored(path) ? this.player.storage : this.player.userFiles
   }
 }
 

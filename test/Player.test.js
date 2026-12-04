@@ -121,3 +121,8 @@ test('takes passed events as unhandled', async () => {
   assert.equal(player.callHandler({ keyDown: () => pass }, 'keyDown'), false)
   assert.equal(player.callHandler({ keyDown: () => {} }, 'keyDown'), true)
 })
+
+test('tells the largest integer', async () => {
+  const { player } = await loadPlayer()
+  assert.equal(player.lingo.the.maxInteger, 2147483647)
+})

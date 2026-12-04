@@ -86,7 +86,8 @@ export class Player {
       render = () => {},
       alert = console.log,
       storage = createStorage(),
-      moviePath = ''
+      moviePath = '',
+      saveFile = () => {}
     } = {}
   ) {
     this.movie = movie
@@ -94,6 +95,9 @@ export class Player {
     this.alert = alert
     this.storage = storage
     this.moviePath = moviePath
+    this.saveFile = saveFile
+    // The files the user saves and opens, while the movie plays:
+    this.userFiles = createStorage()
     this.sprites = []
     this.spansById = new Map(movie.score.spans.map(span => [span.id, span]))
     this.spanIds = []
@@ -572,6 +576,7 @@ export class Player {
         settings.itemDelimiter = delimiter
       },
       runMode: 'Projector',
+      maxInteger: 2 ** 31 - 1,
       get moviePath() {
         return player.moviePath
       },

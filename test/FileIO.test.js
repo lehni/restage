@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { Player } from '../src/runtime/Player.js'
+import { createStorage } from '../src/runtime/FileIO.js'
 import { readMovie } from './corpus.js'
 
 async function createFile(options) {
@@ -53,4 +54,23 @@ test('keeps files in the storage it is given', async () => {
   file.writeString('ab')
   file.closeFile()
   assert.deepEqual([...items], [['/movie/a.txt', 'ab']])
+})
+
+test('saves user files on close', async () => {
+  const saved = []
+  const storage = createStorage()
+  const file = await createFile({
+    storage,
+    saveFile: (name, text) => saved.push([name, text])
+  })
+  const name = file.displaySave('Save', 'a.txt')
+  assert.equal(name, 'a.txt')
+  file.openFile(name, 0)
+  assert.equal(file.status(), -43)
+  file.createFile(name)
+  file.openFile(name, 2)
+  file.writeString('x')
+  file.closeFile()
+  assert.deepEqual(saved, [['a.txt', 'x']])
+  assert.equal(storage.getItem('a.txt'), null)
 })
