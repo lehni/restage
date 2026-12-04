@@ -2,6 +2,7 @@ import { Movie } from '../src/Movie.js'
 import { Stage } from '../src/Stage.js'
 import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
+import { readText, writeText } from '../src/bytes.js'
 
 // Browser keys as Mac key codes, which Lingo's `the keyCode` reports:
 const keyCodes = {
@@ -23,7 +24,36 @@ const movie = new Movie(new Uint8Array(await response.arrayBuffer()))
 const element = document.getElementById('stage')
 const player = await Player.load(movie, {
   render: () => stage.render(),
-  alert: text => window.alert(text)
+  alert: text => window.alert(text),
+  // Files next to the movie stay in the browser, the user's are downloaded
+  // and picked, in MacRoman as Director wrote them:
+  storage: localStorage,
+  moviePath: new URL('.', location.href).pathname,
+  saveFile: (name, text) => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([writeText(text)]))
+    link.download = name
+    link.click()
+    URL.revokeObjectURL(link.href)
+  },
+  openFile: mask =>
+    new Promise(resolve => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      // Only Windows masks name extensions, as in 'Text files,*.txt':
+      input.accept = (mask?.match(/\*\.\w+/g) ?? [])
+        .map(pattern => pattern.slice(1))
+        .join(',')
+      input.addEventListener('change', async () => {
+        const [file] = input.files
+        resolve({
+          name: file.name,
+          text: readText(new Uint8Array(await file.arrayBuffer()))
+        })
+      })
+      input.addEventListener('cancel', () => resolve(null))
+      input.click()
+    })
 })
 const stage = new Stage(player, element)
 
@@ -66,6 +96,15 @@ window.addEventListener('keydown', event => {
       keyCode: keyCode ?? 0,
       ...getModifiers(event)
     })
+  }
+})
+
+// Leaving the page quits the movie, which may save its files, so a page the
+// browser kept and shows again starts anew:
+window.addEventListener('pagehide', () => player.stop())
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    location.reload()
   }
 })
 

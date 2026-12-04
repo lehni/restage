@@ -182,8 +182,19 @@ export class Player {
     this.animationFrame = requestAnimationFrame(step)
   }
 
+  // Stop the movie as Director does when it quits: the sprites end, then the
+  // movie:
   stop() {
-    cancelAnimationFrame(this.animationFrame)
+    if (this.animationFrame !== undefined) {
+      cancelAnimationFrame(this.animationFrame)
+    }
+    for (const sprite of Object.values(this.sprites)) {
+      this.sendToSprite(sprite, 'endSprite')
+    }
+    if (this.frameScript) {
+      this.callHandler(this.frameScript, 'endSprite')
+    }
+    this.callHandler(this.lingo.movie, 'stopMovie')
   }
 
   // End the sprites whose span is over and begin the new ones, in channel
