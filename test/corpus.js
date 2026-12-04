@@ -1,0 +1,31 @@
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const home = homedir()
+const vectorama = join(home, 'Projects/Vectorama/vectorama_pres/Director')
+const lego = join(home, 'Work/2000/Lego Font Creator')
+const rubik = join(home, 'Work/2000/Rubik Maker')
+const reference = join(home, 'Projects/Vectorama/vectoram_2026')
+
+// The works Restage is built against. Private files, local to this machine.
+export const corpus = {
+  playground: join(vectorama, 'playground.dir'),
+  history: join(vectorama, 'history.dir'),
+  legoProjector: join(lego, 'lego_projector.dir'),
+  legoFlash: join(lego, 'lego.dir'),
+  legoShockwave: join(lego, 'lego_shockwave.dir'),
+  rubik: join(rubik, 'Rubik Maker.dir'),
+  rubikShockwave: join(rubik, 'Rubik Maker shockwave.dir'),
+  // The 2000–2001 saves are all XFIR, the MX 2004 re-saves are RIFX:
+  legoMx2004: join(lego, 'lego_projector_MX_2004.dir'),
+  rubikMx2004: join(rubik, 'Rubik Maker_MX_2004.dir')
+}
+
+// What the Python tools wrote for the playground, to compare against:
+export const pythonBitmaps = join(reference, 'assets/bitmaps')
+export const pythonScripts = join(reference, 'exports/playground/scripts')
+
+export function readMovie(key) {
+  return new Uint8Array(readFileSync(corpus[key]))
+}

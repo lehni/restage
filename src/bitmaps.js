@@ -1,0 +1,108 @@
+import { getPalette } from './palettes.js'
+
+export function decodeBitmap(movie, member) {
+  const { width, height } = member
+  const rgba = new Uint8ClampedArray(width * height * 4)
+  if (rgba.length) {
+    decodePixels(movie, member, rgba)
+  }
+  return { width, height, rgba }
+}
+
+function decodePixels(movie, member, rgba) {
+  const { container } = movie
+  const { width, height, depth, rowBytes } = member
+  const rows = unpack(
+    container.getChild(member.index, 'BITD'),
+    rowBytes * height
+  )
+  const setPixel = (x, y, r, g, b, a = 255) => {
+    const offset = (y * width + x) * 4
+    rgba[offset] = r
+    rgba[offset + 1] = g
+    rgba[offset + 2] = b
+    rgba[offset + 3] = a
+  }
+  if (depth <= 8) {
+    // Palette indices, packed MSB first. 1-bit bitmaps are black on white:
+    const palette = depth === 1
+      ? Uint8Array.of(255, 255, 255, 0, 0, 0)
+      : getPalette(movie, member.palette, depth)
+    const mask = (1 << depth) - 1
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const bit = x * depth
+        const byte = rows[y * rowBytes + (bit >> 3)]
+        const index = (byte >> (8 - depth - (bit & 7))) & mask
+        setPixel(
+          x, y,
+          palette[index * 3], palette[index * 3 + 1], palette[index * 3 + 2]
+        )
+      }
+    }
+  } else if (depth === 16) {
+    // Each row holds the high bytes of all pixels, then the low bytes, of
+    // xRRRRRGG GGGBBBBB colors:
+    const getChannel = value => (value << 3) | (value >> 2)
+    for (let y = 0; y < height; y++) {
+      const row = y * rowBytes
+      for (let x = 0; x < width; x++) {
+        const color = (rows[row + x] << 8) | rows[row + width + x]
+        setPixel(
+          x, y,
+          getChannel((color >> 10) & 31),
+          getChannel((color >> 5) & 31),
+          getChannel(color & 31)
+        )
+      }
+    }
+  } else if (depth === 32) {
+    // Each row holds the planes A, R, G and B one after the other:
+    for (let y = 0; y < height; y++) {
+      const row = y * rowBytes
+      for (let x = 0; x < width; x++) {
+        setPixel(
+          x, y,
+          rows[row + width + x],
+          rows[row + 2 * width + x],
+          rows[row + 3 * width + x],
+          rows[row + x]
+        )
+      }
+    }
+  } else {
+    throw new Error(`Unsupported bitmap depth: '${depth}'.`)
+  }
+  // An ALFA child carries a separate 8-bit alpha channel:
+  const alfa = container.getChild(member.index, 'ALFA')
+  if (alfa) {
+    const alpha = unpack(alfa, width * height)
+    for (let i = 0; i < width * height; i++) {
+      rgba[i * 4 + 3] = alpha[i]
+    }
+  }
+}
+
+function unpack(data, length) {
+  // Data that already has the full length is stored uncompressed, the rest is
+  // PackBits RLE: n < 128 copies n + 1 bytes, n > 128 repeats the next byte
+  // 257 - n times.
+  if (data.length === length) {
+    return data
+  } else {
+    const result = new Uint8Array(length)
+    let position = 0
+    for (let i = 0; i < data.length && position < length;) {
+      const count = data[i++]
+      if (count < 128) {
+        result.set(data.subarray(i, i + count + 1), position)
+        position += count + 1
+        i += count + 1
+      } else if (count > 128) {
+        result.fill(data[i++], position, position + 257 - count)
+        position += 257 - count
+      }
+    }
+    return result
+  }
+}

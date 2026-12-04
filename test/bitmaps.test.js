@@ -1,0 +1,100 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Movie } from '../src/Movie.js'
+import { decodeBitmap } from '../src/bitmaps.js'
+import { getPalette } from '../src/palettes.js'
+import { encodePng } from '../src/png.js'
+import { readMovie, pythonBitmaps } from './corpus.js'
+import { readPng } from './helpers/readPng.js'
+
+// The manifest still lists cursor bitmaps whose PNGs were deleted as
+// duplicates of assets/cursors, so only compare the ones that exist:
+const manifest = JSON.parse(
+  readFileSync(join(pythonBitmaps, 'manifest.json'), 'utf8')
+).filter(entry => existsSync(join(pythonBitmaps, entry.file)))
+const playground = new Movie(readMovie('playground'))
+
+function getMemberByIndex(movie, index) {
+  return movie.members.find(member => member.index === index)
+}
+
+function assertSameImage(movie, entry) {
+  const member = getMemberByIndex(movie, entry.member)
+  const decoded = decodeBitmap(movie, member)
+  const expected = readPng(join(pythonBitmaps, entry.file))
+  assert.equal(decoded.width, expected.width, entry.name)
+  assert.equal(decoded.height, expected.height, entry.name)
+  assert.deepEqual(decoded.rgba, expected.rgba, entry.name)
+}
+
+test('matches the Python bitmaps', () => {
+  const entries = manifest.filter(entry => [1, 32].includes(entry.depth))
+  assert.equal(entries.length, 14)
+  for (const entry of entries) {
+    assertSameImage(playground, entry)
+  }
+})
+
+test('grayscale palette', () => {
+  const entries = manifest.filter(entry => entry.depth === 8)
+  assert.equal(entries.length, 22)
+  for (const entry of entries) {
+    const member = getMemberByIndex(playground, entry.member)
+    assert.deepEqual(member.palette, { castLib: -1, id: -2 })
+    assertSameImage(playground, entry)
+  }
+})
+
+test('member palette', () => {
+  const movie = new Movie(readMovie('legoProjector'))
+  const bitmaps = movie.members.filter(
+    member => member.type === 'bitmap' && member.depth === 8
+  )
+  assert.equal(bitmaps.length, 2)
+  for (const bitmap of bitmaps) {
+    assert.equal(bitmap.palette.id, 42)
+    assert.equal(movie.getMember(42).type, 'palette')
+    assert.equal(getPalette(movie, bitmap.palette).length, 768)
+  }
+})
+
+test('all depths', () => {
+  for (const key of ['legoProjector', 'rubik']) {
+    const movie = new Movie(readMovie(key))
+    const depths = new Set()
+    for (const member of movie.members) {
+      if (member.type === 'bitmap') {
+        const { width, height, rgba } = decodeBitmap(movie, member)
+        assert.equal(rgba.length, width * height * 4, member.name)
+        depths.add(member.depth)
+      }
+    }
+    assert.deepEqual(
+      [...depths].sort((a, b) => a - b),
+      key === 'rubik' ? [1, 8, 16, 32] : [1, 2, 4, 8, 32]
+    )
+  }
+})
+
+test('empty bitmaps', () => {
+  // Filled at runtime, e.g. the history's preview pictures:
+  const member = playground.getMember(223)
+  assert.equal(member.name, 'picture preview')
+  assert.deepEqual(decodeBitmap(playground, member), {
+    width: 0,
+    height: 0,
+    rgba: new Uint8ClampedArray(0)
+  })
+})
+
+test('png round trip', async () => {
+  const member = playground.members.find(
+    member => member.type === 'bitmap' && member.depth === 32
+  )
+  const decoded = decodeBitmap(playground, member)
+  const png = readPng(await encodePng(decoded))
+  assert.equal(png.width, decoded.width)
+  assert.deepEqual(png.rgba, decoded.rgba)
+})
