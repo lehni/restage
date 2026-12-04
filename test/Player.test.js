@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../src/Movie.js'
+import { Player } from '../src/runtime/Player.js'
+import { point } from '../src/lingo/values.js'
+import { readMovie } from './corpus.js'
+
+// Plain objects with generator methods stand in for compiled behaviours whose
+// handlers pause:
+async function loadPlayer() {
+  const player = await Player.load(new Movie(readMovie('legoEps')))
+  player.tick()
+  const actor = {
+    steps: 0,
+    stepFrame() {
+      this.steps++
+    }
+  }
+  player.actorList.push(actor)
+  return { player, actor }
+}
+
+test('holds the score while a handler waits', async () => {
+  const { player, actor } = await loadPlayer()
+  const waiter = {
+    *wait() {
+      while (player.isMouseDown) {
+        yield
+      }
+    }
+  }
+  player.mouseDown(point(1, 1))
+  player.callHandler(waiter, 'wait')
+  player.tick()
+  player.tick()
+  assert.equal(actor.steps, 0)
+  player.mouseUp(point(1, 1))
+  player.tick()
+  assert.equal(actor.steps, 0)
+  player.tick()
+  assert.equal(actor.steps, 1)
+})
+
+test('drains pauses it cannot wait for', async t => {
+  const { player } = await loadPlayer()
+  const error = t.mock.method(console, 'error', () => {})
+  const waiter = {
+    *wait() {
+      while (true) {
+        yield
+      }
+    },
+    *spin() {
+      while (true) {
+        yield
+      }
+    }
+  }
+  player.callHandler(waiter, 'wait')
+  player.callHandler(waiter, 'spin')
+  assert.match(
+    error.mock.calls[0].arguments[0],
+    /^Object\.spin: Unable to pause 'spin' here\.$/
+  )
+})

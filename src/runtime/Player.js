@@ -38,6 +38,9 @@ function isActive(sprite) {
 // A second click within the Mac's double-click time and a few pixels of the
 // first is a double click:
 const doubleClickTime = 500
+// Steps a pausing handler may take where it can't pause, before we stop it
+// rather than freeze the page:
+const maxSteps = 100000
 const doubleClickDistance = 4
 
 // Director's cursor numbers as CSS cursors:
@@ -105,30 +108,34 @@ export class Player {
   // Play one frame. Leaving the previous one sends `exitFrame` and follows
   // `go()`; the last frame holds:
   tick() {
-    const isFirst = this.frame === 0
-    if (isFirst) {
-      this.frame = 1
-      this.callHandler(this.lingo.movie, 'prepareMovie')
+    if (this.task) {
+      this.resumeTask()
     } else {
-      this.sendFrameEvent('exitFrame')
-      this.frame = (
-        this.nextFrame ??
-        Math.min(
-          this.frame + 1,
-          this.movie.score.frames.length
+      const isFirst = this.frame === 0
+      if (isFirst) {
+        this.frame = 1
+        this.callHandler(this.lingo.movie, 'prepareMovie')
+      } else {
+        this.sendFrameEvent('exitFrame')
+        this.frame = (
+          this.nextFrame ??
+          Math.min(
+            this.frame + 1,
+            this.movie.score.frames.length
+          )
         )
-      )
+      }
+      this.nextFrame = null
+      this.enterSpans()
+      for (const actor of [...this.actorList]) {
+        this.callHandler(actor, 'stepFrame')
+      }
+      this.sendFrameEvent('prepareFrame')
+      if (isFirst) {
+        this.callHandler(this.lingo.movie, 'startMovie')
+      }
+      this.sendFrameEvent('enterFrame')
     }
-    this.nextFrame = null
-    this.enterSpans()
-    for (const actor of [...this.actorList]) {
-      this.callHandler(actor, 'stepFrame')
-    }
-    this.sendFrameEvent('prepareFrame')
-    if (isFirst) {
-      this.callHandler(this.lingo.movie, 'startMovie')
-    }
-    this.sendFrameEvent('enterFrame')
     this.render()
   }
 
@@ -243,7 +250,10 @@ export class Player {
     const handler = target?.[name]
     if (typeof handler === 'function') {
       try {
-        handler.apply(target, args)
+        const result = handler.apply(target, args)
+        if (typeof result?.next === 'function') {
+          this.startTask(result, name)
+        }
       } catch (error) {
         const scriptName =
           target === this.lingo.movie
@@ -254,6 +264,33 @@ export class Player {
       return true
     } else {
       return false
+    }
+  }
+
+  // A handler that pauses becomes the task the player resumes every frame,
+  // holding the score as a blocking loop does in Director. One that pauses
+  // while another waits can't wait, and runs to its end:
+  startTask(steps, name) {
+    if (this.task) {
+      for (let i = 0; !steps.next().done; i++) {
+        if (i === maxSteps) {
+          throw new Error(`Unable to pause '${name}' here.`)
+        }
+      }
+    } else {
+      this.task = steps
+      this.resumeTask()
+    }
+  }
+
+  resumeTask() {
+    try {
+      if (this.task.next().done) {
+        this.task = null
+      }
+    } catch (error) {
+      this.task = null
+      console.error(`Task: ${error.message}`, error)
     }
   }
 
