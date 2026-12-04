@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
-import { copyMembers } from '../src/copyMembers.js'
+import { copyMembers, replaceText } from '../src/editMovie.js'
 import { exportMovie } from '../src/export.js'
 
 const [command, file, ...options] = process.argv.slice(2)
@@ -24,6 +24,12 @@ if (command === 'export' && file) {
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
   writeFileSync(out, copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
+} else if (command === 'replace-text' && options.length === 4) {
+  // Write a copy of the movie with text replaced in a script's source:
+  const [out, name, text, replacement] = options
+  const movie = new Movie(new Uint8Array(readFileSync(file)))
+  writeFileSync(out, replaceText(movie, name, text, replacement))
+  console.log(`Replaced '${text}' in ${name} into ${out}`)
 } else if (command === 'play' && existsSync(file ?? '')) {
   // Serve the player and the modules it imports from this repository, and the
   // movie as movie.dir:
@@ -59,7 +65,8 @@ if (command === 'export' && file) {
   console.error(
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
     '       restage play <movie.dir> [-p <port>]\n' +
-    '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…'
+    '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
+    '       restage replace-text <movie.dir> <out.dir> <member> <text> <replacement>'
   )
   process.exit(1)
 }

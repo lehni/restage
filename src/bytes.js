@@ -26,6 +26,17 @@ export function readText(bytes) {
   return bytes ? new TextDecoder('macintosh').decode(bytes) : ''
 }
 
+export function writeText(text) {
+  return Uint8Array.from(text, char => {
+    const code = macRoman.indexOf(char)
+    if (code !== -1) {
+      return code
+    } else {
+      throw new Error(`Unable to encode '${char}' in MacRoman.`)
+    }
+  })
+}
+
 export function readRect(view, offset) {
   // Director stores rects as top, left, bottom, right:
   const top = view.getInt16(offset)
@@ -38,3 +49,6 @@ export function readRect(view, offset) {
 export function getView(bytes) {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
 }
+
+// The characters of MacRoman, by their codes:
+const macRoman = readText(Uint8Array.from({ length: 256 }, (_, code) => code))

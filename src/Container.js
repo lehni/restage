@@ -67,6 +67,38 @@ export class Container {
     return child ? this.getPayload(child.index) : null
   }
 
+  // Write a copy of the movie with new payloads for resources by index, as
+  // Director leaves changed resources when it saves: their new chunks go to
+  // the end of the file, and the memory map points to them instead of the old
+  // ones. Everything else stays as it was.
+  replacePayloads(payloadByIndex) {
+    const { bytes, isLittleEndian } = this
+    // Chunks start at even offsets, with their tag and length:
+    const size = [...payloadByIndex.values()].reduce(
+      (size, payload) => size + 8 + payload.length + (payload.length % 2),
+      bytes.length
+    )
+    const result = new Uint8Array(size)
+    result.set(bytes)
+    const view = new DataView(result.buffer)
+    const map = this.getUint32(24) + 8
+    const headerLength = this.getUint16(map)
+    const entryLength = this.getUint16(map + 2)
+    let offset = bytes.length
+    for (const [index, payload] of payloadByIndex) {
+      const entry = map + headerLength + index * entryLength
+      const { offset: oldOffset } = this.resources[index]
+      result.set(bytes.subarray(oldOffset, oldOffset + 4), offset)
+      view.setUint32(offset + 4, payload.length, isLittleEndian)
+      result.set(payload, offset + 8)
+      view.setUint32(entry + 4, payload.length, isLittleEndian)
+      view.setUint32(entry + 8, offset, isLittleEndian)
+      offset += 8 + payload.length + (payload.length % 2)
+    }
+    view.setUint32(4, size - 8, isLittleEndian)
+    return result
+  }
+
   readMemoryMap() {
     // The imap chunk at 12 points to the mmap, the table of all resources:
     const body = this.getUint32(24) + 8

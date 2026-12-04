@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { decodeBitmap } from '../src/bitmaps.js'
-import { copyMembers } from '../src/copyMembers.js'
+import { copyMembers, replaceText } from '../src/editMovie.js'
 import { readMovie } from './corpus.js'
 
 // A bitmap of the same name but another size in both movies:
@@ -60,5 +60,33 @@ test('refuses members it cannot copy', () => {
   assert.throws(
     () => copyMembers(target, new Movie(readMovie('rubikMx2004')), []),
     /^Error: Unable to copy members between RIFX and XFIR movies\.$/
+  )
+})
+
+test('replaces text in scripts', () => {
+  const target = new Movie(readMovie('legoEps'))
+  const script = target.members.find(
+    member => member.type === 'script' && member.source.includes('end')
+  )
+  const movie = new Movie(replaceText(target, script.name, 'end', 'end -- é'))
+  const replaced = movie.getMember(script.slot, script.castLib)
+  assert.equal(replaced.source, script.source.replaceAll('end', 'end -- é'))
+  // Everything else stays as it was:
+  assert.deepEqual(
+    movie.members.filter(member => member !== replaced),
+    target.members.filter(member => member.index !== script.index)
+  )
+})
+
+test('refuses text it cannot replace', () => {
+  const target = new Movie(readMovie('legoEps'))
+  const { name } = target.members.find(member => member.type === 'script')
+  assert.throws(
+    () => replaceText(target, name, 'nope', ''),
+    /^Error: Unknown text: 'nope'\.$/
+  )
+  assert.throws(
+    () => replaceText(target, name, 'end', '→'),
+    /^Error: Unable to encode '→' in MacRoman\.$/
   )
 })
