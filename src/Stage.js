@@ -23,10 +23,10 @@ export class Stage {
   render() {
     const { player, element, nodes } = this
     const { movie } = player
-    const drawn = new Set()
+    const drawnChannels = new Set()
     for (const sprite of Object.values(player.sprites)) {
-      const data = sprite.getMemberData()
-      if (sprite.visible && data) {
+      const member = sprite.getMemberData()
+      if (sprite.visible && member) {
         const { state, channel } = sprite
         const key = JSON.stringify([
           state.member,
@@ -39,14 +39,15 @@ export class Stage {
         ])
         let entry = nodes.get(channel)
         if (entry?.key !== key) {
-          const node = data.type === 'bitmap'
-            ? createBitmap(sprite.getImage())
-            : data.type === 'shape'
-              ? createShape(movie, state)
-              : null
-          if (!node && !this.skippedTypes.has(data.type)) {
-            this.skippedTypes.add(data.type)
-            console.warn(`Unsupported sprite member type: '${data.type}'.`)
+          const node =
+            member.type === 'bitmap'
+              ? createBitmap(sprite.getImage())
+              : member.type === 'shape'
+                ? createShape(movie, state, member)
+                : null
+          if (!node && !this.skippedTypes.has(member.type)) {
+            this.skippedTypes.add(member.type)
+            console.warn(`Unsupported sprite member type: '${member.type}'.`)
           }
           entry?.node?.remove()
           if (node) {
@@ -75,12 +76,12 @@ export class Stage {
             zIndex: state.locZ * 1024 + channel,
             opacity: state.blend / 100
           })
-          drawn.add(channel)
+          drawnChannels.add(channel)
         }
       }
     }
     for (const [channel, { node }] of nodes) {
-      if (!drawn.has(channel)) {
+      if (!drawnChannels.has(channel)) {
         node?.remove()
         nodes.delete(channel)
       }
@@ -100,23 +101,21 @@ function createBitmap({ width, height, rgba }) {
   return canvas
 }
 
-function createShape(movie, sprite) {
-  const { isFilled } = movie.getMember(
-    sprite.member.slot,
-    sprite.member.castLib
-  )
+function createShape(movie, sprite, { isFilled }) {
   const { tag, geometry } = getSpriteShape(movie, sprite)
   const color = getCssColor(getSpriteColor(movie, sprite.foreColor))
   const { width, height, lineSize } = sprite
   const svg = createSvgElement('svg', { viewBox: `0 0 ${width} ${height}` })
-  svg.append(createSvgElement(tag, {
-    ...geometry,
-    fill: isFilled ? color : 'none',
-    stroke: lineSize ? color : 'none',
-    'stroke-width': lineSize,
-    // Lines cover their end pixels too:
-    'stroke-linecap': 'square'
-  }))
+  svg.append(
+    createSvgElement(tag, {
+      ...geometry,
+      'fill': isFilled ? color : 'none',
+      'stroke': lineSize ? color : 'none',
+      'stroke-width': lineSize,
+      // Lines cover their end pixels too:
+      'stroke-linecap': 'square'
+    })
+  )
   return svg
 }
 

@@ -9,7 +9,7 @@ const operatorFunctions = {
   '-': 'subtract',
   '*': 'multiply',
   '/': 'divide',
-  mod: 'mod',
+  'mod': 'mod',
   '=': 'equals',
   '<>': 'notEquals',
   '<': 'lessThan',
@@ -18,8 +18,8 @@ const operatorFunctions = {
   '>=': 'greaterOrEqual',
   '&': 'concat',
   '&&': 'concatWithSpace',
-  contains: 'contains',
-  starts: 'starts'
+  'contains': 'contains',
+  'starts': 'starts'
 }
 
 // Functions that return a boolean, so conditions use them as they are:
@@ -33,10 +33,10 @@ const constants = {
   true: 'true',
   false: 'false',
   void: 'undefined',
-  empty: "''",
-  return: "'\\r'",
-  tab: "'\\t'",
-  space: "' '",
+  empty: `''`,
+  return: `'\\r'`,
+  tab: `'\\t'`,
+  space: `' '`,
   quote: `'"'`
 }
 
@@ -142,14 +142,12 @@ class ScriptCompiler {
       }
       comments = comments.filter(comment => comment.line >= line)
     }
+    this.indent = '    '
     if (this.isClass) {
-      this.indent = '    '
       addComments(ast.handlers[0]?.line ?? Infinity)
       for (const name of this.properties.values()) {
         body.push(`${this.indent}${name}`)
       }
-    } else {
-      this.indent = '    '
     }
     ast.handlers.forEach((handler, index) => {
       if (body.length) {
@@ -197,10 +195,10 @@ class ScriptCompiler {
     return line.length <= 80
       ? line
       : [
-        'export default function define({',
-        ...formatList('  ', names, '  '),
-        '}) {'
-      ].join('\n')
+          'export default function define({',
+          ...formatList('  ', names, '  '),
+          '}) {'
+        ].join('\n')
   }
 
   use(name) {
@@ -210,9 +208,10 @@ class ScriptCompiler {
 
   compileHandler(handler) {
     const { indent } = this
-    const params = this.isClass && handler.params[0]?.toLowerCase() === 'me'
-      ? handler.params.slice(1)
-      : handler.params
+    const params =
+      this.isClass && handler.params[0]?.toLowerCase() === 'me'
+        ? handler.params.slice(1)
+        : handler.params
     this.handlerGlobals = new Set(
       handler.globals.map(name => name.toLowerCase())
     )
@@ -221,12 +220,14 @@ class ScriptCompiler {
     const declared = [...this.locals.values()].filter(
       name => !paramNames.includes(name)
     )
-    const lines = [{
-      text: `${indent}${this.names.spell(handler.name)}(${
-        paramNames.join(', ')
-      }) {${formatComment(handler.trailingComment)}`,
-      line: handler.line
-    }]
+    const lines = [
+      {
+        text: `${indent}${this.names.spell(handler.name)}(${
+          paramNames.join(', ')
+        }) {${formatComment(handler.trailingComment)}`,
+        line: handler.line
+      }
+    ]
     this.indent = indent + '  '
     if (declared.length) {
       lines.push(
@@ -418,9 +419,14 @@ class ScriptCompiler {
     }
     if (isChunk) {
       const { kind, index, end } = target
-      args.push(`['${kind}', ${[index, end].filter(Boolean).map(
-        node => this.compileExpression(node)
-      ).join(', ')}]`)
+      args.push(
+        `['${kind}', ${
+          [index, end]
+            .filter(Boolean)
+            .map(node => this.compileExpression(node))
+            .join(', ')
+        }]`
+      )
     }
     const call = `${this.use(name)}(${args.join(', ')})`
     return isAssignable(object) ? `${base} = ${call}` : call
@@ -467,9 +473,11 @@ class ScriptCompiler {
     let subject = this.compileExpression(statement.subject)
     if (!isSimple(statement.subject)) {
       const name = this.locals.get('casevalue')
-      lines.push(`${indent}${name} = ${subject}${
-        formatComment(statement.trailingComment)
-      }`)
+      lines.push(
+        `${indent}${name} = ${subject}${
+          formatComment(statement.trailingComment)
+        }`
+      )
       subject = name
     }
     const equals = this.use('equals')
@@ -509,14 +517,15 @@ class ScriptCompiler {
     const { type, operator } = node
     return (
       type === 'Binary' && (
-        operator === 'and' || operator === 'or' ||
+        operator === 'and' ||
+        operator === 'or' ||
         booleanFunctions.includes(operatorFunctions[operator])
       ) ||
       type === 'Unary' && operator === 'not' ||
       type === 'Constant' && (node.name === 'true' || node.name === 'false') ||
       type === 'CallExpression' &&
-        !this.isHandler(node.callee.toLowerCase()) &&
-        booleanFunctions.includes(this.names.spell(node.callee))
+      !this.isHandler(node.callee.toLowerCase()) &&
+      booleanFunctions.includes(this.names.spell(node.callee))
     )
   }
 
@@ -607,24 +616,29 @@ class ScriptCompiler {
       items += `, ${this.use('globals')}`
     }
     // `new()` makes an object, also in scripts with their own `new` handler:
-    const callee = key === 'new'
-      ? this.use('newObject')
-      : this.handlerNames.has(key)
-        ? `${this.isClass ? 'this' : this.use('movie')}.${spelling}`
-        : this.movieHandlers.has(key)
-          ? `${this.use('movie')}.${spelling}`
-          : this.use(spelling)
+    const callee =
+      key === 'new'
+        ? this.use('newObject')
+        : this.handlerNames.has(key)
+          ? `${this.isClass ? 'this' : this.use('movie')}.${spelling}`
+          : this.movieHandlers.has(key)
+            ? `${this.use('movie')}.${spelling}`
+            : this.use(spelling)
     return `${callee}(${items})`
   }
 
   // Arguments and list items, one per line when the Lingo had them on
   // several lines:
   compileItems(items, node) {
-    const compile = item => Array.isArray(item)
-      ? `[${item.map(entry => this.compileExpression(entry)).join(', ')}]`
-      : this.compileExpression(item)
-    const isMultiline = node && items.some(
-      item => getStartLine(Array.isArray(item) ? item[0] : item) > node.line
+    const compile = item =>
+      Array.isArray(item)
+        ? `[${item.map(entry => this.compileExpression(entry)).join(', ')}]`
+        : this.compileExpression(item)
+    const isMultiline = (
+      node &&
+      items.some(
+        item => getStartLine(Array.isArray(item) ? item[0] : item) > node.line
+      )
     )
     if (isMultiline) {
       const { indent } = this

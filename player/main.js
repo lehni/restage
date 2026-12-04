@@ -5,15 +5,15 @@ import { point } from '../src/lingo/values.js'
 
 // Browser keys as Mac key codes, which Lingo's `the keyCode` reports:
 const keyCodes = {
-  ArrowLeft: 123,
-  ArrowRight: 124,
-  ArrowDown: 125,
-  ArrowUp: 126,
-  Backspace: 51,
-  Delete: 117,
-  Enter: 36,
-  Tab: 48,
-  Escape: 53,
+  'ArrowLeft': 123,
+  'ArrowRight': 124,
+  'ArrowDown': 125,
+  'ArrowUp': 126,
+  'Backspace': 51,
+  'Delete': 117,
+  'Enter': 36,
+  'Tab': 48,
+  'Escape': 53,
   ' ': 49
 }
 const keys = { Backspace: '\b', Enter: '\r', Tab: '\t', Escape: '\x1b' }

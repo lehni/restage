@@ -11,7 +11,7 @@ const patterns = [
   ['string', /"([^"\r\n]*)"/y],
   ['symbol', /#([\p{L}\p{N}_]+)/uy],
   ['identifier', /[\p{L}_][\p{L}\p{N}_]*/uy],
-  ['operator', /\.\.|&&|<>|<=|>=|[-+*\/&=<>()[\],:.]/y]
+  ['operator', /\.\.|&&|<>|<=|>=|[-+*/&=<>()[\],:.]/y]
 ]
 
 export function tokenize(source) {

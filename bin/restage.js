@@ -28,13 +28,14 @@ if (command === 'export' && file) {
       const path = normalize(
         decodeURIComponent(new URL(request.url, 'http://localhost').pathname)
       )
-      const target = path === '/'
-        ? join(root, 'player/index.html')
-        : path === '/movie.dir'
-          ? file
-          : /^\/(src|player)\//.test(path)
-            ? join(root, path)
-            : null
+      const target =
+        path === '/'
+          ? join(root, 'player/index.html')
+          : path === '/movie.dir'
+            ? file
+            : /^\/(src|player)\//.test(path)
+              ? join(root, path)
+              : null
       const data = readFileSync(target)
       const type = contentTypes[extname(target)] ?? 'application/octet-stream'
       response.writeHead(200, { 'Content-Type': type })

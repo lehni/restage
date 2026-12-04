@@ -7,13 +7,15 @@ import * as values from '../../src/lingo/values.js'
 const { equals, float, list, string } = values
 
 function link(...scripts) {
-  return linkScripts(compileScripts(
-    scripts.map(([name, scriptType, lines]) => ({
-      name,
-      scriptType,
-      source: lines.join('\n')
-    }))
-  ))
+  return linkScripts(
+    compileScripts(
+      scripts.map(([name, scriptType, lines]) => ({
+        name,
+        scriptType,
+        source: lines.join('\n')
+      }))
+    )
+  )
 }
 
 function assertEquals(actual, expected) {
@@ -24,22 +26,26 @@ function assertEquals(actual, expected) {
 }
 
 test('runs movie handlers', async () => {
-  const { lingo } = await link(['Vectors', 'movie', [
-    'global gScale',
-    '',
-    'on cross v, w',
-    '  return [v[2] * w[3] - v[3] * w[2], v[3] * w[1] - v[1] * w[3], \u{ac}',
-    '    v[1] * w[2] - v[2] * w[1]]',
-    'end',
-    '',
-    'on norm v',
-    '  return v / sqrt(float(v[1] * v[1] + v[2] * v[2] + v[3] * v[3]))',
-    'end',
-    '',
-    'on scaled v',
-    '  return v * gScale',
-    'end'
-  ]])
+  const { lingo } = await link([
+    'Vectors',
+    'movie',
+    [
+      'global gScale',
+      '',
+      'on cross v, w',
+      '  return [v[2] * w[3] - v[3] * w[2], v[3] * w[1] - v[1] * w[3], \u{ac}',
+      '    v[1] * w[2] - v[2] * w[1]]',
+      'end',
+      '',
+      'on norm v',
+      '  return v / sqrt(float(v[1] * v[1] + v[2] * v[2] + v[3] * v[3]))',
+      'end',
+      '',
+      'on scaled v',
+      '  return v * gScale',
+      'end'
+    ]
+  ])
   const { movie, globals } = lingo
   assertEquals(movie.cross(list(1, 0, 0), list(0, 1, 0)), list(0, 0, 1))
   assert.equal(string(movie.norm(list(3, 0, 4))), '[0.6000, 0.0000, 0.8000]')
@@ -57,29 +63,37 @@ test('finds the first movie handler of a name', async () => {
 })
 
 test('makes objects with new()', async () => {
-  const { lingo, scripts } = await link(['Counter', 'parent', [
-    'property pCount',
-    '',
-    'on new me, aStart',
-    '  pCount = aStart',
-    '  return me',
-    'end',
-    '',
-    'on increment me',
-    '  pCount = pCount + 1',
-    '  return pCount',
-    'end'
-  ]])
+  const { lingo, scripts } = await link([
+    'Counter',
+    'parent',
+    [
+      'property pCount',
+      '',
+      'on new me, aStart',
+      '  pCount = aStart',
+      '  return me',
+      'end',
+      '',
+      'on increment me',
+      '  pCount = pCount + 1',
+      '  return pCount',
+      'end'
+    ]
+  ])
   const counter = lingo.newObject(scripts.counter, 41)
   assert.equal(counter.increment(), 42)
   assert.equal(lingo.script('COUNTER'), scripts.counter)
 })
 
 test('reports what the runtime must provide', async () => {
-  const { missing } = await link(['Follow', 'score', [
-    'on prepareFrame me',
-    '  sprite(me.spriteNum).loc = the mouseLoc',
-    'end'
-  ]])
+  const { missing } = await link([
+    'Follow',
+    'score',
+    [
+      'on prepareFrame me',
+      '  sprite(me.spriteNum).loc = the mouseLoc',
+      'end'
+    ]
+  ])
   assert.deepEqual(missing.Follow.sort(), ['sprite', 'the'])
 })

@@ -20,7 +20,7 @@ export function getSpriteImage(movie, sprite) {
   const member = getMember(movie, sprite)
   const image = decodeBitmap(movie, member)
   const { rgba } = image
-  const isMatte = sprite.ink === 8 && getMatte(image)
+  const matte = sprite.ink === 8 && getMatte(image)
   const foreColor = getSpriteColor(movie, sprite.foreColor)
   const backColor = getSpriteColor(movie, sprite.backColor)
   const isColored = (
@@ -38,7 +38,7 @@ export function getSpriteImage(movie, sprite) {
       }
     }
     if (
-      isMatte && isMatte[i / 4] ||
+      matte && matte[i / 4] ||
       sprite.ink === 36 &&
       rgba[i] === backColor[0] &&
       rgba[i + 1] === backColor[1] &&
@@ -99,9 +99,10 @@ export function getSpriteShape(movie, sprite) {
     height: height - lineSize
   }
   // Line direction 6 runs from the bottom left to the top right:
-  const [y1, y2] = lineDirection === 6
-    ? [height - inset, inset]
-    : [inset, height - inset]
+  const [y1, y2] =
+    lineDirection === 6
+      ? [height - inset, inset]
+      : [inset, height - inset]
   return {
     rect: { tag: 'rect', geometry: rect },
     roundRect: { tag: 'rect', geometry: { ...rect, rx: 8 } },
@@ -134,8 +135,12 @@ function getMatte({ width, height, rgba }) {
   const visit = (x, y) => {
     const index = y * width + x
     if (
-      x >= 0 && x < width && y >= 0 && y < height &&
-      !matte[index] && isWhite(index)
+      x >= 0 &&
+      x < width &&
+      y >= 0 &&
+      y < height &&
+      !matte[index] &&
+      isWhite(index)
     ) {
       matte[index] = 1
       stack.push(index)

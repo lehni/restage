@@ -21,9 +21,12 @@ test('joins continued lines', () => {
     ['operator', ']'],
     ['end', null]
   ])
-  assert.deepEqual(getValues('a\nb').map(([type]) => type), [
-    'identifier', 'newline', 'identifier', 'end'
-  ])
+  assert.deepEqual(
+    getValues('a\nb').map(([type]) => type),
+    [
+      'identifier', 'newline', 'identifier', 'end'
+    ]
+  )
 })
 
 test('keeps comments', () => {
@@ -38,10 +41,22 @@ test('reads literals', () => {
   assert.deepEqual([float.value, float.isFloat], [2, true])
   assert.deepEqual([string.type, string.value], ['string', 'a b'])
   assert.deepEqual([symbol.type, symbol.value], ['symbol', 'Name'])
-  assert.equal(long.value, 0.14285714285714285714285714285714)
+  assert.equal(long.value, 1 / 7)
   const values = getValues('a[1..n] <> b && c >= d').map(([, value]) => value)
   assert.deepEqual(values, [
-    'a', '[', 1, '..', 'n', ']', '<>', 'b', '&&', 'c', '>=', 'd', null
+    'a',
+    '[',
+    1,
+    '..',
+    'n',
+    ']',
+    '<>',
+    'b',
+    '&&',
+    'c',
+    '>=',
+    'd',
+    null
   ])
 })
 

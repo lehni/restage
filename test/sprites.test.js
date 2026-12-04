@@ -38,9 +38,11 @@ function getBounds(box) {
       ys.push(top + origin[1] + dx * Math.sin(angle) + dy * Math.cos(angle))
     }
   }
-  return [xs, ys, xs, ys].map((values, i) => Math.round(
-    i < 2 ? Math.min(...values) : Math.max(...values)
-  ))
+  return [xs, ys, xs, ys].map((values, i) =>
+    Math.round(
+      i < 2 ? Math.min(...values) : Math.max(...values)
+    )
+  )
 }
 
 function getColors({ rgba }) {
@@ -96,7 +98,7 @@ test('resolves palette colours', () => {
   assert.deepEqual(getSpriteColor(movie, [255, 0, 0]), [255, 0, 0])
 })
 
-test('fills a shape sprite\'s rectangle with its lines', () => {
+test(`fills a shape sprite's rectangle with its lines`, () => {
   // history's frame 1 has a 504 × 1 line, 1 pixel wide, which must stay
   // horizontal and inside its rectangle:
   const history = new Movie(readMovie('history'))
@@ -156,11 +158,14 @@ test('mattes ink 8', () => {
 })
 
 test('colours deep bitmaps', () => {
-  const image = getSpriteImage(movie, createRecord('am black 1', {
-    ink: 8,
-    foreColor: [255, 0, 0],
-    backColor: [200, 200, 200]
-  }))
+  const image = getSpriteImage(
+    movie,
+    createRecord('am black 1', {
+      ink: 8,
+      foreColor: [255, 0, 0],
+      backColor: [200, 200, 200]
+    })
+  )
   // An outline pixel, a pixel of the white face and a transparent corner:
   assert.deepEqual(getPixel(image, 0, 9), [255, 0, 0, 255])
   assert.deepEqual(getPixel(image, 20, 20), [200, 200, 200, 255])

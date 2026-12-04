@@ -31,24 +31,24 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
   // Scripts compile together, so each comes with its compiled JS. A movie
   // whose Lingo doesn't compile still exports its media:
   const scripts = members.filter(member => member.source !== undefined)
-  const compiled = new Map()
+  const compiledByMember = new Map()
   try {
-    compileScripts(scripts).forEach((script, index) => {
-      compiled.set(scripts[index], script)
-    })
+    for (const [index, compiled] of compileScripts(scripts).entries()) {
+      compiledByMember.set(scripts[index], compiled)
+    }
   } catch (error) {
     console.warn(`Unable to compile the scripts: ${error.message}`)
   }
 
-  const cast = []
+  const entries = []
   for (const member of members) {
     const { source, swf, ...entry } = member
     // Leftover members without a slot have no media of their own:
     if (member.slot !== null) {
       if (source !== undefined) {
         entry.file = writeMedia(member, 'scripts', 'lingo', source)
-        if (compiled.has(member)) {
-          const { code, map } = compiled.get(member)
+        if (compiledByMember.has(member)) {
+          const { code, map } = compiledByMember.get(member)
           const name = basename(entry.file, '.lingo')
           writeMedia(
             member,
@@ -71,7 +71,7 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
         entry.file = writeMedia(member, 'flash', 'swf', swf)
       }
     }
-    cast.push(entry)
+    entries.push(entry)
   }
 
   writeJson(join(directory, 'movie.json'), {
@@ -83,7 +83,7 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
     casts: casts.map(({ folder, ...cast }) => cast),
     memberCount: members.length
   })
-  writeJson(join(directory, 'cast.json'), cast)
+  writeJson(join(directory, 'cast.json'), entries)
   writeJson(join(directory, 'score.json'), movie.score)
 }
 

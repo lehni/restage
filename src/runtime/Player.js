@@ -1,7 +1,13 @@
 import { compileScripts } from '../lingo/compile.js'
 import { linkScripts } from '../lingo/linkScripts.js'
 import {
-  LingoList, point, rect, settings, string, symbol, value
+  LingoList,
+  point,
+  rect,
+  settings,
+  string,
+  symbol,
+  value
 } from '../lingo/values.js'
 import { Member } from './Member.js'
 import { Sprite } from './Sprite.js'
@@ -86,9 +92,12 @@ export class Player {
       this.callHandler(this.lingo.movie, 'prepareMovie')
     } else {
       this.sendFrameEvent('exitFrame')
-      this.frame = this.nextFrame ?? Math.min(
-        this.frame + 1,
-        this.movie.score.frames.length
+      this.frame = (
+        this.nextFrame ??
+        Math.min(
+          this.frame + 1,
+          this.movie.score.frames.length
+        )
       )
     }
     this.nextFrame = null
@@ -127,11 +136,13 @@ export class Player {
   // order, the frame script last. Puppets keep what Lingo gave them:
   enterSpans() {
     const { script, sprites } = this.movie.score.frames[this.frame - 1]
-    const records = new Map(sprites.map(record => [record.channel, record]))
-    const channelCount = this.movie.score.channelCount
+    const recordsByChannel = new Map(
+      sprites.map(record => [record.channel, record])
+    )
+    const { channelCount } = this.movie.score
     const begun = []
     for (let channel = 1; channel <= channelCount; channel++) {
-      const record = records.get(channel)
+      const record = recordsByChannel.get(channel)
       const spanId = record?.span ?? null
       if (spanId !== (this.spanIds[channel] ?? null)) {
         this.spanIds[channel] = spanId
@@ -141,9 +152,11 @@ export class Player {
           sprite.reset(record ?? null)
           sprite.scriptInstanceList = LingoList.from(
             record
-              ? this.spansById.get(spanId).behaviors.map(behavior => (
-                this.createBehavior(behavior, channel)
-              ))
+              ? this.spansById
+                  .get(spanId)
+                  .behaviors.map(behavior =>
+                    this.createBehavior(behavior, channel)
+                  )
               : []
           )
           if (record) {
@@ -211,9 +224,10 @@ export class Player {
       try {
         handler.apply(target, args)
       } catch (error) {
-        const scriptName = target === this.lingo.movie
-          ? 'movie'
-          : target.constructor.name
+        const scriptName =
+          target === this.lingo.movie
+            ? 'movie'
+            : target.constructor.name
         console.error(`${scriptName}.${name}: ${error.message}`, error)
       }
       return true
@@ -308,14 +322,20 @@ export class Player {
   // The topmost sprite under the mouse that takes it. Sprites without mouse
   // handlers let clicks through, as Director's inactive sprites do:
   getSpriteAt(loc) {
-    return Object.values(this.sprites)
-      .filter(sprite => (
-        sprite.scriptInstanceList.some(behavior => mouseEvents.some(
-          name => typeof behavior[name] === 'function'
-        )) &&
-        sprite.hitTest(loc)
-      ))
-      .sort((a, b) => b.locZ - a.locZ || b.channel - a.channel)[0] ?? null
+    return (
+      Object.values(this.sprites)
+        .filter(
+          sprite => (
+            sprite.scriptInstanceList.some(behavior =>
+              mouseEvents.some(
+                name => typeof behavior[name] === 'function'
+              )
+            ) &&
+            sprite.hitTest(loc)
+          )
+        )
+        .sort((a, b) => b.locZ - a.locZ || b.channel - a.channel)[0] ?? null
+    )
   }
 
   // Mouse events the sprite doesn't handle go to the frame script, then to
@@ -330,13 +350,14 @@ export class Player {
   }
 
   getMember(nameOrNumber, castLib) {
-    const data = typeof nameOrNumber === 'string'
-      ? this.membersByName.get(nameOrNumber.toLowerCase())
-      : this.movie.getMember(
-        nameOrNumber % 65536,
-        castLib ?? (Math.floor(nameOrNumber / 65536) + 1)
-      )
-    return data ? Member.get(this.movie, data) : undefined
+    const member =
+      typeof nameOrNumber === 'string'
+        ? this.membersByName.get(nameOrNumber.toLowerCase())
+        : this.movie.getMember(
+            nameOrNumber % 65536,
+            castLib ?? (Math.floor(nameOrNumber / 65536) + 1)
+          )
+    return member ? Member.get(this.movie, member) : undefined
   }
 
   goTo(target) {
@@ -458,11 +479,12 @@ export class Player {
       alert: text => this.alert(string(text)),
       nothing: () => {},
       put: (...values) => console.log(values.map(string).join(' ')),
-      sendSprite: (sprite, event, ...args) => this.sendToSprite(
-        sprite instanceof Sprite ? sprite : this.getSprite(sprite),
-        string(event),
-        ...args
-      ),
+      sendSprite: (sprite, event, ...args) =>
+        this.sendToSprite(
+          sprite instanceof Sprite ? sprite : this.getSprite(sprite),
+          string(event),
+          ...args
+        ),
       sendAllSprites: (event, ...args) => {
         for (const sprite of Object.values(this.sprites)) {
           this.sendToSprite(sprite, string(event), ...args)

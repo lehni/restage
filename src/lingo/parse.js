@@ -170,9 +170,10 @@ class Parser {
     const { line } = this.next()
     const name = this.parseName()
     const hasParens = this.acceptOperator('(')
-    const params = this.isLineEnd() || this.isOperator(')')
-      ? []
-      : this.parseNames()
+    const params =
+      this.isLineEnd() || this.isOperator(')')
+        ? []
+        : this.parseNames()
     if (hasParens) {
       this.expectOperator(')')
     }
@@ -447,41 +448,44 @@ class Parser {
   }
 
   parseExpression(level = 0) {
-    if (level === binaryOperators.length) {
+    if (level < binaryOperators.length) {
+      let expression = this.parseExpression(level + 1)
+      let operator
+      while ((operator = this.getOperator(binaryOperators[level]))) {
+        const { line } = this.next()
+        expression = {
+          type: 'Binary',
+          operator,
+          left: expression,
+          right: this.parseExpression(level + 1),
+          line
+        }
+      }
+      return expression
+    } else {
       return this.parseUnary()
     }
-    let expression = this.parseExpression(level + 1)
-    let operator
-    while ((operator = this.getOperator(binaryOperators[level]))) {
-      const { line } = this.next()
-      expression = {
-        type: 'Binary',
-        operator,
-        left: expression,
-        right: this.parseExpression(level + 1),
-        line
-      }
-    }
-    return expression
   }
 
   getOperator(operators) {
     const { type, value } = this.token
-    const name = type === 'operator'
-      ? value
-      : type === 'identifier'
-        ? value.toLowerCase()
-        : null
+    const name =
+      type === 'operator'
+        ? value
+        : type === 'identifier'
+          ? value.toLowerCase()
+          : null
     return operators.includes(name) ? name : null
   }
 
   parseUnary() {
     const { line } = this.token
-    const operator = this.isOperator('-') || this.isOperator('+')
-      ? this.token.value
-      : this.isWord('not')
-        ? 'not'
-        : null
+    const operator =
+      this.isOperator('-') || this.isOperator('+')
+        ? this.token.value
+        : this.isWord('not')
+          ? 'not'
+          : null
     if (operator) {
       this.next()
       return { type: 'Unary', operator, operand: this.parseUnary(), line }
@@ -498,15 +502,11 @@ class Parser {
         const name = this.parseName()
         const kind = name.toLowerCase()
         if (chunkKinds.includes(kind) && this.acceptOperator('[')) {
-          const index = this.parseExpression()
-          const end = this.acceptOperator('..') ? this.parseExpression() : null
-          this.expectOperator(']')
           expression = {
             type: 'Chunk',
             object: expression,
             kind,
-            index,
-            end,
+            ...this.parseRange(),
             line
           }
         } else if (this.isOperator('(')) {
@@ -522,15 +522,25 @@ class Parser {
           expression = { type: 'Property', object: expression, name, line }
         }
       } else if (!isListCommand && this.acceptOperator('[')) {
-        const index = this.parseExpression()
-        const end = this.acceptOperator('..') ? this.parseExpression() : null
-        this.expectOperator(']')
-        expression = { type: 'Index', object: expression, index, end, line }
+        expression = {
+          type: 'Index',
+          object: expression,
+          ...this.parseRange(),
+          line
+        }
       } else {
         return expression
       }
       isListCommand = false
     }
+  }
+
+  // `[index]` or `[index..end]`, after its opening bracket:
+  parseRange() {
+    const index = this.parseExpression()
+    const end = this.acceptOperator('..') ? this.parseExpression() : null
+    this.expectOperator(']')
+    return { index, end }
   }
 
   parseArguments() {

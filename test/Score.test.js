@@ -13,8 +13,11 @@ function getFrame(key, number) {
   return getMovie(key).score.frames[number - 1]
 }
 
-function getMemberName(key, member) {
-  return member && getMovie(key).getMember(member.slot, member.castLib).name
+function getMemberName(key, memberRef) {
+  return (
+    memberRef &&
+    getMovie(key).getMember(memberRef.slot, memberRef.castLib).name
+  )
 }
 
 test('decodes every frame', () => {

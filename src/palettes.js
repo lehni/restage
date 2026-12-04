@@ -7,7 +7,7 @@ const builtInPalettes = {
     256: Uint8Array.from({ length: 768 }, (_, i) => 255 - Math.floor(i / 3))
   },
   [-102]: {
-    256: getBytes(
+    256: parseHex(
       'ffffff00ffffff00ff0000ffffff0000ff00ff0000808080a0a0a4fffbf0333333' +
       '996600336633003399cc00ff880000ffcc66ff99ccddddddff9900ff66ffff66cc' +
       'ff6699ff6666ff6633ff6600ff33ffff33ccff3399ff3366ff3333ff3300ff00cc' +
@@ -33,7 +33,7 @@ const builtInPalettes = {
       '99d4ff99d499ffff99f0f0f0a6c8f0c0dcc0c0c0c0008080800080000080808000' +
       '008000800000000000'
     ),
-    16: getBytes(
+    16: parseHex(
       'ffffff00ffffff00ff0000ffffff0000ff00ff0000808080a0a0a4008080800080' +
       '000080808000008000800000000000'
     )
@@ -41,17 +41,18 @@ const builtInPalettes = {
 }
 
 // 2-bit bitmaps always use these four grays, whatever their palette says:
-const grayscale4 = getBytes('ffffffa3a3a3656565000000')
+const grayscale4 = parseHex('ffffffa3a3a3656565000000')
 
 // Palettes are RGB triples, 256 of them for 8-bit bitmaps, 16 for 4-bit and 4
 // for 2-bit ones:
 export function getPalette(movie, { id }, depth = 8) {
   const size = 1 << depth
-  const palette = size === 4
-    ? grayscale4
-    : id > 0
-      ? size === 256 && getMemberPalette(movie.getMember(id), movie)
-      : builtInPalettes[id]?.[size]
+  const palette =
+    size === 4
+      ? grayscale4
+      : id > 0
+        ? size === 256 && readMemberPalette(movie, movie.getMember(id))
+        : builtInPalettes[id]?.[size]
   if (palette) {
     return palette
   } else {
@@ -65,7 +66,7 @@ export function getPaletteId(storedId) {
   return storedId <= 0 ? storedId - 1 : storedId
 }
 
-function getMemberPalette(member, movie) {
+function readMemberPalette(movie, member) {
   // CLUT entries are three big-endian 16-bit channels, of which we use the
   // high bytes:
   if (member?.type === 'palette') {
@@ -82,6 +83,6 @@ function getMemberPalette(member, movie) {
   }
 }
 
-function getBytes(hex) {
+function parseHex(hex) {
   return Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16))
 }

@@ -4,9 +4,10 @@ import { inflateSync } from 'node:zlib'
 // Only the plain RGBA8 PNGs with filter 0 that the Python reference tools and
 // encodePng() write, not a general PNG reader.
 export function readPng(pathOrBytes) {
-  const bytes = typeof pathOrBytes === 'string'
-    ? readFileSync(pathOrBytes)
-    : Buffer.from(pathOrBytes)
+  const bytes =
+    typeof pathOrBytes === 'string'
+      ? readFileSync(pathOrBytes)
+      : Buffer.from(pathOrBytes)
   let width = 0
   let height = 0
   const chunks = []

@@ -73,7 +73,10 @@ test('palette ids', () => {
       }
     }
   }
-  assert.deepEqual([...ids].sort((a, b) => a - b), [-102, -3])
+  assert.deepEqual(
+    [...ids].sort((a, b) => a - b),
+    [-102, -3]
+  )
 })
 
 test('xtra names', () => {
@@ -99,9 +102,10 @@ test('lego and rubik', () => {
       assert.ok(member.source, `Empty script '${member.name}' in ${key}`)
     }
   }
-  const countScripts = key => getMovie(key).members.filter(
-    member => member.type === 'script'
-  ).length
+  const countScripts = key =>
+    getMovie(key).members.filter(
+      member => member.type === 'script'
+    ).length
   assert.equal(countScripts('legoShockwave'), 10)
   assert.equal(countScripts('rubikShockwave'), 12)
 })
@@ -109,9 +113,10 @@ test('lego and rubik', () => {
 test('RIFX matches XFIR', () => {
   // The MX 2004 re-saves hold the same members as the 2001 originals, apart
   // from their resource indices and raw bytes:
-  const getMembers = movie => movie.members.map(
-    ({ index, raw, swf, ...member }) => member
-  )
+  const getMembers = movie =>
+    movie.members.map(
+      ({ index, raw, swf, ...member }) => member
+    )
   for (const [rifx, xfir] of [
     ['legoMx2004', 'legoProjector'],
     ['rubikMx2004', 'rubik']
@@ -139,13 +144,17 @@ test('decodes every member', () => {
 })
 
 test('reads text as MacRoman', () => {
-  const getSources = key => getMovie(key).members
-    .filter(member => member.type === 'script')
-    .map(member => member.source)
+  const getSources = key =>
+    getMovie(key)
+      .members.filter(member => member.type === 'script')
+      .map(member => member.source)
   const lego = getSources('legoProjector')
   assert.ok(lego.some(source => source.includes('[¬')))
   for (const key of Object.keys(corpus)) {
-    assert.ok(getSources(key).every(source => !source.includes('Â')), key)
+    assert.ok(
+      getSources(key).every(source => !source.includes('Â')),
+      key
+    )
   }
   assert.ok(getSources('rubik').some(source => source.includes('™')))
 })

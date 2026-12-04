@@ -11,9 +11,10 @@ test('reads XFIR', () => {
 })
 
 test('reads all cast libraries', () => {
-  const getCasts = key => new Container(readMovie(key)).casts.map(
-    ({ number, name, indexBySlot }) => [number, name, indexBySlot.size]
-  )
+  const getCasts = key =>
+    new Container(readMovie(key)).casts.map(
+      ({ number, name, indexBySlot }) => [number, name, indexBySlot.size]
+    )
   assert.deepEqual(getCasts('playground'), [
     [1, 'internal', 162],
     [2, 'items', 2]
@@ -32,7 +33,7 @@ test('locates every member', () => {
   for (const key of ['playground', 'legoProjector', 'rubik', 'rubikMx2004']) {
     const container = new Container(readMovie(key))
     for (const { index } of container.getResources('CASt')) {
-      assert.ok(container.locationByIndex.has(index), `${key}: ${index}`)
+      assert.ok(container.memberRefByIndex.has(index), `${key}: ${index}`)
     }
   }
 })
@@ -47,9 +48,10 @@ test('reads RIFX like XFIR', () => {
     assert.ok(tags.has(tag), `Missing tag '${tag}'`)
   }
   // The MX 2004 re-save holds the same cast slots as the 2001 original:
-  const getSlots = container => container.casts.map(
-    cast => [...cast.indexBySlot.keys()]
-  )
+  const getSlots = container =>
+    container.casts.map(
+      cast => [...cast.indexBySlot.keys()]
+    )
   assert.deepEqual(getSlots(rifx), getSlots(xfir))
 })
 
@@ -65,7 +67,7 @@ test('maps slots both ways', () => {
   const container = new Container(readMovie('rubik'))
   for (const { number, indexBySlot } of container.casts) {
     for (const [slot, index] of indexBySlot) {
-      assert.deepEqual(container.locationByIndex.get(index), {
+      assert.deepEqual(container.memberRefByIndex.get(index), {
         castLib: number,
         slot
       })

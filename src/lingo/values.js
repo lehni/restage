@@ -133,7 +133,7 @@ export class PropList {
     })
   }
 
-  * [Symbol.iterator]() {
+  *[Symbol.iterator]() {
     for (const [, value] of this.entries) {
       yield value
     }
@@ -297,8 +297,10 @@ export class Rect {
 
   contains(point) {
     return (
-      point.locH >= this.left && point.locH < this.right &&
-      point.locV >= this.top && point.locV < this.bottom
+      point.locH >= this.left &&
+      point.locH < this.right &&
+      point.locV >= this.top &&
+      point.locV < this.bottom
     )
   }
 
@@ -486,9 +488,11 @@ export function equals(a, b) {
   } else if (a instanceof PropList && b instanceof PropList) {
     return (
       a.count === b.count &&
-      a.entries.every(([key, value], index) => (
-        equals(key, b.entries[index][0]) && equals(value, b.entries[index][1])
-      ))
+      a.entries.every(
+        ([key, value], index) => (
+          equals(key, b.entries[index][0]) && equals(value, b.entries[index][1])
+        )
+      )
     )
   } else if (a instanceof Color && b instanceof Color) {
     return a.red === b.red && a.green === b.green && a.blue === b.blue
@@ -645,9 +649,7 @@ export function chunk(value, kind, index, end = index) {
     return getAt(value.getaProp(symbol(kind)), index)
   } else {
     const text = getText(value)
-    const spans = getSpans(text, kind)
-    const first = spans[index - 1]
-    const last = spans[Math.min(end, spans.length) - 1]
+    const [first, last] = getSpanRange(getSpans(text, kind), index, end)
     return first && last && end >= index
       ? text.slice(first.start, last.end)
       : ''
@@ -683,14 +685,14 @@ export function putBefore(target, value, [kind, index, end] = []) {
 export function deleteChunk(target, [kind, index, end = index]) {
   const text = getText(target)
   const spans = getSpans(text, kind)
-  const first = spans[index - 1]
-  const last = spans[Math.min(end, spans.length) - 1]
+  const [first, last] = getSpanRange(spans, index, end)
   if (first && last) {
     const next = spans[end]
     const isDelimited = kind === 'item' || kind === 'line'
-    const start = isDelimited && !next && index > 1
-      ? spans[index - 2].end
-      : first.start
+    const start =
+      isDelimited && !next && index > 1
+        ? spans[index - 2].end
+        : first.start
     const stop = isDelimited && next ? next.start : last.end
     return setText(target, text.slice(0, start) + text.slice(stop))
   } else {
@@ -706,8 +708,10 @@ export function voidP(value) {
 
 export function objectP(value) {
   return (
-    typeof value === 'object' && value !== null &&
-    !(value instanceof LingoFloat) && !(value instanceof LingoSymbol)
+    typeof value === 'object' &&
+    value !== null &&
+    !(value instanceof LingoFloat) &&
+    !(value instanceof LingoSymbol)
   )
 }
 
@@ -825,12 +829,14 @@ export function length(text) {
 }
 
 function getExtreme(values, isBetter) {
-  const items = values.length === 1 && listP(values[0])
-    ? [...values[0]]
-    : values
-  return items.reduce((best, item) => isBetter(item, best) ? item : best)
+  const items =
+    values.length === 1 && listP(values[0])
+      ? [...values[0]]
+      : values
+  return items.reduce((best, item) => (isBetter(item, best) ? item : best))
 }
 
+// Objects such as sprites count by their value:
 function toNumber(value) {
   return typeof value === 'number'
     ? value
@@ -841,8 +847,9 @@ function toNumber(value) {
         : value === undefined
           ? 0
           : typeof value === 'string'
-            ? value === '' ? 0 : Number.parseFloat(value)
-            // Objects such as sprites count by their value:
+            ? value === ''
+              ? 0
+              : Number.parseFloat(value)
             : Number(value)
 }
 
@@ -864,13 +871,18 @@ function isNumberPair(a, b) {
 
 // A number and a string that doesn't hold one, compared as text:
 function isTextPair(a, b) {
-  return isNumeric(a) && typeof b === 'string' ||
+  return (
+    isNumeric(a) && typeof b === 'string' ||
     typeof a === 'string' && isNumeric(b)
+  )
 }
 
 function isNumericString(value) {
-  return typeof value === 'string' && (
-    value === '' || Number.isFinite(Number(value)) && value.trim() !== ''
+  return (
+    typeof value === 'string' && (
+      value === '' ||
+      Number.isFinite(Number(value)) && value.trim() !== ''
+    )
   )
 }
 
@@ -894,9 +906,9 @@ function getValues(sequence) {
 // other or with a number. The result takes the richer type:
 function calculate(a, b, operation) {
   if (a instanceof Color && b instanceof Color) {
-    const [red, green, blue] = ['red', 'green', 'blue'].map(key => (
+    const [red, green, blue] = ['red', 'green', 'blue'].map(key =>
       clamp(operation(a[key], b[key]), 0, 255)
-    ))
+    )
     return new Color(red, green, blue)
   } else if (isSequence(a) || isSequence(b)) {
     const values = isSequence(a) ? getValues(a) : null
@@ -905,11 +917,13 @@ function calculate(a, b, operation) {
       values?.length ?? Infinity,
       others?.length ?? Infinity
     )
-    const results = Array.from({ length: size }, (_, index) => calculate(
-      values ? values[index] : a,
-      others ? others[index] : b,
-      operation
-    ))
+    const results = Array.from({ length: size }, (_, index) =>
+      calculate(
+        values ? values[index] : a,
+        others ? others[index] : b,
+        operation
+      )
+    )
     return [a, b].some(value => value instanceof Rect)
       ? new Rect(...results)
       : [a, b].some(value => value instanceof Point)
@@ -955,7 +969,9 @@ function formatValue(value) {
   return typeof value === 'number'
     ? String(value)
     : typeof value === 'boolean'
-      ? value ? '1' : '0'
+      ? value
+        ? '1'
+        : '0'
       : value instanceof LingoFloat
         ? formatFloat(value.value)
         : value instanceof LingoSymbol
@@ -985,8 +1001,9 @@ function formatLiteral(value) {
         : value instanceof PropList
           ? value.count
             ? `[${value.entries.map(
-              ([key, item]) => `${formatLiteral(key)}: ${formatLiteral(item)}`
-            ).join(', ')}]`
+                  ([key, item]) =>
+                    `${formatLiteral(key)}: ${formatLiteral(item)}`
+                ).join(', ')}]`
             : '[:]'
           : value instanceof Point
             ? `point(${value.getValues().map(formatLiteral).join(', ')})`
@@ -1027,13 +1044,15 @@ function getSpans(text, kind) {
       spans.push({ start: match.index, end: match.index + match[0].length })
     }
   } else if (text) {
-    const delimiter = kind === 'item'
-      ? settings.itemDelimiter
-      : /\r\n|\r|\n/g
+    const delimiter =
+      kind === 'item'
+        ? settings.itemDelimiter
+        : /\r\n|\r|\n/g
     let start = 0
-    const pattern = delimiter instanceof RegExp
-      ? delimiter
-      : new RegExp(escape(delimiter), 'g')
+    const pattern =
+      delimiter instanceof RegExp
+        ? delimiter
+        : new RegExp(escapeRegExp(delimiter), 'g')
     for (const match of text.matchAll(pattern)) {
       spans.push({ start, end: match.index })
       start = match.index + match[0].length
@@ -1055,26 +1074,33 @@ function replaceChunk(target, kind, index, end = index, replace) {
       spans = getSpans(text, kind)
     }
   }
-  const first = spans[index - 1]
-  const last = spans[Math.min(end, spans.length) - 1]
-  const [start, stop] = first && last
-    ? [first.start, last.end]
-    : [text.length, text.length]
+  const [first, last] = getSpanRange(spans, index, end)
+  const [start, stop] =
+    first && last
+      ? [first.start, last.end]
+      : [text.length, text.length]
   return setText(
     target,
     text.slice(0, start) + replace(text.slice(start, stop)) + text.slice(stop)
   )
 }
 
-function escape(text) {
+// The first and last span from `index` to `end`, which stops at the last
+// span there is:
+function getSpanRange(spans, index, end) {
+  return [spans[index - 1], spans[Math.min(end, spans.length) - 1]]
+}
+
+function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function evaluate(expression, globals) {
   const { type } = expression
-  const evaluateAll = expressions => expressions.map(
-    expression => evaluate(expression, globals)
-  )
+  const evaluateAll = expressions =>
+    expressions.map(
+      expression => evaluate(expression, globals)
+    )
   if (type === 'Number') {
     return expression.isFloat ? float(expression.value) : expression.value
   } else if (type === 'String') {

@@ -20,13 +20,15 @@ function strip(node) {
     ? node.map(strip)
     : node && typeof node === 'object'
       ? Object.fromEntries(
-        Object.entries(node)
-          .filter(([key, value]) => (
-            !['line', 'endLine', 'elseLine'].includes(key) &&
-            !(key === 'trailingComment' && value === null)
-          ))
-          .map(([key, value]) => [key, strip(value)])
-      )
+          Object.entries(node)
+            .filter(
+              ([key, value]) => (
+                !['line', 'endLine', 'elseLine'].includes(key) &&
+                !(key === 'trailingComment' && value === null)
+              )
+            )
+            .map(([key, value]) => [key, strip(value)])
+        )
       : node
 }
 
@@ -35,28 +37,30 @@ function parseBody(source) {
 }
 
 function getKinds(statements) {
-  return statements.map(statement => (
+  return statements.map(statement =>
     statement.type === 'If'
       ? [
-        'If',
-        getKinds(statement.then),
-        statement.else && getKinds(statement.else)
-      ]
+          'If',
+          getKinds(statement.then),
+          statement.else && getKinds(statement.else)
+        ]
       : statement.type
-  ))
+  )
 }
 
 const identifier = name => ({ type: 'Identifier', name })
 const number = value => ({ type: 'Number', value, isFloat: false })
 
 test('single-line else closes a block if', () => {
-  const body = parseBody([
-    'if a then',
-    '  x = 1',
-    '  y = 2',
-    'else values = void',
-    'z = 3'
-  ].join('\n'))
+  const body = parseBody(
+    [
+      'if a then',
+      '  x = 1',
+      '  y = 2',
+      'else values = void',
+      'z = 3'
+    ].join('\n')
+  )
   assert.deepEqual(getKinds(body), [
     ['If', ['Assign', 'Assign'], ['Assign']],
     'Assign'
@@ -64,14 +68,16 @@ test('single-line else closes a block if', () => {
 })
 
 test('blank line ends an if chain', () => {
-  const body = parseBody([
-    'if a then',
-    '  if b then x()',
-    '',
-    'else',
-    '  y()',
-    'end if'
-  ].join('\n'))
+  const body = parseBody(
+    [
+      'if a then',
+      '  if b then x()',
+      '',
+      'else',
+      '  y()',
+      'end if'
+    ].join('\n')
+  )
   assert.deepEqual(getKinds(body), [['If', [['If', ['Call'], null]], ['Call']]])
   const chain = parseBody('if a then x()\nelse if b then y()\nelse z()')
   assert.deepEqual(getKinds(chain), [
@@ -82,40 +88,50 @@ test('blank line ends an if chain', () => {
 })
 
 test('case with several labels and same-line statements', () => {
-  const [statement] = parseBody([
-    'case subject of',
-    '  "prev", "next":',
-    '    goNext()',
-    '  #shapes: gList.setKind(me.getKind())',
-    '  otherwise:',
-    '    put [#id: 1]',
-    'end case'
-  ].join('\n'))
+  const [statement] = parseBody(
+    [
+      'case subject of',
+      '  "prev", "next":',
+      '    goNext()',
+      '  #shapes: gList.setKind(me.getKind())',
+      '  otherwise:',
+      '    put [#id: 1]',
+      'end case'
+    ].join('\n')
+  )
   assert.equal(statement.type, 'Case')
   assert.deepEqual(statement.subject, identifier('subject'))
-  assert.deepEqual(statement.branches.map(({ labels }) => labels), [
-    [{ type: 'String', value: 'prev' }, { type: 'String', value: 'next' }],
-    [{ type: 'Symbol', name: 'shapes' }]
-  ])
+  assert.deepEqual(
+    statement.branches.map(({ labels }) => labels),
+    [
+      [{ type: 'String', value: 'prev' }, { type: 'String', value: 'next' }],
+      [{ type: 'Symbol', name: 'shapes' }]
+    ]
+  )
   assert.deepEqual(getKinds(statement.branches[1].body), ['Call'])
   assert.deepEqual(getKinds(statement.otherwise), ['Put'])
 })
 
 test('repeat forms', () => {
-  const body = parseBody([
-    'repeat with i = 3 to numItems',
-    'end repeat',
-    'repeat with i = count(l) down to 1',
-    '  exit repeat',
-    'end repeat',
-    'repeat with itm in items',
-    'end repeat',
-    'repeat while i',
-    'end repeat'
-  ].join('\n'))
-  assert.deepEqual(body.map(({ type }) => type), [
-    'RepeatWith', 'RepeatWith', 'RepeatIn', 'RepeatWhile'
-  ])
+  const body = parseBody(
+    [
+      'repeat with i = 3 to numItems',
+      'end repeat',
+      'repeat with i = count(l) down to 1',
+      '  exit repeat',
+      'end repeat',
+      'repeat with itm in items',
+      'end repeat',
+      'repeat while i',
+      'end repeat'
+    ].join('\n')
+  )
+  assert.deepEqual(
+    body.map(({ type }) => type),
+    [
+      'RepeatWith', 'RepeatWith', 'RepeatIn', 'RepeatWhile'
+    ]
+  )
   assert.equal(body[0].down, false)
   assert.equal(body[1].down, true)
   assert.deepEqual(body[1].body, [{ type: 'ExitRepeat' }])
@@ -123,17 +139,25 @@ test('repeat forms', () => {
 })
 
 test('put and delete chunks', () => {
-  const [into, after, deletion] = parseBody([
-    'put x into s.char[a..b]',
-    'put name & return after mbr',
-    'delete aText.char[1 .. n]'
-  ].join('\n'))
+  const [into, after, deletion] = parseBody(
+    [
+      'put x into s.char[a..b]',
+      'put name & return after mbr',
+      'delete aText.char[1 .. n]'
+    ].join('\n')
+  )
   const chunk = {
-    type: 'Chunk', object: identifier('s'), kind: 'char',
-    index: identifier('a'), end: identifier('b')
+    type: 'Chunk',
+    object: identifier('s'),
+    kind: 'char',
+    index: identifier('a'),
+    end: identifier('b')
   }
   assert.deepEqual(into, {
-    type: 'Put', value: identifier('x'), position: 'into', target: chunk
+    type: 'Put',
+    value: identifier('x'),
+    position: 'into',
+    target: chunk
   })
   assert.equal(after.position, 'after')
   assert.deepEqual(after.value.right, { type: 'Constant', name: 'return' })
@@ -142,15 +166,18 @@ test('put and delete chunks', () => {
 })
 
 test('commands without parens', () => {
-  const body = parseBody([
-    'cursor -1',
-    'cursor [m1, m2]',
-    'sort locZSort',
-    'updateStage',
-    'alert "hello"'
-  ].join('\n'))
+  const body = parseBody(
+    [
+      'cursor -1',
+      'cursor [m1, m2]',
+      'sort locZSort',
+      'updateStage',
+      'alert "hello"'
+    ].join('\n')
+  )
   assert.deepEqual(body[0], {
-    type: 'Command', name: 'cursor',
+    type: 'Command',
+    name: 'cursor',
     args: [{ type: 'Unary', operator: '-', operand: number(1) }]
   })
   assert.deepEqual(body[1].args[0].type, 'List')
@@ -226,7 +253,9 @@ test('tell', () => {
   const [statement] = parseBody('tell me.pButtons to sprite(2).member = mbr')
   assert.equal(statement.type, 'Tell')
   assert.deepEqual(statement.target, {
-    type: 'Property', object: { type: 'Me' }, name: 'pButtons'
+    type: 'Property',
+    object: { type: 'Me' },
+    name: 'pButtons'
   })
   assert.deepEqual(getKinds(statement.body), ['Assign'])
 })
@@ -243,14 +272,16 @@ test('lists and property lists', () => {
 })
 
 test('keeps comments', () => {
-  const script = parseScript([
-    '-- about',
-    'global gA',
-    'on test me -- the test',
-    '  -- first',
-    '  x = 1 -- one',
-    'end'
-  ].join('\n'))
+  const script = parseScript(
+    [
+      '-- about',
+      'global gA',
+      'on test me -- the test',
+      '  -- first',
+      '  x = 1 -- one',
+      'end'
+    ].join('\n')
+  )
   assert.deepEqual(script.comments, [{ text: ' about', line: 1 }])
   const [handler] = script.handlers
   assert.equal(handler.trailingComment, ' the test')
@@ -299,9 +330,12 @@ test('nests else like Director indents it', () => {
     }
     visit(parseScript(source))
     const expected = lines
-      .map((line, index) => /^\s*else\b/i.test(line) ? index + 1 : null)
+      .map((line, index) => (/^\s*else\b/i.test(line) ? index + 1 : null))
       .filter(Boolean)
-    assert.deepEqual(elseLines.sort((a, b) => a - b), expected)
+    assert.deepEqual(
+      elseLines.sort((a, b) => a - b),
+      expected
+    )
     count += expected.length
   }
   assert.ok(count >= 340)

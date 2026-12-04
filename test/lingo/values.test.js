@@ -1,10 +1,37 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  add, chunk, chunks, concat, deleteChunk, divide, equals, float, getAt,
-  getaProp, greaterThan, integer, isTrue, lessThan, list, multiply,
-  notEquals, offset, point, propList, putAfter, putInto, rect, rgb, settings,
-  sort, string, subtract, sum, symbol, value
+  add,
+  chunk,
+  chunks,
+  concat,
+  deleteChunk,
+  divide,
+  equals,
+  float,
+  getAt,
+  getaProp,
+  greaterThan,
+  integer,
+  isTrue,
+  lessThan,
+  list,
+  multiply,
+  notEquals,
+  offset,
+  point,
+  propList,
+  putAfter,
+  putInto,
+  rect,
+  rgb,
+  settings,
+  sort,
+  string,
+  subtract,
+  sum,
+  symbol,
+  value
 } from '../../src/lingo/values.js'
 
 function assertEquals(actual, expected) {
@@ -105,10 +132,13 @@ test('evaluates value()', () => {
   assertEquals(value('point(0, 0)'), point(0, 0))
   assertEquals(value('rgb( 0, 0, 0 )'), rgb(0, 0, 0))
   const props = value('[#a: 1.5, #b: [1, -2]]')
-  assertEquals(props, propList(
-    [symbol('a'), float(1.5)],
-    [symbol('b'), list(1, -2)]
-  ))
+  assertEquals(
+    props,
+    propList(
+      [symbol('a'), float(1.5)],
+      [symbol('b'), list(1, -2)]
+    )
+  )
   assert.equal(value('gTarget', { gTarget: 'field' }), 'field')
   assert.equal(value(12), 12)
   assert.throws(() => value('foo(1)'), /Unsupported value\(\) expression/)
@@ -155,7 +185,7 @@ test('adds colours', () => {
 })
 
 test('sorts objects by their value', () => {
-  const [a, b, c] = [1, 2, 3].map(n => ({ valueOf: () => n }))
+  const [a, b, c] = [1, 2, 3].map(value => ({ valueOf: () => value }))
   const items = list(c, a, b)
   sort(items)
   assert.deepEqual([...items], [a, b, c])

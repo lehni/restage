@@ -92,20 +92,24 @@ export class Sprite {
   // its rotation and flips, and with matte or background transparent ink on
   // a pixel the image keeps:
   hitTest(loc) {
-    const data = this.getMemberData()
+    const member = this.getMemberData()
     let isHit = false
-    if (this.state.visible && data) {
+    if (this.state.visible && member) {
       const box = getSpriteBox(this.movie, this.state)
       const { left, top, width, height, origin, rotation, flipH, flipV } = box
       const angle = -rotation * Math.PI / 180
       const dx = loc.locH - left - origin[0]
       const dy = loc.locV - top - origin[1]
-      const x = origin[0] +
+      const x = (
+        origin[0] +
         (dx * Math.cos(angle) - dy * Math.sin(angle)) * (flipH ? -1 : 1)
-      const y = origin[1] +
+      )
+      const y = (
+        origin[1] +
         (dx * Math.sin(angle) + dy * Math.cos(angle)) * (flipV ? -1 : 1)
+      )
       if (x >= 0 && x < width && y >= 0 && y < height) {
-        if (data.type === 'bitmap' && [8, 36].includes(this.state.ink)) {
+        if (member.type === 'bitmap' && [8, 36].includes(this.state.ink)) {
           const image = this.getImage()
           const pixelX = Math.floor(x * image.width / width)
           const pixelY = Math.floor(y * image.height / height)
@@ -127,12 +131,12 @@ export class Sprite {
   }
 
   get member() {
-    const data = this.getMemberData()
-    return data && Member.get(this.movie, data)
+    const member = this.getMemberData()
+    return member && Member.get(this.movie, member)
   }
 
   set member(member) {
-    this.setMemberData(member?.data ?? null)
+    this.setMemberData(member?.member ?? null)
   }
 
   get memberNum() {
@@ -144,13 +148,13 @@ export class Sprite {
     this.setMemberData(slot ? this.movie.getMember(slot, castLib) : null)
   }
 
-  setMemberData(data) {
+  setMemberData(member) {
     const { state } = this
-    state.member = data && { castLib: data.castLib, slot: data.slot }
+    state.member = member && { castLib: member.castLib, slot: member.slot }
     // Bitmaps take their member's size unless stretched:
-    if (data?.type === 'bitmap' && !state.stretch) {
-      state.width = data.width
-      state.height = data.height
+    if (member?.type === 'bitmap' && !state.stretch) {
+      state.width = member.width
+      state.height = member.height
     }
   }
 
@@ -195,16 +199,16 @@ export class Sprite {
   // registration point:
   set rect(rect) {
     const { state } = this
-    const data = this.getMemberData()
+    const member = this.getMemberData()
     const [left, top, right, bottom] = rect.getValues().map(toPixel)
     state.width = right - left
     state.height = bottom - top
-    if (data?.type === 'bitmap') {
-      const [regH, regV] = data.regPoint
+    if (member?.type === 'bitmap') {
+      const [regH, regV] = member.regPoint
       state.stretch = true
       state.loc = [
-        toPixel(left + regH * state.width / data.width),
-        toPixel(top + regV * state.height / data.height)
+        toPixel(left + regH * state.width / member.width),
+        toPixel(top + regV * state.height / member.height)
       ]
     } else {
       state.loc = [left, top]

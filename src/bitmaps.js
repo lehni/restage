@@ -25,9 +25,10 @@ function decodePixels(movie, member, rgba) {
   }
   if (depth <= 8) {
     // Palette indices, packed MSB first. 1-bit bitmaps are black on white:
-    const palette = depth === 1
-      ? Uint8Array.of(255, 255, 255, 0, 0, 0)
-      : getPalette(movie, member.palette, depth)
+    const palette =
+      depth === 1
+        ? Uint8Array.of(255, 255, 255, 0, 0, 0)
+        : getPalette(movie, member.palette, depth)
     const mask = (1 << depth) - 1
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {

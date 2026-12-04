@@ -2,7 +2,13 @@
 // u32 spec length, the info block (script source, name, …) and the spec.
 // What we don't understand yet is kept as raw hex, never guessed.
 
-import { getListItems, getPascalString, getText, getView } from './bytes.js'
+import {
+  getView,
+  readListItems,
+  readPascalString,
+  readRect,
+  readText
+} from './bytes.js'
 import { getPaletteId } from './palettes.js'
 
 const typeNames = {
@@ -34,12 +40,12 @@ export function decodeMember(container, index) {
   const spec = payload.subarray(12 + infoLength, 12 + infoLength + specLength)
   // The info block is a list chunk after a u32 header length:
   const items = info.length
-    ? getListItems(info, getView(info).getUint32(0))
+    ? readListItems(info, getView(info).getUint32(0))
     : []
   const type = typeNames[typeId] || 'unknown'
   const decode = decoders[type]
   const { castLib = null, slot = null } = (
-    container.locationByIndex.get(index) || {}
+    container.memberRefByIndex.get(index) || {}
   )
   return {
     castLib,
@@ -47,10 +53,12 @@ export function decodeMember(container, index) {
     index,
     type,
     typeId,
-    name: getPascalString(items[1]),
-    ...(decode
-      ? decode({ container, index, spec, items })
-      : { raw: getHex(spec) })
+    name: readPascalString(items[1]),
+    ...(
+      decode
+        ? decode({ container, index, spec, items })
+        : { raw: getHex(spec) }
+    )
   }
 }
 
@@ -58,7 +66,7 @@ const decoders = {
   script({ spec, items }) {
     return {
       scriptType: getName(scriptTypes, getView(spec).getUint16(0), 'script'),
-      source: getText(items[0]).replaceAll('\r', '\n')
+      source: readText(items[0]).replaceAll('\r', '\n')
     }
   },
 
@@ -66,7 +74,7 @@ const decoders = {
     const view = getView(spec)
     return {
       shapeType: getName(shapeTypes, view.getUint16(0), 'shape'),
-      rect: getRect(view, 2),
+      rect: readRect(view, 2),
       pattern: view.getUint16(10),
       foreColor: spec[12],
       backColor: spec[13],
@@ -79,7 +87,7 @@ const decoders = {
 
   bitmap({ spec }) {
     const view = getView(spec)
-    const rect = getRect(view, 2)
+    const rect = readRect(view, 2)
     const [left, top, right, bottom] = rect
     const width = right - left
     const height = bottom - top
@@ -90,13 +98,15 @@ const decoders = {
       width,
       height,
       // Bit 0x20 of byte 22 centres the registration point, whatever is stored:
-      regPoint: spec[22] & 0x20
-        ? [Math.floor(width / 2), Math.floor(height / 2)]
-        : [view.getInt16(20), view.getInt16(18)],
+      regPoint:
+        spec[22] & 0x20
+          ? [Math.floor(width / 2), Math.floor(height / 2)]
+          : [view.getInt16(20), view.getInt16(18)],
       depth: spec.length > 23 ? spec[23] : 1,
-      palette: spec.length >= 28
-        ? { castLib: view.getInt16(24), id: getPaletteId(view.getInt16(26)) }
-        : null
+      palette:
+        spec.length >= 28
+          ? { castLib: view.getInt16(24), id: getPaletteId(view.getInt16(26)) }
+          : null
     }
   },
 
@@ -107,17 +117,17 @@ const decoders = {
     // Xtra members (Flash, vectorShape, text, font…) start their spec with
     // the name of the xtra that owns them:
     const length = getView(spec).getUint32(0)
-    const xtraName = getText(spec.subarray(4, 4 + length))
+    const xtraName = readText(spec.subarray(4, 4 + length))
     return {
       xtraName,
       raw: getHex(spec),
-      ...(xtraName === 'flash' && { swf: getFlashMovie(container, index) })
+      ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) })
     }
   }
 }
 
 function decodeText({ container, index }) {
-  return { text: getStyledText(container.getChild(index, 'STXT')) }
+  return { text: readStyledText(container.getChild(index, 'STXT')) }
 }
 
 function getName(names, number, kind) {
@@ -129,13 +139,13 @@ function getName(names, number, kind) {
   }
 }
 
-function getFlashMovie(container, index) {
+function readFlashMovie(container, index) {
   // The XMED child holds u32 length, u32 1, u32 SWF length, then the SWF:
   const media = container.getChild(index, 'XMED')
   const view = getView(media)
   const length = view.getUint32(8)
   const swf = media.subarray(12, 12 + length)
-  const signature = getText(swf.subarray(0, 3))
+  const signature = readText(swf.subarray(0, 3))
   if (signature === 'FWS' || signature === 'CWS') {
     return swf
   } else {
@@ -143,25 +153,16 @@ function getFlashMovie(container, index) {
   }
 }
 
-function getStyledText(stxt) {
+function readStyledText(stxt) {
   // STXT: u32 text offset, u32 text length, u32 style data length, text…
   if (stxt) {
     const view = getView(stxt)
     const offset = view.getUint32(0)
-    return getText(stxt.subarray(offset, offset + view.getUint32(4)))
+    return readText(stxt.subarray(offset, offset + view.getUint32(4)))
       .replaceAll('\r', '\n')
   } else {
     return null
   }
-}
-
-function getRect(view, offset) {
-  // Director stores rects as top, left, bottom, right:
-  const top = view.getInt16(offset)
-  const left = view.getInt16(offset + 2)
-  const bottom = view.getInt16(offset + 4)
-  const right = view.getInt16(offset + 6)
-  return [left, top, right, bottom]
 }
 
 function getHex(bytes) {

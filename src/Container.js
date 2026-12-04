@@ -1,4 +1,4 @@
-import { getListItems, getPascalString, getView } from './bytes.js'
+import { getView, readListItems, readPascalString } from './bytes.js'
 
 // Director saves movies as RIFX (big-endian, Mac) or XFIR (little-endian,
 // Windows). The container knows the chunks, their owners and the casts, but
@@ -15,8 +15,8 @@ export class Container {
       this.resources = this.readMemoryMap()
       this.childrenByOwner = this.readKeys()
       this.casts = this.readCasts()
-      // Where each member lives, as Lingo addresses it: member(slot, castLib)
-      this.locationByIndex = new Map(
+      // The memberRef of each member resource, member(slot, castLib) in Lingo:
+      this.memberRefByIndex = new Map(
         this.casts.flatMap(({ number, indexBySlot }) =>
           [...indexBySlot].map(([slot, index]) => [
             index,
@@ -118,7 +118,7 @@ export class Container {
       const view = getView(list)
       const count = view.getUint16(6)
       const itemsPerCast = view.getUint16(8)
-      const items = getListItems(list, view.getUint32(0))
+      const items = readListItems(list, view.getUint32(0))
       return Array.from({ length: count }, (_, i) => {
         const getItem = n => items[i * itemsPerCast + n]
         const range = getView(getItem(4))
@@ -126,8 +126,8 @@ export class Container {
         const id = range.getUint32(4)
         return {
           number: i + 1,
-          name: getPascalString(getItem(1)),
-          path: getPascalString(getItem(2)),
+          name: readPascalString(getItem(1)),
+          path: readPascalString(getItem(2)),
           id,
           indexBySlot: this.readCastSlots(id, minMember)
         }

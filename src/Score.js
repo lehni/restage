@@ -1,4 +1,4 @@
-import { getText, getView } from './bytes.js'
+import { getView, readText } from './bytes.js'
 
 // The score's main channels come first in each frame, 48 bytes each, followed
 // by 48 bytes per sprite channel:
@@ -27,31 +27,32 @@ export class Score {
     const listStart = view.getUint32(8)
     const indexStart = listStart + 12
     const dataStart = indexStart + view.getUint32(listStart + 4) * 4
-    const getEntry = index => bytes.subarray(
-      dataStart + view.getUint32(indexStart + index * 4),
-      dataStart + view.getUint32(indexStart + index * 4 + 4)
-    )
+    const getEntry = index =>
+      bytes.subarray(
+        dataStart + view.getUint32(indexStart + index * 4),
+        dataStart + view.getUint32(indexStart + index * 4 + 4)
+      )
 
     // A span's entries hold its frame range, then its behaviours, each with
     // an entry of parameters as Lingo source:
     const spansById = new Map()
-    const getSpan = (id, channel) => {
+    const readSpan = (id, channel) => {
       if (!spansById.has(id)) {
-        const info = getView(getEntry(id))
+        const range = getView(getEntry(id))
         const behaviors = getView(getEntry(id + 1))
         spansById.set(id, {
           id,
           channel,
-          startFrame: info.getUint32(0),
-          endFrame: info.getUint32(4),
+          startFrame: range.getUint32(0),
+          endFrame: range.getUint32(4),
           behaviors: Array.from(
             { length: behaviors.byteLength / 8 },
             (_, i) => {
               const parameters = behaviors.getUint32(i * 8 + 4)
               return {
-                member: getMemberReference(behaviors, i * 8),
+                member: readMemberRef(behaviors, i * 8),
                 parameters: parameters
-                  ? getText(getEntry(parameters)).replace(/\0+$/, '')
+                  ? readText(getEntry(parameters)).replace(/\0+$/, '')
                   : null
               }
             }
@@ -80,7 +81,7 @@ export class Score {
         channels.set(frameData.subarray(offset, offset + length), start)
         offset += length
       }
-      this.frames.push(this.readFrame(channelView, getSpan))
+      this.frames.push(this.readFrame(channelView, readSpan))
     }
     this.spans = [...spansById.values()].sort((a, b) => a.id - b.id)
   }
@@ -93,7 +94,7 @@ export class Score {
     const textStart = 2 + (count + 1) * 4
     this.labels = Array.from({ length: count }, (_, i) => ({
       frame: view.getUint16(2 + i * 4),
-      name: getText(
+      name: readText(
         bytes.subarray(
           textStart + view.getUint16(4 + i * 4),
           textStart + view.getUint16(8 + i * 4)
@@ -102,34 +103,35 @@ export class Score {
     }))
   }
 
-  readFrame(view, getSpan) {
-    const script = getMemberReference(view, 0)
-    const palette = getMemberReference(view, 240)
+  readFrame(view, readSpan) {
+    const script = readMemberRef(view, 0)
+    const palette = readMemberRef(view, 240)
     const sprites = []
     for (let channel = 1; channel <= this.channelCount; channel++) {
       const offset = mainChannelsLength + 48 * (channel - 1)
-      const member = getMemberReference(view, offset + 4)
+      const member = readMemberRef(view, offset + 4)
       if (member) {
         const ink = view.getUint8(offset + 1)
         const colorCode = view.getUint8(offset + 20)
         const thickness = view.getUint8(offset + 22)
         sprites.push({
           channel,
-          span: getSpan(view.getUint32(offset + 8), channel),
+          span: readSpan(view.getUint32(offset + 8), channel),
           member,
           // 16, a sprite of a cast member, in all of the corpus:
           type: view.getUint8(offset),
           ink: ink & 0x3f,
           trails: !!(ink & 0x40),
           stretch: !!(ink & 0x80),
-          foreColor: getColor(view, offset + 2, colorCode & 0x10),
-          backColor: getColor(view, offset + 3, colorCode & 0x20),
+          foreColor: readColor(view, offset + 2, colorCode & 0x10),
+          backColor: readColor(view, offset + 3, colorCode & 0x20),
           loc: [view.getInt16(offset + 14), view.getInt16(offset + 12)],
           width: view.getInt16(offset + 18),
           height: view.getInt16(offset + 16),
-          blend: thickness & 0x10
-            ? Math.round((255 - view.getUint8(offset + 21)) * 100 / 255)
-            : 100,
+          blend:
+            thickness & 0x10
+              ? Math.round((255 - view.getUint8(offset + 21)) * 100 / 255)
+              : 100,
           // Stored plus one, 1 being no line:
           lineSize: Math.max((thickness & 0x0f) - 1, 0),
           flipH: !!(thickness & 0x20),
@@ -144,10 +146,12 @@ export class Score {
       }
     }
     return {
-      script: script && { member: script, span: getSpan(view.getUint32(4), 0) },
+      script: (
+        script && { member: script, span: readSpan(view.getUint32(4), 0) }
+      ),
       tempo: view.getUint8(54),
-      transition: getMemberReference(view, 96),
-      sounds: [getMemberReference(view, 192), getMemberReference(view, 144)],
+      transition: readMemberRef(view, 96),
+      sounds: [readMemberRef(view, 192), readMemberRef(view, 144)],
       // Built-in palettes have negative ids, stored as they are:
       palette: palette && { castLib: palette.castLib, id: palette.slot },
       sprites
@@ -155,18 +159,18 @@ export class Score {
   }
 }
 
-function getMemberReference(view, offset) {
+function readMemberRef(view, offset) {
   const slot = view.getInt16(offset + 2)
   return slot ? { castLib: view.getInt16(offset), slot } : null
 }
 
-function getColor(view, offset, isRgb) {
+function readColor(view, offset, isRgb) {
   // Colours are palette indexes, or RGB with the red in the index byte:
   return isRgb
     ? [
-      view.getUint8(offset),
-      view.getUint8(offset + 22),
-      view.getUint8(offset + 24)
-    ]
+        view.getUint8(offset),
+        view.getUint8(offset + 22),
+        view.getUint8(offset + 24)
+      ]
     : view.getUint8(offset)
 }

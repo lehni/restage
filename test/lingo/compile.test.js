@@ -41,55 +41,60 @@ function compile(source, { name = 'Test', scriptType = 'movie' } = {}) {
 }
 
 test('compiles a behaviour', () => {
-  assert.equal(compileScripts([followMouse])[0].code, [
-    '// Follow Mouse',
-    'export default function define({',
-    '  equals, getAt, globals, objectP, propList, sprite, subtract, sum, symbol, the,',
-    '  value',
-    '}) {',
-    '  return class FollowMouse {',
-    '    // Follow the mouse',
-    '    pSprite',
-    '    pTarget',
-    '    pIndex',
-    '',
-    '    beginSprite() {',
-    '      this.pSprite = sprite(this.spriteNum)',
-    '      this.pTarget = value(this.pTarget, globals)',
-    '      if (equals(this.pSprite.rotation, 0)) {',
-    '        this.pIndex = 2',
-    '      } else {',
-    '        this.pIndex = 1',
-    '      }',
-    '    }',
-    '',
-    '    prepareFrame() {',
-    '      let aDelta',
-    '      aDelta = subtract(getAt(the.mouseLoc, this.pIndex), 4)',
-    '      if (objectP(this.pTarget)) { // move it',
-    '        this.pTarget.moveTo(sum(aDelta, 1))',
-    '      }',
-    '    }',
-    '',
-    '    getPropertyDescriptionList() {',
-    "      return propList([symbol('pTarget'), propList([symbol('comment'), 'target:'], [symbol('format'), symbol('string')], [symbol('default'), ''])])",
-    '    }',
-    '  }',
-    '}',
-    ''
-  ].join('\n'))
+  assert.equal(
+    compileScripts([followMouse])[0].code,
+    [
+      '// Follow Mouse',
+      'export default function define({',
+      '  equals, getAt, globals, objectP, propList, sprite, subtract, sum, symbol, the,',
+      '  value',
+      '}) {',
+      '  return class FollowMouse {',
+      '    // Follow the mouse',
+      '    pSprite',
+      '    pTarget',
+      '    pIndex',
+      '',
+      '    beginSprite() {',
+      '      this.pSprite = sprite(this.spriteNum)',
+      '      this.pTarget = value(this.pTarget, globals)',
+      '      if (equals(this.pSprite.rotation, 0)) {',
+      '        this.pIndex = 2',
+      '      } else {',
+      '        this.pIndex = 1',
+      '      }',
+      '    }',
+      '',
+      '    prepareFrame() {',
+      '      let aDelta',
+      '      aDelta = subtract(getAt(the.mouseLoc, this.pIndex), 4)',
+      '      if (objectP(this.pTarget)) { // move it',
+      '        this.pTarget.moveTo(sum(aDelta, 1))',
+      '      }',
+      '    }',
+      '',
+      '    getPropertyDescriptionList() {',
+      `      return propList([symbol('pTarget'), propList([symbol('comment'), 'target:'], [symbol('format'), symbol('string')], [symbol('default'), ''])])`,
+      '    }',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
 })
 
 test('compiles a movie script', async () => {
-  const code = compile([
-    'on distance a, b',
-    '  return length(a - b)',
-    'end',
-    '',
-    'on length v',
-    '  return sqrt(v[1] * v[1] + v[2] * v[2])',
-    'end'
-  ].join('\n'))
+  const code = compile(
+    [
+      'on distance a, b',
+      '  return length(a - b)',
+      'end',
+      '',
+      'on length v',
+      '  return sqrt(v[1] * v[1] + v[2] * v[2])',
+      'end'
+    ].join('\n')
+  )
   assert.match(
     code,
     /^ {4}distance\(a, b\) \{\n {6}return movie\.length\(subtract\(a, b\)\)$/m
@@ -123,29 +128,34 @@ test('spells names one way', () => {
 })
 
 test('keeps locals apart from handlers', () => {
-  const code = compile([
-    'on scale v, n',
-    '  return v * n',
-    'end',
-    '',
-    'on grow v',
-    '  scale = scale(v, 2)',
-    '  date = date(2001, 1, 1)',
-    '  return [scale, date]',
-    'end'
-  ].join('\n'))
+  const code = compile(
+    [
+      'on scale v, n',
+      '  return v * n',
+      'end',
+      '',
+      'on grow v',
+      '  scale = scale(v, 2)',
+      '  date = date(2001, 1, 1)',
+      '  return [scale, date]',
+      'end'
+    ].join('\n')
+  )
   assert.match(code, /scale = movie\.scale\(v, 2\)/)
   assert.match(code, /date_ = date\(2001, 1, 1\)/)
 })
 
 test('compiles new() in scripts with their own new handler', () => {
-  const code = compile([
-    'property pChild',
-    'on new me, aValue',
-    '  pChild = new(script "Child", aValue)',
-    '  return me',
-    'end'
-  ].join('\n'), { scriptType: 'parent' })
+  const code = compile(
+    [
+      'property pChild',
+      'on new me, aValue',
+      '  pChild = new(script "Child", aValue)',
+      '  return me',
+      'end'
+    ].join('\n'),
+    { scriptType: 'parent' }
+  )
   assert.match(code, /this\.pChild = newObject\(script\('Child'\), aValue\)/)
 })
 
@@ -157,9 +167,8 @@ test('maps lines back to Lingo', () => {
   assert.equal(sourcesContent[0], followMouse.source)
   const sourceLines = decodeLines(mappings)
   const lines = code.split('\n')
-  const getSourceLine = text => sourceLines[
-    lines.findIndex(line => line.trim() === text)
-  ]
+  const getSourceLine = text =>
+    sourceLines[lines.findIndex(line => line.trim() === text)]
   assert.equal(getSourceLine('beginSprite() {'), 5)
   assert.equal(getSourceLine('this.pSprite = sprite(this.spriteNum)'), 6)
   assert.equal(getSourceLine('this.pIndex = 1'), 11)

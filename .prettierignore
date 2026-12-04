@@ -1,0 +1,3 @@
+# The docs are written by hand, the lock file by pnpm:
+docs/
+pnpm-lock.yaml
