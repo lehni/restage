@@ -9,10 +9,11 @@ import { getSegmentsPath } from './swf.js'
 import { layoutText } from './texts.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
-const zoom = 2
+const zoom = 1.5
 
 // The stage in the browser: one element per drawn sprite, laid out in the
-// movie's own pixels and shown at twice their size, as are its cursors.
+// movie's own pixels and shown at one and a half times their size, as are its
+// cursors.
 // Elements are made again only when what their pixels depend on changes, and
 // only moved otherwise.
 export class Stage {
