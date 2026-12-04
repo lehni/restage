@@ -17,8 +17,12 @@ import {
   value
 } from '../lingo/values.js'
 import { CastLib } from './CastLib.js'
+import { FileIO, createStorage } from './FileIO.js'
 import { Member } from './Member.js'
 import { Sprite } from './Sprite.js'
+
+// The Xtras Lingo can make instances of, with `new(xtra "name")`:
+const xtras = { fileio: FileIO }
 
 // What handlers return when they `pass` the event on:
 const pass = Symbol('pass')
@@ -76,10 +80,20 @@ export class Player {
     return player
   }
 
-  constructor(movie, { render = () => {}, alert = console.log } = {}) {
+  constructor(
+    movie,
+    {
+      render = () => {},
+      alert = console.log,
+      storage = createStorage(),
+      moviePath = ''
+    } = {}
+  ) {
     this.movie = movie
     this.render = render
     this.alert = alert
+    this.storage = storage
+    this.moviePath = moviePath
     this.sprites = []
     this.spansById = new Map(movie.score.spans.map(span => [span.id, span]))
     this.spanIds = []
@@ -467,7 +481,9 @@ export class Player {
   createObject(target, ...args) {
     return target instanceof LingoSymbol
       ? this.createMember(target.name, ...args)
-      : newObject(target, ...args)
+      : Object.values(xtras).includes(target)
+        ? new target(this, ...args)
+        : newObject(target, ...args)
   }
 
   createMember(type, castLib = this.castLibs[0]) {
@@ -556,6 +572,9 @@ export class Player {
         settings.itemDelimiter = delimiter
       },
       runMode: 'Projector',
+      get moviePath() {
+        return player.moviePath
+      },
       platform: 'Macintosh,PowerPC',
       get clickLoc() {
         return point(...player.clickLoc)
@@ -659,7 +678,12 @@ export class Player {
         }
       },
       xtra: name => {
-        throw new Error(`Unsupported xtra: '${name}'.`)
+        const xtra = xtras[string(name).toLowerCase()]
+        if (xtra) {
+          return xtra
+        } else {
+          throw new Error(`Unsupported xtra: '${name}'.`)
+        }
       }
     }
   }
