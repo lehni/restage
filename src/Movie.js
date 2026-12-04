@@ -1,6 +1,7 @@
 import { Container } from './Container.js'
 import { decodeMember } from './members.js'
 import { parseConfig } from './config.js'
+import { Score } from './Score.js'
 
 export class Movie {
   constructor(bytes) {
@@ -22,6 +23,7 @@ export class Movie {
         .filter(member => member.slot !== null)
         .map(member => [getLocationKey(member.slot, member.castLib), member])
     )
+    this.score = new Score(this)
   }
 
   getMember(slot, castLib = 1) {

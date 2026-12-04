@@ -1,0 +1,171 @@
+import { getLatin1, getView } from './bytes.js'
+
+// The score's main channels come first in each frame, 48 bytes each, followed
+// by 48 bytes per sprite channel:
+const mainChannelsLength = 288
+
+export class Score {
+  constructor(movie) {
+    this.channelCount = 0
+    this.labels = []
+    this.spans = []
+    this.frames = []
+    const bytes = movie.container.getFirst('VWSC')
+    if (bytes) {
+      this.readFrames(bytes)
+    }
+    const labels = movie.container.getFirst('VWLB')
+    if (labels) {
+      this.readLabels(labels)
+    }
+  }
+
+  readFrames(bytes) {
+    // Score data is big-endian, also in XFIR movies. A list of entries holds
+    // the frame data first, then three entries per sprite span:
+    const view = getView(bytes)
+    const listStart = view.getUint32(8)
+    const indexStart = listStart + 12
+    const dataStart = indexStart + view.getUint32(listStart + 4) * 4
+    const getEntry = index => bytes.subarray(
+      dataStart + view.getUint32(indexStart + index * 4),
+      dataStart + view.getUint32(indexStart + index * 4 + 4)
+    )
+
+    // A span's entries hold its frame range, then its behaviours, each with
+    // an entry of parameters as Lingo source:
+    const spansById = new Map()
+    const getSpan = (id, channel) => {
+      if (!spansById.has(id)) {
+        const info = getView(getEntry(id))
+        const behaviors = getView(getEntry(id + 1))
+        spansById.set(id, {
+          id,
+          channel,
+          startFrame: info.getUint32(0),
+          endFrame: info.getUint32(4),
+          behaviors: Array.from(
+            { length: behaviors.byteLength / 8 },
+            (_, i) => {
+              const parameters = behaviors.getUint32(i * 8 + 4)
+              return {
+                member: getMemberReference(behaviors, i * 8),
+                parameters: parameters
+                  ? getLatin1(getEntry(parameters)).replace(/\0+$/, '')
+                  : null
+              }
+            }
+          )
+        })
+      }
+      return id
+    }
+
+    const frameData = getEntry(0)
+    const frameView = getView(frameData)
+    const framesLength = frameView.getUint32(0)
+    this.channelCount = frameView.getUint16(18)
+    // Each frame only writes the bytes that changed since the previous one,
+    // into blocks of channel bytes that carry over from frame to frame:
+    const channels = new Uint8Array(mainChannelsLength + 48 * this.channelCount)
+    const channelView = getView(channels)
+    let offset = 20
+    while (offset < framesLength && frameView.getUint16(offset)) {
+      const end = offset + frameView.getUint16(offset)
+      offset += 2
+      while (offset < end) {
+        const length = frameView.getUint16(offset)
+        const start = frameView.getUint16(offset + 2)
+        offset += 4
+        channels.set(frameData.subarray(offset, offset + length), start)
+        offset += length
+      }
+      this.frames.push(this.readFrame(channelView, getSpan))
+    }
+    this.spans = [...spansById.values()].sort((a, b) => a.id - b.id)
+  }
+
+  readLabels(bytes) {
+    // A count, then pairs of frame and text offset, one more than labels, so
+    // each text runs to the next offset. A '\r' starts a comment:
+    const view = getView(bytes)
+    const count = view.getUint16(0)
+    const textStart = 2 + (count + 1) * 4
+    this.labels = Array.from({ length: count }, (_, i) => ({
+      frame: view.getUint16(2 + i * 4),
+      name: getLatin1(
+        bytes.subarray(
+          textStart + view.getUint16(4 + i * 4),
+          textStart + view.getUint16(8 + i * 4)
+        )
+      ).split('\r')[0]
+    }))
+  }
+
+  readFrame(view, getSpan) {
+    const script = getMemberReference(view, 0)
+    const palette = getMemberReference(view, 240)
+    const sprites = []
+    for (let channel = 1; channel <= this.channelCount; channel++) {
+      const offset = mainChannelsLength + 48 * (channel - 1)
+      const member = getMemberReference(view, offset + 4)
+      if (member) {
+        const ink = view.getUint8(offset + 1)
+        const colorCode = view.getUint8(offset + 20)
+        const thickness = view.getUint8(offset + 22)
+        sprites.push({
+          channel,
+          span: getSpan(view.getUint32(offset + 8), channel),
+          member,
+          // 16, a sprite of a cast member, in all of the corpus:
+          type: view.getUint8(offset),
+          ink: ink & 0x3f,
+          trails: !!(ink & 0x40),
+          stretch: !!(ink & 0x80),
+          foreColor: getColor(view, offset + 2, colorCode & 0x10),
+          backColor: getColor(view, offset + 3, colorCode & 0x20),
+          loc: [view.getInt16(offset + 14), view.getInt16(offset + 12)],
+          width: view.getInt16(offset + 18),
+          height: view.getInt16(offset + 16),
+          blend: thickness & 0x10
+            ? Math.round((255 - view.getUint8(offset + 21)) * 100 / 255)
+            : 100,
+          lineSize: thickness & 0x0f,
+          flipH: !!(thickness & 0x20),
+          flipV: !!(thickness & 0x40),
+          tweened: !!(thickness & 0x80),
+          editable: !!(colorCode & 0x40),
+          moveable: !!(colorCode & 0x80),
+          // Angles are stored in hundredths of a degree:
+          rotation: view.getInt32(offset + 28) / 100,
+          skew: view.getInt32(offset + 32) / 100
+        })
+      }
+    }
+    return {
+      script: script && { member: script, span: getSpan(view.getUint32(4), 0) },
+      tempo: view.getUint8(54),
+      transition: getMemberReference(view, 96),
+      sounds: [getMemberReference(view, 192), getMemberReference(view, 144)],
+      // Built-in palettes have negative ids, stored as they are:
+      palette: palette && { castLib: palette.castLib, id: palette.slot },
+      sprites
+    }
+  }
+}
+
+function getMemberReference(view, offset) {
+  const slot = view.getInt16(offset + 2)
+  return slot ? { castLib: view.getInt16(offset), slot } : null
+}
+
+function getColor(view, offset, isRgb) {
+  // Colours are palette indexes, or RGB with the red in the index byte:
+  return isRgb
+    ? [
+      view.getUint8(offset),
+      view.getUint8(offset + 22),
+      view.getUint8(offset + 24)
+    ]
+    : view.getUint8(offset)
+}

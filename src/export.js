@@ -57,6 +57,7 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
     memberCount: members.length
   })
   writeJson(join(directory, 'cast.json'), cast)
+  writeJson(join(directory, 'score.json'), movie.score)
 }
 
 function writeJson(file, data) {

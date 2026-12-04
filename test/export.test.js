@@ -52,3 +52,15 @@ test('exports a movie', async t => {
     assert.ok(readFileSync(join(directory, member.file)).length > 0)
   }
 })
+
+test('exports the score', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'restage-'))
+  t.after(() => rmSync(directory, { recursive: true }))
+  const movie = new Movie(readMovie('rubik'))
+  await exportMovie(movie, directory)
+
+  const score = JSON.parse(readFileSync(join(directory, 'score.json'), 'utf8'))
+  assert.equal(score.frames.length, 39)
+  assert.deepEqual(score.labels, movie.score.labels)
+  assert.deepEqual(score.spans, movie.score.spans)
+})
