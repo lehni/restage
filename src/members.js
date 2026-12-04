@@ -9,6 +9,7 @@ import {
   readRect,
   readText
 } from './bytes.js'
+import { readFont } from './fonts.js'
 import { getPaletteId } from './palettes.js'
 import { readVectorShape } from './vectorShapes.js'
 
@@ -124,7 +125,10 @@ const decoders = {
       raw: getHex(spec),
       ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) }),
       ...(xtraName === 'vectorShape' &&
-        readVectorShape(spec.subarray(4 + length)))
+        readVectorShape(spec.subarray(4 + length))),
+      ...(xtraName === 'font' && {
+        font: readFont(container.getChild(index, 'XMED'))
+      })
     }
   }
 }

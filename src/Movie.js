@@ -29,6 +29,14 @@ export class Movie {
     return this.membersByKey.get(getMemberKey(slot, castLib))
   }
 
+  // Text names its fonts as their members are named, without case:
+  getFont(name) {
+    const key = name.toLowerCase()
+    return this.members.find(
+      member => member.font && member.name.toLowerCase() === key
+    )?.font
+  }
+
   // Put a member into the first free slot of its cast library:
   addMember(member) {
     let slot = 1
