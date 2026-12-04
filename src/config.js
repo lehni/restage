@@ -1,5 +1,7 @@
+import { getPaletteId } from './palettes.js'
+
 // The movie configuration (DRCF, or VWCF in older movies), big-endian in
-// both containers. Of its fields we only know the stage rect for sure.
+// both containers.
 export function parseConfig(payload) {
   const view = new DataView(payload.buffer, payload.byteOffset, payload.length)
   const top = view.getInt16(4)
@@ -9,6 +11,15 @@ export function parseConfig(payload) {
   return {
     stageRect: [left, top, right, bottom],
     stageWidth: right - left,
-    stageHeight: bottom - top
+    stageHeight: bottom - top,
+    // An RGB colour with its red at 27 and green and blue at 18 and 19, or a
+    // palette index:
+    stageColor: payload[26] === 1
+      ? [payload[27], payload[18], payload[19]]
+      : view.getUint16(26),
+    defaultPalette: {
+      castLib: view.getInt16(76),
+      id: getPaletteId(view.getInt16(78))
+    }
   }
 }

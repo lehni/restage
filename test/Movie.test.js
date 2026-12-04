@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
-import { readMovie } from './corpus.js'
+import { corpus, readMovie } from './corpus.js'
 
 const movies = {}
 
@@ -49,6 +49,31 @@ test('members by cast library', () => {
     assert.equal(movie.getMember(member.slot, 2), member)
   }
   assert.equal(movie.getMember(42).type, 'palette')
+})
+
+test('stage colour and default palette', () => {
+  assert.deepEqual(getMovie('legoProjector').config.stageColor, [255, 255, 255])
+  assert.deepEqual(getMovie('rubik').config.stageColor, [153, 153, 153])
+  for (const key of Object.keys(corpus)) {
+    assert.deepEqual(
+      getMovie(key).config.defaultPalette,
+      { castLib: -1, id: -102 },
+      key
+    )
+  }
+})
+
+test('palette ids', () => {
+  // Bitmaps hold Director's ids of built-in palettes, not the stored ones:
+  const ids = new Set()
+  for (const key of Object.keys(corpus)) {
+    for (const { type, palette } of getMovie(key).members) {
+      if (type === 'bitmap' && palette?.id < 0) {
+        ids.add(palette.id)
+      }
+    }
+  }
+  assert.deepEqual([...ids].sort((a, b) => a - b), [-102, -3])
 })
 
 test('xtra names', () => {

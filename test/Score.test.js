@@ -27,7 +27,8 @@ test('decodes every frame', () => {
     rubik: 39,
     rubikShockwave: 39,
     legoMx2004: 10,
-    rubikMx2004: 39
+    rubikMx2004: 39,
+    legoEps: 10
   }
   assert.deepEqual(Object.keys(frameCounts), Object.keys(corpus))
   for (const [key, count] of Object.entries(frameCounts)) {
@@ -182,6 +183,19 @@ test('reads colours, rotation and flips', () => {
   assert.equal(getMemberName('rubik', knob.member), 'slider knob')
   assert.equal(knob.rotation, -90)
   assert.equal(getSprite('playground', 1, 198).foreColor, 255)
+})
+
+test('reads line sizes as Director gives them', () => {
+  // Stored as the line size plus one; Lego's frames are 1 pixel wide:
+  const sprite = getSprite('legoEps', 1, 490)
+  assert.equal(getMemberName('legoEps', sprite.member), 'region')
+  assert.equal(sprite.lineSize, 1)
+  assert.equal(
+    getMovie('legoEps').getMember(sprite.member.slot, sprite.member.castLib)
+      .lineSize,
+    1
+  )
+  assert.equal(getSprite('legoEps', 1, 468).lineSize, 0)
 })
 
 test('decodes XFIR and RIFX saves alike', () => {

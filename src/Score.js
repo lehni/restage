@@ -130,7 +130,8 @@ export class Score {
           blend: thickness & 0x10
             ? Math.round((255 - view.getUint8(offset + 21)) * 100 / 255)
             : 100,
-          lineSize: thickness & 0x0f,
+          // Stored plus one, 1 being no line:
+          lineSize: Math.max((thickness & 0x0f) - 1, 0),
           flipH: !!(thickness & 0x20),
           flipV: !!(thickness & 0x40),
           tweened: !!(thickness & 0x80),

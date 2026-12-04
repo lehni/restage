@@ -1,6 +1,5 @@
-// Director's built-in palettes, as shown in its Color Palettes window.
-// Director stores a built-in palette's id plus one in the cast: stored -2 is
-// grayscale (-3), stored -101 is System Windows D5 (-102). We only carry the
+// Director's built-in palettes, as shown in its Color Palettes window, by
+// their ids: -3 is grayscale, -102 System Windows D5. We only carry the
 // palettes the works use.
 const builtInPalettes = {
   [-3]: {
@@ -52,12 +51,18 @@ export function getPalette(movie, { id }, depth = 8) {
     ? grayscale4
     : id > 0
       ? size === 256 && getMemberPalette(movie.getMember(id), movie)
-      : builtInPalettes[id - 1]?.[size]
+      : builtInPalettes[id]?.[size]
   if (palette) {
     return palette
   } else {
     throw new Error(`Unsupported palette: '${id}' for ${depth}-bit.`)
   }
+}
+
+// Bitmap members and the movie config store a built-in palette's id plus one,
+// System Mac (-1) as 0:
+export function getPaletteId(storedId) {
+  return storedId <= 0 ? storedId - 1 : storedId
 }
 
 function getMemberPalette(member, movie) {

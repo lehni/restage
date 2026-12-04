@@ -3,6 +3,7 @@
 // What we don't understand yet is kept as raw hex, never guessed.
 
 import { getListItems, getPascalString, getLatin1, getView } from './bytes.js'
+import { getPaletteId } from './palettes.js'
 
 const typeNames = {
   1: 'bitmap',
@@ -70,7 +71,8 @@ const decoders = {
       foreColor: spec[12],
       backColor: spec[13],
       isFilled: spec[14] !== 0,
-      lineSize: spec[15],
+      // Stored plus one, as in the score:
+      lineSize: Math.max(spec[15] - 1, 0),
       lineDirection: spec[16]
     }
   },
@@ -79,16 +81,21 @@ const decoders = {
     const view = getView(spec)
     const rect = getRect(view, 2)
     const [left, top, right, bottom] = rect
+    const width = right - left
+    const height = bottom - top
     return {
       rect,
       // The row length in bytes, rows are padded:
       rowBytes: view.getUint16(0) & 0x7fff,
-      width: right - left,
-      height: bottom - top,
-      regPoint: [view.getInt16(20), view.getInt16(18)],
+      width,
+      height,
+      // Bit 0x20 of byte 22 centres the registration point, whatever is stored:
+      regPoint: spec[22] & 0x20
+        ? [Math.floor(width / 2), Math.floor(height / 2)]
+        : [view.getInt16(20), view.getInt16(18)],
       depth: spec.length > 23 ? spec[23] : 1,
       palette: spec.length >= 28
-        ? { castLib: view.getInt16(24), id: view.getInt16(26) }
+        ? { castLib: view.getInt16(24), id: getPaletteId(view.getInt16(26)) }
         : null
     }
   },

@@ -42,7 +42,8 @@ test('grayscale palette', () => {
   assert.equal(entries.length, 22)
   for (const entry of entries) {
     const member = getMemberByIndex(playground, entry.member)
-    assert.deepEqual(member.palette, { castLib: -1, id: -2 })
+    // Grayscale is Director's palette -3, stored as -2:
+    assert.deepEqual(member.palette, { castLib: -1, id: -3 })
     assertSameImage(playground, entry)
   }
 })

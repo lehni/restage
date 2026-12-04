@@ -1,0 +1,132 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../src/Movie.js'
+import {
+  getSpriteBox,
+  getSpriteColor,
+  getSpriteImage,
+  getSpriteShape
+} from '../src/sprites.js'
+import { getPaletteId } from '../src/palettes.js'
+import { decodeBitmap } from '../src/bitmaps.js'
+import { readMovie } from './corpus.js'
+
+const movie = new Movie(readMovie('legoEps'))
+
+function getSprite(channel) {
+  return movie.score.frames[0].sprites.find(
+    sprite => sprite.channel === channel
+  )
+}
+
+function getMember(sprite) {
+  return movie.getMember(sprite.member.slot, sprite.member.castLib)
+}
+
+// The rectangle a box covers on stage once flipped and rotated around its
+// origin, as [left, top, right, bottom]:
+function getBounds(box) {
+  const { left, top, width, height, origin, rotation, flipH, flipV } = box
+  const angle = rotation * Math.PI / 180
+  const xs = []
+  const ys = []
+  for (const x of [0, width]) {
+    for (const y of [0, height]) {
+      const dx = (x - origin[0]) * (flipH ? -1 : 1)
+      const dy = (y - origin[1]) * (flipV ? -1 : 1)
+      xs.push(left + origin[0] + dx * Math.cos(angle) - dy * Math.sin(angle))
+      ys.push(top + origin[1] + dx * Math.sin(angle) + dy * Math.cos(angle))
+    }
+  }
+  return [xs, ys, xs, ys].map((values, i) => Math.round(
+    i < 2 ? Math.min(...values) : Math.max(...values)
+  ))
+}
+
+function getColors({ rgba }) {
+  const colors = new Set()
+  for (let i = 0; i < rgba.length; i += 4) {
+    colors.add([...rgba.subarray(i, i + 4)].join(','))
+  }
+  return colors
+}
+
+test('places sprites like the original', () => {
+  const boxes = {
+    466: [124, 8, 149, 26],
+    467: [124, 268, 149, 286],
+    496: [157, 446, 175, 471],
+    497: [614, 446, 632, 471],
+    491: [174, 446, 615, 471],
+    468: [7, 329, 149, 381],
+    500: [97, 212, 291, 454]
+  }
+  for (const [channel, bounds] of Object.entries(boxes)) {
+    const box = getSpriteBox(movie, getSprite(+channel))
+    assert.deepEqual(getBounds(box), bounds, `channel ${channel}`)
+  }
+})
+
+test('colours 1-bit bitmaps', () => {
+  const sprite = getSprite(468)
+  assert.equal(getMember(sprite).name, 'Logo')
+  assert.deepEqual(
+    [...getColors(getSpriteImage(movie, sprite))].sort(),
+    ['255,0,0,255', '255,255,255,255']
+  )
+})
+
+test('makes the back colour transparent with ink 36', () => {
+  const sprite = getSprite(500)
+  assert.equal(sprite.ink, 36)
+  const bitmap = decodeBitmap(movie, getMember(sprite))
+  const { rgba } = getSpriteImage(movie, sprite)
+  let transparent = 0
+  for (let i = 0; i < rgba.length; i += 4) {
+    const isWhite = bitmap.rgba.subarray(i, i + 3).every(value => value === 255)
+    assert.equal(rgba[i + 3], isWhite ? 0 : 255)
+    transparent += isWhite
+  }
+  assert.ok(transparent > 0)
+})
+
+test('resolves palette colours', () => {
+  assert.deepEqual(getSpriteColor(movie, 255), [0, 0, 0])
+  assert.deepEqual(getSpriteColor(movie, 0), [255, 255, 255])
+  assert.deepEqual(getSpriteColor(movie, [255, 0, 0]), [255, 0, 0])
+})
+
+test('fills a shape sprite\'s rectangle with its lines', () => {
+  // history's frame 1 has a 504 × 1 line, 1 pixel wide, which must stay
+  // horizontal and inside its rectangle:
+  const history = new Movie(readMovie('history'))
+  const sprite = history.score.frames[0].sprites.find(
+    sprite => sprite.channel === 331
+  )
+  assert.deepEqual([sprite.width, sprite.height, sprite.lineSize], [504, 1, 1])
+  assert.deepEqual(getSpriteShape(history, sprite), {
+    tag: 'line',
+    geometry: { x1: 0.5, y1: 0.5, x2: 503.5, y2: 0.5 }
+  })
+  const region = getSprite(490)
+  assert.deepEqual(getSpriteShape(movie, region), {
+    tag: 'rect',
+    geometry: { x: 0.5, y: 0.5, width: 474, height: 438 }
+  })
+})
+
+test('reads stored palette ids', () => {
+  // Built-in ids are stored plus one, System Mac (-1) as 0:
+  assert.equal(getPaletteId(0), -1)
+  assert.equal(getPaletteId(-101), -102)
+  assert.equal(getPaletteId(42), 42)
+})
+
+test('centres registration points when the member says so', () => {
+  // Scroll Handle stores 0, 0 with its "center reg point" flag set, and the
+  // screenshot has it centred in the scroll bar, at 126–147:
+  const sprite = getSprite(463)
+  assert.equal(getMember(sprite).name, 'Scroll Handle')
+  assert.deepEqual(getMember(sprite).regPoint, [10, 5])
+  assert.equal(getSpriteBox(movie, sprite).left, 126)
+})

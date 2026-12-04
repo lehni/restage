@@ -1,18 +1,56 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { dirname, extname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import { exportMovie } from '../src/export.js'
 
 const [command, file, ...options] = process.argv.slice(2)
-const outputIndex = options.indexOf('-o')
-const directory = outputIndex >= 0
-  ? options[outputIndex + 1]
-  : file?.replace(/\.[^.]+$/, '') + '_export'
-if (command === 'export' && file && directory) {
+const getOption = name => {
+  const index = options.indexOf(name)
+  return index >= 0 ? options[index + 1] : undefined
+}
+
+if (command === 'export' && file) {
+  const directory = getOption('-o') ?? file.replace(/\.[^.]+$/, '') + '_export'
   const movie = new Movie(new Uint8Array(readFileSync(file)))
   await exportMovie(movie, directory, { file })
   console.log(`Exported ${movie.members.length} members to ${directory}`)
+} else if (command === 'play' && existsSync(file ?? '')) {
+  // Serve the player and the modules it imports from this repository, and the
+  // movie as movie.dir:
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const contentTypes = { '.html': 'text/html', '.js': 'text/javascript' }
+  const port = +(getOption('-p') ?? 8080)
+  const server = createServer((request, response) => {
+    try {
+      const path = normalize(
+        decodeURIComponent(new URL(request.url, 'http://localhost').pathname)
+      )
+      const target = path === '/'
+        ? join(root, 'player/index.html')
+        : path === '/movie.dir'
+          ? file
+          : /^\/(src|player)\//.test(path)
+            ? join(root, path)
+            : null
+      const data = readFileSync(target)
+      const type = contentTypes[extname(target)] ?? 'application/octet-stream'
+      response.writeHead(200, { 'Content-Type': type })
+      response.end(data)
+    } catch {
+      response.writeHead(404)
+      response.end()
+    }
+  })
+  server.listen(port, 'localhost', () => {
+    console.log(`Playing ${file} at http://localhost:${port}`)
+  })
 } else {
-  console.error('Usage: restage export <movie.dir> [-o <directory>]')
+  console.error(
+    'Usage: restage export <movie.dir> [-o <directory>]\n' +
+    '       restage play <movie.dir> [-p <port>]'
+  )
   process.exit(1)
 }

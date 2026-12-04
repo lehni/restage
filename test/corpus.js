@@ -19,8 +19,13 @@ export const corpus = {
   rubikShockwave: join(rubik, 'Rubik Maker shockwave.dir'),
   // The 2000–2001 saves are all XFIR, the MX 2004 re-saves are RIFX:
   legoMx2004: join(lego, 'lego_projector_MX_2004.dir'),
-  rubikMx2004: join(rubik, 'Rubik Maker_MX_2004.dir')
+  rubikMx2004: join(rubik, 'Rubik Maker_MX_2004.dir'),
+  // The version in the screenshot below, with its "save as eps" button:
+  legoEps: join(lego, 'lego_projector_eps.dir')
 }
+
+// Lego Font Creator running, 640 × 480:
+export const specimen = join(lego, 'specimen.gif')
 
 // What the Python tools wrote for the playground, to compare against:
 export const pythonBitmaps = join(reference, 'assets/bitmaps')
