@@ -1,7 +1,7 @@
 // Director's FileIO Xtra. Files under `the moviePath` live in the player's
 // storage, which is the browser's localStorage in the player page. Others are
-// the user's: kept in memory, and handed to the player's `saveFile` when
-// written and closed.
+// the user's: kept in memory, handed to the player's `saveFile` when written
+// and closed, and read from the player's `openFile`, a file picker.
 
 // FileIO's status codes and their messages:
 const messages = {
@@ -24,6 +24,32 @@ export class FileIO {
   // The user's file dialog, which saves to the name it offers:
   displaySave(/* title, */ _, name) {
     return name
+  }
+
+  // The user's open dialog, which the handler waits for. Returns the name of
+  // the picked file, which reads the file, or nothing when cancelled:
+  *displayOpen() {
+    const { player } = this
+    let file
+    let isSettled = false
+    player.openFile(this.filterMask).then(
+      result => {
+        file = result
+        isSettled = true
+      },
+      () => {
+        isSettled = true
+      }
+    )
+    while (!isSettled) {
+      yield
+    }
+    if (file) {
+      player.userFiles.setItem(file.name, file.text)
+      return file.name
+    } else {
+      return ''
+    }
   }
 
   createFile(path) {

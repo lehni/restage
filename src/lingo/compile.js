@@ -106,12 +106,15 @@ const inputNames = new Set([
   'keypressed'
 ])
 
-// Handlers that loop on input, and the handlers that call them by name, pause
-// once per loop: they compile to generators the player resumes every frame.
-// Returns the pausing handlers and their names.
+// Built-in methods that wait for the user, as FileIO's open dialog does:
+const pausingMethods = ['displayopen']
+
+// Handlers that loop on input, and the handlers that call them or pausing
+// methods by name, pause: they compile to generators the player resumes every
+// frame. Returns the pausing handlers and their names.
 function findPausingHandlers(scripts) {
   const handlers = scripts.flatMap(({ ast }) => ast.handlers)
-  const pausing = { handlers: new Set(), names: new Set() }
+  const pausing = { handlers: new Set(), names: new Set(pausingMethods) }
   const add = handler => {
     pausing.handlers.add(handler)
     pausing.names.add(handler.name.toLowerCase())

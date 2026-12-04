@@ -242,3 +242,11 @@ test('passes events on by returning pass', () => {
   const code = compile('on keyDown\r  pass\r  beep\rend')
   assert.match(code, /^ {6}return pass$/m)
 })
+
+test('pauses handlers that open files', () => {
+  const code = compile(
+    'on pick\r  f = new(xtra "fileio")\r  n = f.displayOpen()\rend'
+  )
+  assert.match(code, /^ {4}\*pick\(\) \{$/m)
+  assert.match(code, /yield\* runHandler\(f\.displayOpen\(\)\)/)
+})

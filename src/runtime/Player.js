@@ -87,7 +87,8 @@ export class Player {
       alert = console.log,
       storage = createStorage(),
       moviePath = '',
-      saveFile = () => {}
+      saveFile = () => {},
+      openFile = () => Promise.resolve(null)
     } = {}
   ) {
     this.movie = movie
@@ -96,6 +97,7 @@ export class Player {
     this.storage = storage
     this.moviePath = moviePath
     this.saveFile = saveFile
+    this.openFile = openFile
     // The files the user saves and opens, while the movie plays:
     this.userFiles = createStorage()
     this.sprites = []

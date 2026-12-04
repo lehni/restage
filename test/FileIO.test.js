@@ -74,3 +74,34 @@ test('saves user files on close', async () => {
   assert.deepEqual(saved, [['a.txt', 'x']])
   assert.equal(storage.getItem('a.txt'), null)
 })
+
+// A behaviour that asks the user for a file and reads it, as compiled:
+async function openUserFile(picked) {
+  const player = await Player.load(new Movie(readMovie('legoEps')), {
+    moviePath: '/movie/',
+    openFile: () => Promise.resolve(picked)
+  })
+  const { newObject, xtra } = player.lingo
+  const reader = {
+    *open() {
+      const file = newObject(xtra('fileio'))
+      this.name = yield* file.displayOpen()
+      file.openFile(this.name, 1)
+      this.text = file.readFile()
+    }
+  }
+  player.callHandler(reader, 'open')
+  await new Promise(resolve => setTimeout(resolve))
+  player.tick()
+  return reader
+}
+
+test('opens files the user picks', async () => {
+  const reader = await openUserFile({ name: 'a.ai', text: 'x\r\ny' })
+  assert.deepEqual([reader.name, reader.text], ['a.ai', 'x\r\ny'])
+})
+
+test('returns nothing when the user cancels', async () => {
+  const reader = await openUserFile(null)
+  assert.equal(reader.name, '')
+})
