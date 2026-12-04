@@ -5,6 +5,7 @@ import {
   newObject
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
+import { getCharLoc } from '../texts.js'
 import {
   LingoList,
   LingoSymbol,
@@ -18,6 +19,9 @@ import {
 import { CastLib } from './CastLib.js'
 import { Member } from './Member.js'
 import { Sprite } from './Sprite.js'
+
+// What handlers return when they `pass` the event on:
+const pass = Symbol('pass')
 
 // A sprite takes the mouse when a behaviour of it handles one of these:
 const mouseEvents = [
@@ -93,6 +97,7 @@ export class Player {
     this.clickTime = -Infinity
     this.isDoubleClick = false
     this.keys = { key: '', keyCode: 0 }
+    this.focusedChannel = null
     this.modifiers = {}
     this.startTime = Date.now()
     // Member names are found without case, the first of a name wins:
@@ -254,7 +259,9 @@ export class Player {
     if (typeof handler === 'function') {
       try {
         const result = handler.apply(target, args)
-        if (typeof result?.next === 'function') {
+        if (result === pass) {
+          return false
+        } else if (typeof result?.next === 'function') {
           this.startTask(result, name)
         }
       } catch (error) {
@@ -370,12 +377,39 @@ export class Player {
     }
   }
 
+  // Keys go to the focused field's sprite, the frame script and the movie
+  // scripts, and into the field's text when none of them takes it:
   keyDown({ key, keyCode, ...modifiers }) {
     this.keys = { key, keyCode }
     this.modifiers = modifiers
-    if (!this.task && !this.callHandler(this.frameScript, 'keyDown')) {
-      this.callHandler(this.lingo.movie, 'keyDown')
+    if (!this.task) {
+      const sprite = this.getFocusedSprite()
+      const isHandled = (
+        sprite && this.sendToSprite(sprite, 'keyDown') ||
+        this.callHandler(this.frameScript, 'keyDown') ||
+        this.callHandler(this.lingo.movie, 'keyDown')
+      )
+      if (sprite && !isHandled) {
+        const { member } = sprite
+        if (key === '\b') {
+          member.text = member.text.slice(0, -1)
+        } else if (key >= ' ' || key === '\r') {
+          member.text += key
+        }
+      }
     }
+  }
+
+  // The editable sprite that takes typing: the one Lingo chose, or the first:
+  getFocusedSprite() {
+    const sprites = Object.values(this.sprites).filter(
+      sprite => sprite.editable || sprite.getMemberData()?.editable
+    )
+    return (
+      sprites.find(sprite => sprite.channel === this.focusedChannel) ??
+      sprites[0] ??
+      null
+    )
   }
 
   // The `cursor()` command's cursor, or else the one of the sprite under the
@@ -557,6 +591,12 @@ export class Player {
       get keyCode() {
         return player.keys.keyCode
       },
+      get keyboardFocusSprite() {
+        return player.getFocusedSprite()?.channel ?? -1
+      },
+      set keyboardFocusSprite(channel) {
+        player.focusedChannel = Number(channel)
+      },
       get milliseconds() {
         return Date.now() - player.startTime
       },
@@ -597,6 +637,13 @@ export class Player {
       updateStage: () => this.render(),
       alert: text => this.alert(string(text)),
       nothing: () => {},
+      pass,
+      charPosToLoc: (member, position) =>
+        point(
+          ...getCharLoc(member.member, position, name =>
+            this.movie.getFont(name)
+          )
+        ),
       put: (...values) => console.log(values.map(string).join(' ')),
       sendSprite: (sprite, event, ...args) =>
         this.sendToSprite(

@@ -237,3 +237,8 @@ test('leaves other loops alone', () => {
   )
   assert.doesNotMatch(code, /\*count|yield/)
 })
+
+test('passes events on by returning pass', () => {
+  const code = compile('on keyDown\r  pass\r  beep\rend')
+  assert.match(code, /^ {6}return pass$/m)
+})

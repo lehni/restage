@@ -28,6 +28,7 @@ export class Stage {
     const { player, element, nodes } = this
     const { movie } = player
     const drawnChannels = new Set()
+    const focusedSprite = player.getFocusedSprite()
     for (const sprite of Object.values(player.sprites)) {
       const member = sprite.getMemberData()
       if (sprite.visible && member) {
@@ -55,7 +56,8 @@ export class Stage {
             member.runs,
             member.rect,
             member.fixedLineSpace,
-            member.scrollTop
+            member.scrollTop,
+            sprite === focusedSprite
           ]
         ])
         let entry = nodes.get(channel)
@@ -68,7 +70,7 @@ export class Stage {
                 : isVectorShape
                   ? createVectorShape(member)
                   : isText
-                    ? createText(movie, state, member)
+                    ? createText(movie, state, member, sprite === focusedSprite)
                     : null
           if (!node && !this.skippedTypes.has(member.type)) {
             this.skippedTypes.add(member.type)
@@ -174,7 +176,7 @@ function createVectorShape(member) {
 // Text draws in its box, scrolled by `scrollTop`: glyphs of embedded fonts
 // as pixel paths, other fonts as the browser has them, without the asterisk
 // Director gives embedded fonts:
-function createText(movie, sprite, member) {
+function createText(movie, sprite, member, isFocused) {
   const [left, top, right, bottom] = member.rect
   const scrollTop = member.scrollTop ?? 0
   const svg = createSvgElement('svg', {
@@ -213,6 +215,28 @@ function createText(movie, sprite, member) {
             )
       )
     }
+  }
+  // The focused field blinks its caret after the text:
+  if (isFocused) {
+    // As tall as the font, not the line space:
+    const { y, ascent, descent, width } = lines.at(-1)
+    const caret = createSvgElement('rect', {
+      x: width,
+      y: y - ascent,
+      width: 1,
+      height: ascent + descent,
+      fill: getCssColor(member.runs[0].color)
+    })
+    caret.append(
+      createSvgElement('animate', {
+        attributeName: 'visibility',
+        values: 'visible;hidden',
+        dur: '1s',
+        calcMode: 'discrete',
+        repeatCount: 'indefinite'
+      })
+    )
+    svg.append(caret)
   }
   return svg
 }

@@ -200,6 +200,14 @@ export class Member {
     this.member.fixedLineSpace = Number(fixedLineSpace)
   }
 
+  get editable() {
+    return this.member.editable
+  }
+
+  set editable(editable) {
+    this.member.editable = !!editable
+  }
+
   get scrollTop() {
     return this.member.scrollTop ?? 0
   }

@@ -119,7 +119,8 @@ const decoders = {
   xtra({ container, index, spec }) {
     // Xtra members (Flash, vectorShape, text, font…) start their spec with
     // the name of the xtra that owns them:
-    const length = getView(spec).getUint32(0)
+    const view = getView(spec)
+    const length = view.getUint32(0)
     const xtraName = readText(spec.subarray(4, 4 + length))
     return {
       xtraName,
@@ -127,8 +128,11 @@ const decoders = {
       ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) }),
       ...(xtraName === 'vectorShape' &&
         readVectorShape(spec.subarray(4 + length))),
-      ...(xtraName === 'text' &&
-        readRichText(container.getChild(index, 'XMED'))),
+      ...(xtraName === 'text' && {
+        ...readRichText(container.getChild(index, 'XMED')),
+        // The text xtra's own data follows its length:
+        editable: !!view.getUint32(8 + length)
+      }),
       ...(xtraName === 'font' && {
         font: readFont(container.getChild(index, 'XMED'))
       })

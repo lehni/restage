@@ -259,6 +259,14 @@ export class Sprite {
     this.state.visible = !!visible
   }
 
+  get editable() {
+    return this.state.editable
+  }
+
+  set editable(editable) {
+    this.state.editable = !!editable
+  }
+
   get locZ() {
     return this.state.locZ
   }

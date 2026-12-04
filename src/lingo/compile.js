@@ -440,7 +440,11 @@ class ScriptCompiler {
     } else if (type === 'Call') {
       return this.compileExpression(statement.expression)
     } else if (type === 'Command') {
-      return this.compileCall(statement.name, statement.args)
+      // `pass` leaves the handler, and its result tells the player to send
+      // the event on:
+      return statement.name.toLowerCase() === 'pass'
+        ? `return ${this.use('pass')}`
+        : this.compileCall(statement.name, statement.args)
     } else if (type === 'Put') {
       return this.compilePut(statement)
     } else if (type === 'Delete') {

@@ -31,10 +31,10 @@ export function readRichText(bytes) {
 
 // Lay out text in lines from the top of the box, each with its baseline and
 // the pieces to draw: glyph paths of the font's bitmap strike for its size,
-// or text in the browser's font when there is none. Lines break at returns;
-// we don't wrap them:
+// or text in the browser's font when there is none. Lines break at returns,
+// and wrap at spaces where glyphs pass the box:
 export function layoutText(
-  { text, runs, leftIndent, fixedLineSpace, tabs },
+  { text, runs, leftIndent, fixedLineSpace, tabs, rect: [left, , right] },
   getFont
 ) {
   // A font's ascent and descent at a size, or the size for browser fonts:
@@ -49,46 +49,78 @@ export function layoutText(
   const lines = []
   let top = 0
   let position = 0
-  for (const line of text.split('\r')) {
-    // Empty lines take their height from the run where they start:
-    let [ascent, descent] = getMetrics(getRun(runs, position))
-    let x = leftIndent
-    const pieces = []
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i]
-      const run = getRun(runs, position + i)
-      const { font: name, size, color } = run
-      const glyphs = getFont(name)?.strikes.get(size)
-      const [runAscent, runDescent] = getMetrics(run)
-      ascent = Math.max(ascent, runAscent)
-      descent = Math.max(descent, runDescent)
-      if (char === '\t') {
-        // Tab stops count from the box, not from the indent:
-        x = tabs.find(tab => tab > x) ?? x
-      } else if (glyphs) {
-        const glyph = glyphs.get(char.charCodeAt(0))
-        if (glyph?.path) {
-          pieces.push({ x, path: glyph.path, color })
-        }
-        x += glyph?.advance ?? 0
-      } else {
-        const last = pieces.at(-1)
-        if (last?.font === name && last.size === size) {
-          last.text += char
+  for (const paragraph of text.split('\r')) {
+    let start = 0
+    do {
+      // Empty lines take their height from the run where they start:
+      let [ascent, descent] = getMetrics(getRun(runs, position + start))
+      let x = leftIndent
+      let pieces = []
+      let end = paragraph.length
+      // Lines wrap after their last space that fits in the box:
+      let wrap = null
+      for (let i = start; i < paragraph.length; i++) {
+        const char = paragraph[i]
+        const run = getRun(runs, position + i)
+        const { font: name, size, color } = run
+        const glyphs = getFont(name)?.strikes.get(size)
+        const [runAscent, runDescent] = getMetrics(run)
+        ascent = Math.max(ascent, runAscent)
+        descent = Math.max(descent, runDescent)
+        if (char === '\t') {
+          // Tab stops count from the box, not from the indent:
+          x = tabs.find(tab => tab > x) ?? x
+        } else if (glyphs) {
+          const glyph = glyphs.get(char.charCodeAt(0))
+          const advance = glyph?.advance ?? 0
+          if (wrap && char !== ' ' && x + advance > right - left) {
+            ;({ end, x } = wrap)
+            pieces = pieces.slice(0, wrap.count)
+            break
+          }
+          if (glyph?.path) {
+            pieces.push({ x, path: glyph.path, color })
+          }
+          x += advance
+          if (char === ' ') {
+            wrap = { end: i + 1, x, count: pieces.length }
+          }
         } else {
-          pieces.push({ x, text: char, font: name, size, color })
+          const last = pieces.at(-1)
+          if (last?.font === name && last.size === size) {
+            last.text += char
+          } else {
+            pieces.push({ x, text: char, font: name, size, color })
+          }
         }
       }
-    }
-    // A fixed line space puts the larger half of what it adds above the
-    // line, as Director's screenshots show:
-    const height = fixedLineSpace || ascent + descent
-    const leading = Math.ceil((height - ascent - descent) / 2)
-    lines.push({ y: top + leading + ascent, pieces })
-    top += height
-    position += line.length + 1
+      // A fixed line space puts the larger half of what it adds above the
+      // line, as Director's screenshots show:
+      const height = fixedLineSpace || ascent + descent
+      const leading = Math.ceil((height - ascent - descent) / 2)
+      lines.push({
+        y: top + leading + ascent,
+        ascent,
+        descent,
+        width: x,
+        pieces
+      })
+      top += height
+      start = end
+    } while (start < paragraph.length)
+    position += paragraph.length + 1
   }
   return { lines, height: top }
+}
+
+// The loc after the text before a character's position, on its baseline:
+export function getCharLoc(member, position, getFont) {
+  const { lines } = layoutText(
+    { ...member, text: member.text.slice(0, position - 1) },
+    getFont
+  )
+  const { width, y } = lines.at(-1)
+  return [width, y]
 }
 
 // The run that styles the character at the position:

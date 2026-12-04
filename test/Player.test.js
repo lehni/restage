@@ -114,3 +114,10 @@ test('skips exitFrame after go', async () => {
   assert.equal(behavior.exits, 1)
   assert.equal(player.frame, 2)
 })
+
+test('takes passed events as unhandled', async () => {
+  const { player } = await loadPlayer()
+  const { pass } = player.lingo
+  assert.equal(player.callHandler({ keyDown: () => pass }, 'keyDown'), false)
+  assert.equal(player.callHandler({ keyDown: () => {} }, 'keyDown'), true)
+})

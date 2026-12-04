@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutText } from '../src/texts.js'
+import { getCharLoc, layoutText } from '../src/texts.js'
 
 // A font with a 9 pixel strike whose glyphs are as wide as their code says:
 const font = {
@@ -23,19 +23,23 @@ const font = {
 
 const style = { font: 'Mono *', size: 9, color: [0, 0, 0] }
 
+const getFont = name => (name === 'Mono *' ? font : null)
+
+function createMember(text, format = {}) {
+  return {
+    text,
+    runs: [{ position: 0, ...style }],
+    alignment: 'left',
+    leftIndent: 0,
+    fixedLineSpace: 0,
+    tabs: [],
+    rect: [0, 0, 100, 100],
+    ...format
+  }
+}
+
 function layout(text, format = {}) {
-  return layoutText(
-    {
-      text,
-      runs: [{ position: 0, ...style }],
-      alignment: 'left',
-      leftIndent: 0,
-      fixedLineSpace: 0,
-      tabs: [],
-      ...format
-    },
-    name => (name === 'Mono *' ? font : null)
-  )
+  return layoutText(createMember(text, format), getFont)
 }
 
 test('lays out lines', () => {
@@ -88,5 +92,33 @@ test('puts the larger half of a fixed line space above', () => {
   assert.deepEqual(
     lines.map(({ y }) => y),
     [11, 25]
+  )
+})
+
+test('measures lines', () => {
+  const { lines } = layout('ab\ra', { fixedLineSpace: 12 })
+  assert.deepEqual(
+    lines.map(({ y, ascent, descent, width }) => [y, ascent, descent, width]),
+    [
+      [10, 9, 2, 9],
+      [22, 9, 2, 4]
+    ]
+  )
+})
+
+test('locates characters', () => {
+  const member = createMember('ab\rba', { fixedLineSpace: 12 })
+  assert.deepEqual(getCharLoc(member, 1, getFont), [0, 10])
+  assert.deepEqual(getCharLoc(member, 6, getFont), [9, 22])
+})
+
+test('wraps lines at spaces', () => {
+  const { lines } = layout('ab ab', { rect: [0, 0, 14, 24] })
+  assert.deepEqual(
+    lines.map(({ pieces }) => pieces.map(({ x }) => x)),
+    [
+      [0, 4],
+      [0, 4]
+    ]
   )
 })
