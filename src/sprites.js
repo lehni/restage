@@ -54,17 +54,22 @@ export function getSpriteImage(movie, sprite) {
 // The sprite's rectangle on stage before its flips and rotation, which turn it
 // around its registration point (origin, relative to the rectangle). Only
 // bitmaps and vector shapes stretch to the score's size, flip and rotate;
-// QuickDraw shapes fill the score's rectangle as they are.
+// QuickDraw shapes fill the score's rectangle as they are. Text sprites take
+// their member's box, from the top left:
 export function getSpriteBox(movie, sprite) {
   const member = getMember(movie, sprite)
-  const { loc, width, height, stretch, rotation, flipH, flipV } = sprite
+  const { loc, width, height, rotation, flipH, flipV } = sprite
+  const isText = member.xtraName === 'text'
   const size =
     member.type === 'bitmap'
       ? member
       : member.xtraName === 'vectorShape'
         ? getShapeSize(member)
-        : null
+        : isText
+          ? getTextSize(member)
+          : null
   if (size) {
+    const stretch = sprite.stretch && !isText
     const scaleX = stretch ? width / size.width : 1
     const scaleY = stretch ? height / size.height : 1
     const origin = [size.regPoint[0] * scaleX, size.regPoint[1] * scaleY]
@@ -90,6 +95,10 @@ export function getSpriteBox(movie, sprite) {
       flipV: false
     }
   }
+}
+
+function getTextSize({ rect: [left, top, right, bottom] }) {
+  return { width: right - left, height: bottom - top, regPoint: [0, 0] }
 }
 
 // A shape sprite as an SVG element and its geometry within the sprite's box.

@@ -63,3 +63,32 @@ test('drains pauses it cannot wait for', async t => {
     /^Object\.spin: Unable to pause 'spin' here\.$/
   )
 })
+
+test('holds input events while a handler waits', async () => {
+  const { player } = await loadPlayer()
+  // A place where the mouse hovers a sprite:
+  const loc = Object.values(player.sprites)
+    .filter(sprite => sprite.getMemberData())
+    .map(({ rect }) => point(rect.left + 1, rect.top + 1))
+    .find(loc => {
+      player.mouseMove(loc)
+      return player.hoveredSprite
+    })
+  const { channel } = player.hoveredSprite
+  player.mouseMove(point(-10, -10))
+  const waiter = {
+    *wait() {
+      while (player.isMouseDown) {
+        yield
+      }
+    }
+  }
+  player.mouseDown(point(-10, -10))
+  player.callHandler(waiter, 'wait')
+  player.mouseMove(loc)
+  assert.equal(player.hoveredSprite, null)
+  player.mouseUp(loc)
+  player.tick()
+  player.mouseMove(loc)
+  assert.equal(player.hoveredSprite?.channel, channel)
+})

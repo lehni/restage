@@ -1,4 +1,5 @@
 import { getSpriteBox, getSpriteColor, getSpriteShape } from './sprites.js'
+import { layoutText } from './texts.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
@@ -32,6 +33,7 @@ export class Stage {
       if (sprite.visible && member) {
         const { state, channel } = sprite
         const isVectorShape = member.xtraName === 'vectorShape'
+        const isText = member.xtraName === 'text'
         const key = JSON.stringify([
           state.member,
           state.ink,
@@ -47,6 +49,13 @@ export class Stage {
             member.fillColor,
             member.strokeColor,
             member.strokeWidth
+          ],
+          isText && [
+            member.text,
+            member.runs,
+            member.rect,
+            member.fixedLineSpace,
+            member.scrollTop
           ]
         ])
         let entry = nodes.get(channel)
@@ -58,7 +67,9 @@ export class Stage {
                 ? createShape(movie, state, member)
                 : isVectorShape
                   ? createVectorShape(member)
-                  : null
+                  : isText
+                    ? createText(movie, state, member)
+                    : null
           if (!node && !this.skippedTypes.has(member.type)) {
             this.skippedTypes.add(member.type)
             console.warn(`Unsupported sprite member type: '${member.type}'.`)
@@ -115,9 +126,14 @@ function createBitmap({ width, height, rgba }) {
   return canvas
 }
 
+// Reverse ink (2) inverts what lies below where the shape draws black:
 function createShape(movie, sprite, { isFilled }) {
   const { tag, geometry } = getSpriteShape(movie, sprite)
-  const color = getCssColor(getSpriteColor(movie, sprite.foreColor))
+  const isReversed = sprite.ink === 2
+  const foreColor = getSpriteColor(movie, sprite.foreColor)
+  const color = getCssColor(
+    isReversed ? foreColor.map(value => 255 - value) : foreColor
+  )
   const { width, height, lineSize } = sprite
   const svg = createSvgElement('svg', { viewBox: `0 0 ${width} ${height}` })
   svg.append(
@@ -130,6 +146,9 @@ function createShape(movie, sprite, { isFilled }) {
       'stroke-linecap': 'square'
     })
   )
+  if (isReversed) {
+    svg.style.mixBlendMode = 'difference'
+  }
   return svg
 }
 
@@ -149,6 +168,52 @@ function createVectorShape(member) {
       'stroke-width': strokeWidth
     })
   )
+  return svg
+}
+
+// Text draws in its box, scrolled by `scrollTop`: glyphs of embedded fonts
+// as pixel paths, other fonts as the browser has them, without the asterisk
+// Director gives embedded fonts:
+function createText(movie, sprite, member) {
+  const [left, top, right, bottom] = member.rect
+  const scrollTop = member.scrollTop ?? 0
+  const svg = createSvgElement('svg', {
+    viewBox: `0 ${scrollTop} ${right - left} ${bottom - top}`
+  })
+  // Copy ink paints the member's background:
+  if (sprite.ink === 0) {
+    svg.append(
+      createSvgElement('rect', {
+        y: scrollTop,
+        width: right - left,
+        height: bottom - top,
+        fill: getCssColor(member.bgColor)
+      })
+    )
+  }
+  const { lines } = layoutText(member, name => movie.getFont(name))
+  for (const { y, pieces } of lines) {
+    for (const { x, path, text, font, size, color } of pieces) {
+      svg.append(
+        path
+          ? createSvgElement('path', {
+              d: path,
+              transform: `translate(${x} ${y})`,
+              fill: getCssColor(color)
+            })
+          : Object.assign(
+              createSvgElement('text', {
+                x,
+                y,
+                'font-family': font.replace(/ \*$/, ''),
+                'font-size': size,
+                'fill': getCssColor(color)
+              }),
+              { textContent: text }
+            )
+      )
+    }
+  }
   return svg
 }
 

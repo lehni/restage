@@ -10,12 +10,13 @@ const font = {
   strikes: new Map([
     [
       9,
-      new Map(
-        ['a', 'b', '»'].map((char, i) => [
+      new Map([
+        ...['a', 'b', '»'].map((char, i) => [
           char.charCodeAt(0),
           { advance: i + 4, path: `M0,-1h${i + 1}v1h-${i + 1}z` }
-        ])
-      )
+        ]),
+        [32, { advance: 3, path: '' }]
+      ])
     ]
   ])
 }
@@ -42,8 +43,8 @@ test('lays out lines', () => {
   assert.deepEqual(
     lines.map(({ y, pieces }) => [y, pieces.map(({ x, path }) => [x, path])]),
     [
-      [9, [[0, 'M0,-1h1v1h-1z'], [4, 'M0,-1h2v1h-2z']]],
-      [21, [[0, 'M0,-1h2v1h-2z'], [5, 'M0,-1h1v1h-1z']]]
+      [10, [[0, 'M0,-1h1v1h-1z'], [4, 'M0,-1h2v1h-2z']]],
+      [22, [[0, 'M0,-1h2v1h-2z'], [5, 'M0,-1h1v1h-1z']]]
     ]
   )
   assert.equal(height, 24)
@@ -61,7 +62,7 @@ test('indents lines and stops at tabs', () => {
   const { lines } = layout('»\ta', { leftIndent: 4, tabs: [15] })
   assert.deepEqual(
     lines[0].pieces.map(({ x }) => x),
-    [4, 19]
+    [4, 15]
   )
 })
 
@@ -72,4 +73,20 @@ test('draws fonts without a matching strike as text', () => {
   assert.deepEqual(lines[0].pieces, [
     { x: 0, text: 'ab', font: 'Arial', size: 9, color: [0, 0, 0] }
   ])
+})
+
+test('advances over empty glyphs', () => {
+  const { lines } = layout('a b')
+  assert.deepEqual(
+    lines[0].pieces.map(({ x }) => x),
+    [0, 7]
+  )
+})
+
+test('puts the larger half of a fixed line space above', () => {
+  const { lines } = layout('a\ra', { fixedLineSpace: 14 })
+  assert.deepEqual(
+    lines.map(({ y }) => y),
+    [11, 25]
+  )
 })

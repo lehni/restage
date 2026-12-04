@@ -315,7 +315,8 @@ export class Player {
   }
 
   // Input, in stage pixels. The mouse goes to the topmost sprite under it,
-  // its release to the sprite it went down on:
+  // its release to the sprite it went down on. While a handler waits, input
+  // only changes what Lingo reads, as no events go out in Director:
   mouseDown(loc, modifiers = {}) {
     const time = Date.now()
     const [clickH, clickV] = this.clickLoc
@@ -331,8 +332,10 @@ export class Player {
     this.clickLoc = [loc.locH, loc.locV]
     this.isMouseDown = true
     this.mouseMove(loc)
-    this.clickedSprite = this.hoveredSprite
-    this.sendMouseEvent(this.clickedSprite, 'mouseDown')
+    if (!this.task) {
+      this.clickedSprite = this.hoveredSprite
+      this.sendMouseEvent(this.clickedSprite, 'mouseDown')
+    }
   }
 
   mouseUp(loc, modifiers = {}) {
@@ -341,7 +344,9 @@ export class Player {
     this.mouseMove(loc)
     const sprite = this.clickedSprite
     this.clickedSprite = null
-    if (sprite && sprite !== this.hoveredSprite) {
+    if (this.task) {
+      // The waiting handler takes the release.
+    } else if (sprite && sprite !== this.hoveredSprite) {
       this.sendToSprite(sprite, 'mouseUpOutside')
     } else {
       this.sendMouseEvent(sprite, 'mouseUp')
@@ -351,7 +356,7 @@ export class Player {
   mouseMove(loc) {
     this.mouseLoc = [loc.locH, loc.locV]
     const sprite = this.getSpriteAt(loc, isActive)
-    if (sprite !== this.hoveredSprite) {
+    if (!this.task && sprite !== this.hoveredSprite) {
       if (this.hoveredSprite) {
         this.sendToSprite(this.hoveredSprite, 'mouseLeave')
       }
@@ -365,7 +370,7 @@ export class Player {
   keyDown({ key, keyCode, ...modifiers }) {
     this.keys = { key, keyCode }
     this.modifiers = modifiers
-    if (!this.callHandler(this.frameScript, 'keyDown')) {
+    if (!this.task && !this.callHandler(this.frameScript, 'keyDown')) {
       this.callHandler(this.lingo.movie, 'keyDown')
     }
   }

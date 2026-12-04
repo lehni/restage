@@ -171,3 +171,16 @@ test('colours deep bitmaps', () => {
   assert.deepEqual(getPixel(image, 20, 20), [200, 200, 200, 255])
   assert.equal(getPixel(image, 0, 0)[3], 0)
 })
+
+test('places text sprites at their loc with their member size', () => {
+  const sprite = createRecord('EPS am1', {
+    loc: [10, 20],
+    width: 5,
+    height: 5,
+    stretch: true,
+    rotation: 0,
+    flipH: false,
+    flipV: false
+  })
+  assert.deepEqual(getBounds(getSpriteBox(movie, sprite)), [10, 20, 916, 620])
+})

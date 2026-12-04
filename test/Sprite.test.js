@@ -13,3 +13,18 @@ test('rounds locZ to whole layers', () => {
   sprite.locZ = 2.4
   assert.equal(sprite.locZ, 2)
 })
+
+test('sizes sprites', async () => {
+  const player = await Player.load(new Movie(readMovie('legoEps')))
+  player.tick()
+  const sprite = Object.values(player.sprites).find(
+    sprite => sprite.getMemberData()?.type === 'shape'
+  )
+  const { left, top } = sprite.rect
+  sprite.width = 30
+  sprite.height = float(20.4)
+  assert.deepEqual(
+    [sprite.left, sprite.top, sprite.width, sprite.height],
+    [left, top, 30, 20]
+  )
+})

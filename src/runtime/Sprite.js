@@ -235,8 +235,20 @@ export class Sprite {
     return this.rect.width
   }
 
+  // Bitmaps stretch around their registration point, shapes from their top
+  // left corner:
+  set width(width) {
+    this.state.width = toPixel(width)
+    this.state.stretch = true
+  }
+
   get height() {
     return this.rect.height
+  }
+
+  set height(height) {
+    this.state.height = toPixel(height)
+    this.state.stretch = true
   }
 
   get visible() {

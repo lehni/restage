@@ -13,6 +13,10 @@ export function readRichText(bytes) {
   const paragraphs = readParagraphs(sections.get(0x0007))
   const text = readText(readTextBytes(sections.get(0x0002)))
   const [top, left, bottom, right] = readNumbers(sections.get(0x0009))
+  // The document header holds the background colour at 30, 16 bits each:
+  const bgColor = readNumbers(sections.get(0x0000))
+    .slice(30, 33)
+    .map(value => value >> 8)
   return {
     text,
     runs: readRuns(sections.get(0x0004)).map(({ position, index }) => ({
@@ -20,7 +24,8 @@ export function readRichText(bytes) {
       ...styles[index]
     })),
     ...paragraphs[readRuns(sections.get(0x0005))[0]?.index ?? 0],
-    rect: [left, top, right, bottom]
+    rect: [left, top, right, bottom],
+    bgColor
   }
 }
 
@@ -58,14 +63,14 @@ export function layoutText(
       ascent = Math.max(ascent, runAscent)
       descent = Math.max(descent, runDescent)
       if (char === '\t') {
-        const tab = tabs.find(tab => leftIndent + tab > x)
-        x = tab === undefined ? x : leftIndent + tab
+        // Tab stops count from the box, not from the indent:
+        x = tabs.find(tab => tab > x) ?? x
       } else if (glyphs) {
         const glyph = glyphs.get(char.charCodeAt(0))
-        if (glyph) {
+        if (glyph?.path) {
           pieces.push({ x, path: glyph.path, color })
-          x += glyph.advance
         }
+        x += glyph?.advance ?? 0
       } else {
         const last = pieces.at(-1)
         if (last?.font === name && last.size === size) {
@@ -75,8 +80,12 @@ export function layoutText(
         }
       }
     }
-    lines.push({ y: top + ascent, pieces })
-    top += fixedLineSpace || ascent + descent
+    // A fixed line space puts the larger half of what it adds above the
+    // line, as Director's screenshots show:
+    const height = fixedLineSpace || ascent + descent
+    const leading = Math.ceil((height - ascent - descent) / 2)
+    lines.push({ y: top + leading + ascent, pieces })
+    top += height
     position += line.length + 1
   }
   return { lines, height: top }
