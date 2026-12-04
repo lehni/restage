@@ -87,7 +87,7 @@ export class Player {
     this.nextFrame = null
     this.frameScript = null
     this.actorList = new LingoList()
-    this.cursorNumber = 0
+    this.cursorValue = 0
     this.castLibs = movie.container.casts.map(cast => new CastLib(movie, cast))
     this.isMouseDown = false
     this.clickedSprite = null
@@ -413,12 +413,14 @@ export class Player {
   }
 
   // The `cursor()` command's cursor, or else the one of the sprite under the
-  // mouse:
+  // mouse: a CSS cursor for a number, the image and mask bitmaps for a list:
   get cursor() {
-    const number = [-1, 0].includes(this.cursorNumber)
+    const value = [-1, 0].includes(this.cursorValue)
       ? this.hoveredSprite?.cursor ?? 0
-      : this.cursorNumber
-    return cursors[number] ?? 'default'
+      : this.cursorValue
+    return Array.isArray(value)
+      ? { image: value[0].member, mask: value[1]?.member }
+      : cursors[value] ?? 'default'
   }
 
   // The topmost sprite at `loc` of those the filter lets through:
@@ -631,8 +633,8 @@ export class Player {
       erase: member => member.erase(),
       rollOver: channel => this.getRollover(channel),
       go: target => this.goTo(target),
-      cursor: number => {
-        this.cursorNumber = number
+      cursor: value => {
+        this.cursorValue = value
       },
       updateStage: () => this.render(),
       alert: text => this.alert(string(text)),

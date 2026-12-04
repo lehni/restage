@@ -1,10 +1,14 @@
+import { decodeBitmap } from './bitmaps.js'
 import { getSpriteBox, getSpriteColor, getSpriteShape } from './sprites.js'
 import { layoutText } from './texts.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
+const zoom = 2
+
 // The stage in the browser: one element per drawn sprite, laid out in the
-// movie's own pixels and shown at twice their size. Elements are made again
-// only when what their pixels depend on changes, and only moved otherwise.
+// movie's own pixels and shown at twice their size, as are its cursors.
+// Elements are made again only when what their pixels depend on changes, and
+// only moved otherwise.
 export class Stage {
   constructor(player, element) {
     this.player = player
@@ -19,9 +23,10 @@ export class Stage {
       width: `${stageWidth}px`,
       height: `${stageHeight}px`,
       background: getCssColor(getSpriteColor(player.movie, stageColor)),
-      zoom: 2
+      zoom
     })
     this.skippedTypes = new Set()
+    this.cursorsByImage = new WeakMap()
   }
 
   render() {
@@ -113,8 +118,44 @@ export class Stage {
         nodes.delete(channel)
       }
     }
-    element.style.cursor = player.cursor
+    const { cursor } = player
+    element.style.cursor =
+      typeof cursor === 'string' ? cursor : this.getBitmapCursor(cursor)
   }
+
+  // Bitmap cursors become CSS image cursors, made once per image and mask:
+  getBitmapCursor({ image, mask }) {
+    let entry = this.cursorsByImage.get(image)
+    if (entry?.mask !== mask) {
+      entry = { mask, css: createCursor(this.player.movie, image, mask) }
+      this.cursorsByImage.set(image, entry)
+    }
+    return entry.css
+  }
+}
+
+// Black mask pixels show the cursor's own, white ones the stage. Without a
+// mask, the cursor's black pixels mask it:
+function createCursor(movie, image, mask) {
+  const { width, height, rgba } = decodeBitmap(movie, image)
+  const { rgba: maskRgba } = mask ? decodeBitmap(movie, mask) : { rgba }
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i + 3] = maskRgba[i] === 0 ? 255 : 0
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = width * zoom
+  canvas.height = height * zoom
+  const context = canvas.getContext('2d')
+  context.imageSmoothingEnabled = false
+  context.drawImage(
+    createBitmap({ width, height, rgba }),
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  )
+  const [x, y] = image.regPoint
+  return `url(${canvas.toDataURL()}) ${x * zoom} ${y * zoom}, auto`
 }
 
 function createBitmap({ width, height, rgba }) {
