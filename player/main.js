@@ -57,7 +57,10 @@ element.addEventListener('pointerup', event => {
 window.addEventListener('keydown', event => {
   const keyCode = keyCodes[event.key]
   if (keyCode !== undefined || event.key.length === 1) {
-    event.preventDefault()
+    // Leave Command shortcuts (reload, close, …) to the browser as well:
+    if (!event.metaKey) {
+      event.preventDefault()
+    }
     player.keyDown({
       key: keys[event.key] ?? event.key,
       keyCode: keyCode ?? 0,

@@ -40,5 +40,5 @@ export const builtInNames = [
   'enterFrame', 'beginSprite', 'endSprite', 'mouseUp', 'mouseUpOutside',
   'mouseEnter', 'mouseLeave', 'mouseWithin', 'keyDown', 'keyUp', 'stepFrame',
   'getPropertyDescriptionList', 'ancestor', 'getLast', 'append', 'setAt',
-  'setaProp', 'setProp', 'list'
+  'setaProp', 'setProp', 'list', 'rollOver'
 ]

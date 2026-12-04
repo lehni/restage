@@ -301,8 +301,8 @@ test('parses every corpus script', () => {
   for (const source of sources) {
     handlers += parseScript(source).handlers.length
   }
-  assert.equal(sources.size, 99)
-  assert.equal(handlers, 870)
+  assert.equal(sources.size, 109)
+  assert.equal(handlers, 965)
 })
 
 test('nests else like Director indents it', () => {

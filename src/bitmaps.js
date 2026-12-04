@@ -12,10 +12,8 @@ export function decodeBitmap(movie, member) {
 function decodePixels(movie, member, rgba) {
   const { container } = movie
   const { width, height, depth, rowBytes } = member
-  const rows = unpack(
-    container.getChild(member.index, 'BITD'),
-    rowBytes * height
-  )
+  const data = container.getChild(member.index, 'BITD')
+  const rows = unpack(data, rowBytes * height)
   const setPixel = (x, y, r, g, b, a = 255) => {
     const offset = (y * width + x) * 4
     rgba[offset] = r
@@ -58,17 +56,17 @@ function decodePixels(movie, member, rgba) {
       }
     }
   } else if (depth === 32) {
-    // Each row holds the planes A, R, G and B one after the other:
+    // Packed rows hold the planes A, R, G and B one after the other, unpacked
+    // ones A, R, G and B per pixel:
+    const isPacked = rows !== data
     for (let y = 0; y < height; y++) {
       const row = y * rowBytes
       for (let x = 0; x < width; x++) {
-        setPixel(
-          x, y,
-          rows[row + width + x],
-          rows[row + 2 * width + x],
-          rows[row + 3 * width + x],
-          rows[row + x]
+        const [a, r, g, b] = [0, 1, 2, 3].map(
+          channel =>
+            rows[isPacked ? row + channel * width + x : row + x * 4 + channel]
         )
+        setPixel(x, y, r, g, b, a)
       }
     }
   } else {

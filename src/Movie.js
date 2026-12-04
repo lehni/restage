@@ -28,6 +28,26 @@ export class Movie {
   getMember(slot, castLib = 1) {
     return this.membersByKey.get(getMemberKey(slot, castLib))
   }
+
+  // Put a member into the first free slot of its cast library:
+  addMember(member) {
+    let slot = 1
+    while (this.getMember(slot, member.castLib)) {
+      slot++
+    }
+    member.slot = slot
+    this.members.push(member)
+    this.membersByKey.set(getMemberKey(slot, member.castLib), member)
+    return member
+  }
+
+  removeMember(member) {
+    const index = this.members.indexOf(member)
+    if (index !== -1) {
+      this.members.splice(index, 1)
+      this.membersByKey.delete(getMemberKey(member.slot, member.castLib))
+    }
+  }
 }
 
 function getMemberKey(slot, castLib) {

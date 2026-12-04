@@ -36,9 +36,43 @@ export async function linkScripts(compiled, environment = {}) {
 
 // `new(script "x", …)` makes an instance and calls its `new` handler, which
 // returns the instance or something else:
-function newObject(Script, ...args) {
-  const instance = new Script()
+export function newObject(Script, ...args) {
+  const instance = createInstance(Script)
   return instance.new ? instance.new(...args) ?? instance : instance
+}
+
+// An instance of a script. One that declares `ancestor` hands what it doesn't
+// have to its ancestor, as Lingo does: inherited handlers run on the ancestor,
+// and properties the script doesn't declare are the ancestor's:
+export function createInstance(Script) {
+  const instance = new Script()
+  return 'ancestor' in instance
+    ? new Proxy(instance, {
+        get(target, key, receiver) {
+          const { ancestor } = target
+          if (typeof key === 'symbol' || key in target || !ancestor) {
+            return Reflect.get(target, key, receiver)
+          } else {
+            const value = ancestor[key]
+            return typeof value === 'function' ? value.bind(ancestor) : value
+          }
+        },
+
+        set(target, key, value, receiver) {
+          const { ancestor } = target
+          if (typeof key === 'symbol' || key in target || !ancestor) {
+            return Reflect.set(target, key, value, receiver)
+          } else {
+            ancestor[key] = value
+            return true
+          }
+        },
+
+        has(target, key) {
+          return key in target || !!target.ancestor && key in target.ancestor
+        }
+      })
+    : instance
 }
 
 // With the source map inline, devtools show the Lingo:

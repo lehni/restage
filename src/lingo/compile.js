@@ -160,12 +160,13 @@ class ScriptCompiler {
       }
     })
     addComments(Infinity)
-    lines.push(this.getDefineLine())
-    lines.push(
-      this.isClass
-        ? `  return class ${getClassName(this.name)} {`
-        : '  return {'
-    )
+    // Script objects share Lingo's own methods, as `handler()`:
+    const opening = this.isClass
+      ? `  return class ${getClassName(this.name)} extends ${
+          this.use('ScriptObject')
+        } {`
+      : '  return {'
+    lines.push(this.getDefineLine(), opening)
     lines.push(...body, '  }', '}', '')
     // Lines are strings, or `{ text, line }` where a Lingo line starts. The
     // lines in between map to the Lingo line before them:

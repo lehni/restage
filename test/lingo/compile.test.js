@@ -46,10 +46,10 @@ test('compiles a behaviour', () => {
     [
       '// Follow Mouse',
       'export default function define({',
-      '  equals, getAt, globals, objectP, propList, sprite, subtract, sum, symbol, the,',
-      '  value',
+      '  ScriptObject, equals, getAt, globals, objectP, propList, sprite, subtract,',
+      '  sum, symbol, the, value',
       '}) {',
-      '  return class FollowMouse {',
+      '  return class FollowMouse extends ScriptObject {',
       '    // Follow the mouse',
       '    pSprite',
       '    pTarget',

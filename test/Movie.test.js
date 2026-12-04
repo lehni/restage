@@ -75,7 +75,7 @@ test('palette ids', () => {
   }
   assert.deepEqual(
     [...ids].sort((a, b) => a - b),
-    [-102, -3]
+    [-102, -3, -1]
   )
 })
 

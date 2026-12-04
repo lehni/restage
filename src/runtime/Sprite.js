@@ -82,8 +82,8 @@ export class Sprite {
     const { member, ink, foreColor, backColor } = this.state
     const key = JSON.stringify([member, ink, foreColor, backColor])
     if (key !== this.imageKey) {
-      this.imageKey = key
       this.image = getSpriteImage(this.movie, this.state)
+      this.imageKey = key
     }
     return this.image
   }
@@ -251,8 +251,9 @@ export class Sprite {
     return this.state.locZ
   }
 
+  // Layers are whole numbers, as Director rounds what it is given:
   set locZ(locZ) {
-    this.state.locZ = locZ
+    this.state.locZ = Math.round(Number(locZ))
   }
 
   get ink() {

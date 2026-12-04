@@ -1,7 +1,13 @@
 import { compileScripts } from '../lingo/compile.js'
-import { linkScripts } from '../lingo/linkScripts.js'
+import {
+  createInstance,
+  linkScripts,
+  newObject
+} from '../lingo/linkScripts.js'
+import { createVectorShape } from '../vectorShapes.js'
 import {
   LingoList,
+  LingoSymbol,
   point,
   rect,
   settings,
@@ -9,6 +15,7 @@ import {
   symbol,
   value
 } from '../lingo/values.js'
+import { CastLib } from './CastLib.js'
 import { Member } from './Member.js'
 import { Sprite } from './Sprite.js'
 
@@ -17,6 +24,16 @@ const mouseEvents = [
   'mouseDown', 'mouseUp', 'mouseUpOutside', 'mouseEnter', 'mouseLeave',
   'mouseWithin', 'rightMouseDown', 'rightMouseUp'
 ]
+
+// Sprites without mouse handlers let clicks through, as Director's inactive
+// sprites do:
+function isActive(sprite) {
+  return sprite.scriptInstanceList.some(behavior =>
+    mouseEvents.some(
+      name => typeof behavior[name] === 'function'
+    )
+  )
+}
 
 // A second click within the Mac's double-click time and a few pixels of the
 // first is a double click:
@@ -64,6 +81,8 @@ export class Player {
     this.frameScript = null
     this.actorList = new LingoList()
     this.cursorNumber = 0
+    this.castLibs = movie.container.casts.map(cast => new CastLib(movie, cast))
+    this.isMouseDown = false
     this.clickedSprite = null
     this.hoveredSprite = null
     this.mouseLoc = [0, 0]
@@ -189,7 +208,7 @@ export class Player {
   createBehavior({ member, parameters }, channel) {
     const { name } = this.movie.getMember(member.slot, member.castLib)
     const Script = this.scripts[name.toLowerCase()]
-    const behavior = new Script()
+    const behavior = createInstance(Script)
     const setProperty = (key, propertyValue) => {
       const property = Object.keys(behavior).find(
         other => other.toLowerCase() === key.name.toLowerCase()
@@ -209,7 +228,9 @@ export class Player {
     return behavior
   }
 
-  getSprite(channel) {
+  // Sprites are found by their number, or by themselves:
+  getSprite(spriteOrChannel) {
+    const channel = Number(spriteOrChannel)
     if (channel < 1 || channel > this.movie.score.channelCount) {
       throw new Error(`Invalid sprite number: ${channel}.`)
     }
@@ -271,6 +292,7 @@ export class Player {
     this.modifiers = modifiers
     this.clickTime = time
     this.clickLoc = [loc.locH, loc.locV]
+    this.isMouseDown = true
     this.mouseMove(loc)
     this.clickedSprite = this.hoveredSprite
     this.sendMouseEvent(this.clickedSprite, 'mouseDown')
@@ -278,6 +300,7 @@ export class Player {
 
   mouseUp(loc, modifiers = {}) {
     this.modifiers = modifiers
+    this.isMouseDown = false
     this.mouseMove(loc)
     const sprite = this.clickedSprite
     this.clickedSprite = null
@@ -290,7 +313,7 @@ export class Player {
 
   mouseMove(loc) {
     this.mouseLoc = [loc.locH, loc.locV]
-    const sprite = this.getSpriteAt(loc)
+    const sprite = this.getSpriteAt(loc, isActive)
     if (sprite !== this.hoveredSprite) {
       if (this.hoveredSprite) {
         this.sendToSprite(this.hoveredSprite, 'mouseLeave')
@@ -319,21 +342,11 @@ export class Player {
     return cursors[number] ?? 'default'
   }
 
-  // The topmost sprite under the mouse that takes it. Sprites without mouse
-  // handlers let clicks through, as Director's inactive sprites do:
-  getSpriteAt(loc) {
+  // The topmost sprite at `loc` of those the filter lets through:
+  getSpriteAt(loc, filter = () => true) {
     return (
       Object.values(this.sprites)
-        .filter(
-          sprite => (
-            sprite.scriptInstanceList.some(behavior =>
-              mouseEvents.some(
-                name => typeof behavior[name] === 'function'
-              )
-            ) &&
-            sprite.hitTest(loc)
-          )
-        )
+        .filter(sprite => filter(sprite) && sprite.hitTest(loc))
         .sort((a, b) => b.locZ - a.locZ || b.channel - a.channel)[0] ?? null
     )
   }
@@ -358,6 +371,51 @@ export class Player {
             castLib ?? (Math.floor(nameOrNumber / 65536) + 1)
           )
     return member ? Member.get(this.movie, member) : undefined
+  }
+
+  // The channel of the topmost sprite under the mouse, or whether the mouse is
+  // over the given one, covered or not:
+  getRollover(spriteOrChannel) {
+    const loc = point(...this.mouseLoc)
+    return spriteOrChannel === undefined
+      ? this.getSpriteAt(loc)?.channel ?? 0
+      : this.getSprite(spriteOrChannel).hitTest(loc)
+  }
+
+  // `new(script "x", …)` makes an object, `new(#type, castLib)` a member:
+  createObject(target, ...args) {
+    return target instanceof LingoSymbol
+      ? this.createMember(target.name, ...args)
+      : newObject(target, ...args)
+  }
+
+  createMember(type, castLib = this.castLibs[0]) {
+    if (type === 'vectorShape') {
+      const member = this.movie.addMember({
+        castLib: castLib.number,
+        slot: null,
+        type: 'xtra',
+        name: '',
+        ...createVectorShape()
+      })
+      return Member.get(this.movie, member)
+    } else {
+      throw new Error(`Unsupported member type: '${type}'.`)
+    }
+  }
+
+  getCastLib(nameOrNumber) {
+    const castLib =
+      typeof nameOrNumber === 'string'
+        ? this.castLibs.find(
+            castLib => castLib.name.toLowerCase() === nameOrNumber.toLowerCase()
+          )
+        : this.castLibs[nameOrNumber - 1]
+    if (castLib) {
+      return castLib
+    } else {
+      throw new Error(`Unknown cast library: '${nameOrNumber}'.`)
+    }
   }
 
   goTo(target) {
@@ -391,6 +449,15 @@ export class Player {
       get frame() {
         return player.frame
       },
+      // The label of the current frame or the nearest one before it:
+      get frameLabel() {
+        return (
+          player.movie.score.labels.findLast(
+            label => label.frame <= player.frame
+          )?.name ?? 0
+        )
+      },
+      alertHook: 0,
       stage: {
         drawRect: rect(0, 0, stageWidth, stageHeight),
         rect: rect(0, 0, stageWidth, stageHeight)
@@ -433,6 +500,9 @@ export class Player {
       get optionDown() {
         return !!player.modifiers.optionDown
       },
+      get mouseDown() {
+        return player.isMouseDown
+      },
       get doubleClick() {
         return player.isDoubleClick
       },
@@ -471,6 +541,10 @@ export class Player {
       the,
       sprite: channel => this.getSprite(channel),
       member: (nameOrNumber, castLib) => this.getMember(nameOrNumber, castLib),
+      castLib: nameOrNumber => this.getCastLib(nameOrNumber),
+      newObject: (target, ...args) => this.createObject(target, ...args),
+      erase: member => member.erase(),
+      rollOver: channel => this.getRollover(channel),
       go: target => this.goTo(target),
       cursor: number => {
         this.cursorNumber = number

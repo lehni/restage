@@ -10,6 +10,7 @@ import {
   readText
 } from './bytes.js'
 import { getPaletteId } from './palettes.js'
+import { readVectorShape } from './vectorShapes.js'
 
 const typeNames = {
   1: 'bitmap',
@@ -121,7 +122,9 @@ const decoders = {
     return {
       xtraName,
       raw: getHex(spec),
-      ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) })
+      ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) }),
+      ...(xtraName === 'vectorShape' &&
+        readVectorShape(spec.subarray(4 + length)))
     }
   }
 }

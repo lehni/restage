@@ -85,6 +85,72 @@ test('makes objects with new()', async () => {
   assert.equal(lingo.script('COUNTER'), scripts.counter)
 })
 
+function linkShapes() {
+  return link(
+    [
+      'Shape',
+      'parent',
+      [
+        'property pName',
+        '',
+        'on new me, aName',
+        '  pName = aName',
+        '  return me',
+        'end',
+        '',
+        'on describe me',
+        '  return "shape" && pName',
+        'end',
+        '',
+        'on getSelf me',
+        '  return me',
+        'end'
+      ]
+    ],
+    [
+      'Square',
+      'parent',
+      [
+        'property ancestor, pSize',
+        '',
+        'on new me',
+        '  ancestor = new(script "Shape", "square")',
+        '  pSize = 2',
+        '  return me',
+        'end',
+        '',
+        'on area me',
+        '  return pSize * pSize',
+        'end'
+      ]
+    ]
+  )
+}
+
+test('calls inherited handlers', async () => {
+  const { lingo, scripts } = await linkShapes()
+  const square = lingo.newObject(scripts.square)
+  assert.equal(square.area(), 4)
+  assert.equal(square.describe(), 'shape square')
+  assert.ok('describe' in square)
+})
+
+test('runs inherited handlers on the ancestor', async () => {
+  const { lingo, scripts } = await linkShapes()
+  const square = lingo.newObject(scripts.square)
+  assert.equal(square.getSelf(), square.ancestor)
+})
+
+test('writes undeclared properties to the ancestor', async () => {
+  const { lingo, scripts } = await linkShapes()
+  const square = lingo.newObject(scripts.square)
+  square.pName = 'box'
+  assert.equal(square.ancestor.pName, 'box')
+  assert.equal(square.describe(), 'shape box')
+  square.pSize = 3
+  assert.equal(square.area(), 9)
+})
+
 test('reports what the runtime must provide', async () => {
   const { missing } = await link([
     'Follow',
@@ -96,4 +162,12 @@ test('reports what the runtime must provide', async () => {
     ]
   ])
   assert.deepEqual(missing.Follow.sort(), ['sprite', 'the'])
+})
+
+test('tells whether objects have handlers', async () => {
+  const { lingo } = await linkShapes()
+  const square = lingo.newObject(lingo.script('Square'))
+  assert.equal(square.handler(lingo.symbol('area')), true)
+  assert.equal(square.handler(lingo.symbol('describe')), true)
+  assert.equal(square.handler(lingo.symbol('nope')), false)
 })

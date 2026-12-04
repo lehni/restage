@@ -48,6 +48,21 @@ test('grayscale palette', () => {
   }
 })
 
+test('System Mac palette', () => {
+  const palette = getPalette(null, { id: -1 })
+  const getColor = index => [...palette.subarray(index * 3, index * 3 + 3)]
+  // A 6×6×6 cube from white, then ramps of red, green, blue and gray:
+  assert.deepEqual(getColor(0), [255, 255, 255])
+  assert.deepEqual(getColor(1), [255, 255, 204])
+  assert.deepEqual(getColor(214), [0, 0, 51])
+  assert.deepEqual(getColor(215), [238, 0, 0])
+  assert.deepEqual(getColor(225), [0, 238, 0])
+  assert.deepEqual(getColor(235), [0, 0, 238])
+  assert.deepEqual(getColor(245), [238, 238, 238])
+  assert.deepEqual(getColor(254), [17, 17, 17])
+  assert.deepEqual(getColor(255), [0, 0, 0])
+})
+
 test('member palette', () => {
   const movie = new Movie(readMovie('legoProjector'))
   const bitmaps = movie.members.filter(

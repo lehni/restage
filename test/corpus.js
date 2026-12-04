@@ -20,6 +20,8 @@ export const corpus = {
   // The 2000–2001 saves are all XFIR, the MX 2004 re-saves are RIFX:
   legoMx2004: join(lego, 'lego_projector_MX_2004.dir'),
   rubikMx2004: join(rubik, 'Rubik Maker_MX_2004.dir'),
+  // The last version, published in March 2005:
+  rubik2005: join(rubik, 'Rubik Maker_2005.dir'),
   // The version in the screenshot below, with its "save as eps" button:
   legoEps: join(lego, 'lego_projector_eps.dir')
 }

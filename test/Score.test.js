@@ -31,6 +31,7 @@ test('decodes every frame', () => {
     rubikShockwave: 39,
     legoMx2004: 10,
     rubikMx2004: 39,
+    rubik2005: 39,
     legoEps: 10
   }
   assert.deepEqual(Object.keys(frameCounts), Object.keys(corpus))

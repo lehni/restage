@@ -1,5 +1,6 @@
 import { decodeBitmap } from './bitmaps.js'
 import { getPalette } from './palettes.js'
+import { getShapeSize } from './vectorShapes.js'
 
 // Score colours are RGB, or indexes into the movie's default palette:
 export function getSpriteColor(movie, color) {
@@ -52,20 +53,26 @@ export function getSpriteImage(movie, sprite) {
 
 // The sprite's rectangle on stage before its flips and rotation, which turn it
 // around its registration point (origin, relative to the rectangle). Only
-// bitmaps stretch to the score's size, flip and rotate; QuickDraw shapes fill
-// the score's rectangle as they are.
+// bitmaps and vector shapes stretch to the score's size, flip and rotate;
+// QuickDraw shapes fill the score's rectangle as they are.
 export function getSpriteBox(movie, sprite) {
   const member = getMember(movie, sprite)
   const { loc, width, height, stretch, rotation, flipH, flipV } = sprite
-  if (member.type === 'bitmap') {
-    const scaleX = stretch ? width / member.width : 1
-    const scaleY = stretch ? height / member.height : 1
-    const origin = [member.regPoint[0] * scaleX, member.regPoint[1] * scaleY]
+  const size =
+    member.type === 'bitmap'
+      ? member
+      : member.xtraName === 'vectorShape'
+        ? getShapeSize(member)
+        : null
+  if (size) {
+    const scaleX = stretch ? width / size.width : 1
+    const scaleY = stretch ? height / size.height : 1
+    const origin = [size.regPoint[0] * scaleX, size.regPoint[1] * scaleY]
     return {
       left: loc[0] - origin[0],
       top: loc[1] - origin[1],
-      width: member.width * scaleX,
-      height: member.height * scaleY,
+      width: size.width * scaleX,
+      height: size.height * scaleY,
       origin,
       rotation,
       flipH,

@@ -1,4 +1,5 @@
 import { getSpriteBox, getSpriteColor, getSpriteShape } from './sprites.js'
+import { getShapeBox, getShapePath } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
 // movie's own pixels and shown at twice their size. Elements are made again
@@ -11,6 +12,8 @@ export class Stage {
     const { stageWidth, stageHeight, stageColor } = player.movie.config
     Object.assign(element.style, {
       position: 'relative',
+      // Sprites layer among themselves, negative locZ above the background:
+      isolation: 'isolate',
       overflow: 'hidden',
       width: `${stageWidth}px`,
       height: `${stageHeight}px`,
@@ -28,6 +31,7 @@ export class Stage {
       const member = sprite.getMemberData()
       if (sprite.visible && member) {
         const { state, channel } = sprite
+        const isVectorShape = member.xtraName === 'vectorShape'
         const key = JSON.stringify([
           state.member,
           state.ink,
@@ -35,7 +39,15 @@ export class Stage {
           state.backColor,
           state.width,
           state.height,
-          state.lineSize
+          state.lineSize,
+          // Lingo changes vector shapes in place:
+          isVectorShape && [
+            getShapePath(member),
+            member.fillMode,
+            member.fillColor,
+            member.strokeColor,
+            member.strokeWidth
+          ]
         ])
         let entry = nodes.get(channel)
         if (entry?.key !== key) {
@@ -44,7 +56,9 @@ export class Stage {
               ? createBitmap(sprite.getImage())
               : member.type === 'shape'
                 ? createShape(movie, state, member)
-                : null
+                : isVectorShape
+                  ? createVectorShape(member)
+                  : null
           if (!node && !this.skippedTypes.has(member.type)) {
             this.skippedTypes.add(member.type)
             console.warn(`Unsupported sprite member type: '${member.type}'.`)
@@ -114,6 +128,25 @@ function createShape(movie, sprite, { isFilled }) {
       'stroke-width': lineSize,
       // Lines cover their end pixels too:
       'stroke-linecap': 'square'
+    })
+  )
+  return svg
+}
+
+// Vector shapes draw in vertex space, the box around them as the view box:
+function createVectorShape(member) {
+  const { fillMode, fillColor, strokeColor, strokeWidth } = member
+  const [left, top, right, bottom] = getShapeBox(member)
+  const svg = createSvgElement('svg', {
+    viewBox: `${left} ${top} ${right - left} ${bottom - top}`,
+    preserveAspectRatio: 'none'
+  })
+  svg.append(
+    createSvgElement('path', {
+      'd': getShapePath(member),
+      'fill': fillMode === 'none' ? 'none' : getCssColor(fillColor),
+      'stroke': strokeWidth ? getCssColor(strokeColor) : 'none',
+      'stroke-width': strokeWidth
     })
   )
   return svg

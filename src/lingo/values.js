@@ -11,6 +11,15 @@ export const settings = {
   itemDelimiter: ','
 }
 
+// The base of compiled script classes, for what every script object can do:
+export class ScriptObject {
+  // `object.handler(#name)` tells whether the object has a handler, inherited
+  // from its ancestor or not:
+  handler(name) {
+    return typeof this[name.name] === 'function'
+  }
+}
+
 export class LingoFloat {
   static ilk = 'float'
 

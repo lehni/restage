@@ -1,7 +1,10 @@
 // Director's built-in palettes, as shown in its Color Palettes window, by
-// their ids: -3 is grayscale, -102 System Windows D5. We only carry the
-// palettes the works use.
+// their ids: -1 is System Mac, -3 grayscale, -102 System Windows D5. We only
+// carry the palettes the works use.
 const builtInPalettes = {
+  [-1]: {
+    256: getSystemMacPalette()
+  },
   [-3]: {
     // Index 0 is white, 255 black:
     256: Uint8Array.from({ length: 768 }, (_, i) => 255 - Math.floor(i / 3))
@@ -64,6 +67,29 @@ export function getPalette(movie, { id }, depth = 8) {
 // System Mac (-1) as 0:
 export function getPaletteId(storedId) {
   return storedId <= 0 ? storedId - 1 : storedId
+}
+
+// The Mac's 256 colours: a cube of six levels per channel from white, without
+// black, then ten-step ramps of red, green, blue and gray, then black:
+function getSystemMacPalette() {
+  const levels = [255, 204, 153, 102, 51, 0]
+  const ramp = [238, 221, 187, 170, 136, 119, 85, 68, 34, 17]
+  const colors = []
+  for (const red of levels) {
+    for (const green of levels) {
+      for (const blue of levels) {
+        colors.push([red, green, blue])
+      }
+    }
+  }
+  colors.pop()
+  for (const channel of [0, 1, 2]) {
+    colors.push(
+      ...ramp.map(value => [0, 1, 2].map(i => (i === channel ? value : 0)))
+    )
+  }
+  colors.push(...ramp.map(value => [value, value, value]), [0, 0, 0])
+  return Uint8Array.from(colors.flat())
 }
 
 function readMemberPalette(movie, member) {
