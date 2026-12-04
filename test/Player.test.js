@@ -92,3 +92,25 @@ test('holds input events while a handler waits', async () => {
   player.mouseMove(loc)
   assert.equal(player.hoveredSprite?.channel, channel)
 })
+
+test('skips exitFrame after go', async () => {
+  const { player } = await loadPlayer()
+  const sprite = Object.values(player.sprites).find(
+    sprite => sprite.scriptInstanceList.length
+  )
+  // A behaviour that sends the playhead back, as frame scripts do:
+  const behavior = {
+    exits: 0,
+    exitFrame() {
+      this.exits++
+      player.goTo(1)
+    }
+  }
+  sprite.scriptInstanceList.push(behavior)
+  player.tick()
+  assert.equal(behavior.exits, 1)
+  player.goTo(2)
+  player.tick()
+  assert.equal(behavior.exits, 1)
+  assert.equal(player.frame, 2)
+})

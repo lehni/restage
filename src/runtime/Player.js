@@ -116,7 +116,10 @@ export class Player {
         this.frame = 1
         this.callHandler(this.lingo.movie, 'prepareMovie')
       } else {
-        this.sendFrameEvent('exitFrame')
+        // A `go` in this frame skips its exitFrame, as in Director:
+        if (this.nextFrame === null) {
+          this.sendFrameEvent('exitFrame')
+        }
         this.frame = (
           this.nextFrame ??
           Math.min(
