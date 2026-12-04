@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
+import { copyMembers } from '../src/copyMembers.js'
 import { exportMovie } from '../src/export.js'
 
 const [command, file, ...options] = process.argv.slice(2)
@@ -17,6 +18,12 @@ if (command === 'export' && file) {
   const movie = new Movie(new Uint8Array(readFileSync(file)))
   await exportMovie(movie, directory, { file })
   console.log(`Exported ${movie.members.length} members to ${directory}`)
+} else if (command === 'copy-members' && options.length >= 3) {
+  // Write a copy of the movie with the named members of another one:
+  const [from, out, ...names] = options
+  const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
+  writeFileSync(out, copyMembers(readMovie(file), readMovie(from), names))
+  console.log(`Copied ${names.length} members from ${from} into ${out}`)
 } else if (command === 'play' && existsSync(file ?? '')) {
   // Serve the player and the modules it imports from this repository, and the
   // movie as movie.dir:
@@ -51,7 +58,8 @@ if (command === 'export' && file) {
 } else {
   console.error(
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
-    '       restage play <movie.dir> [-p <port>]'
+    '       restage play <movie.dir> [-p <port>]\n' +
+    '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…'
   )
   process.exit(1)
 }

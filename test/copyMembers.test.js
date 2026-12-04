@@ -1,0 +1,64 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../src/Movie.js'
+import { decodeBitmap } from '../src/bitmaps.js'
+import { copyMembers } from '../src/copyMembers.js'
+import { readMovie } from './corpus.js'
+
+// A bitmap of the same name but another size in both movies:
+function findChangedBitmap(target, source) {
+  return target.members.find(
+    member => (
+      member.type === 'bitmap' &&
+      source.members.some(
+        other => (
+          other.type === 'bitmap' &&
+          other.name === member.name &&
+          other.width !== member.width
+        )
+      )
+    )
+  ).name
+}
+
+test('copies members from another movie', () => {
+  const target = new Movie(readMovie('legoEps'))
+  const source = new Movie(readMovie('legoProjector'))
+  const name = findChangedBitmap(target, source)
+  const movie = new Movie(copyMembers(target, source, [name]))
+  const copied = movie.members.find(member => member.name === name)
+  const original = source.members.find(member => member.name === name)
+  assert.deepEqual(
+    [copied.width, copied.height, copied.slot],
+    [
+      original.width,
+      original.height,
+      target.members.find(member => member.name === name).slot
+    ]
+  )
+  assert.deepEqual(
+    decodeBitmap(movie, copied).rgba,
+    decodeBitmap(source, original).rgba
+  )
+  // Everything else stays as it was:
+  const other = target.members.find(
+    member => member.type === 'bitmap' && member.name !== name
+  )
+  assert.deepEqual(
+    decodeBitmap(movie, movie.getMember(other.slot, other.castLib)).rgba,
+    decodeBitmap(target, other).rgba
+  )
+  assert.equal(movie.members.length, target.members.length)
+})
+
+test('refuses members it cannot copy', () => {
+  const target = new Movie(readMovie('legoEps'))
+  assert.throws(
+    () => copyMembers(target, new Movie(readMovie('legoProjector')), ['nope']),
+    /^Error: Unknown member: 'nope'\.$/
+  )
+  assert.throws(
+    () => copyMembers(target, new Movie(readMovie('rubikMx2004')), []),
+    /^Error: Unable to copy members between RIFX and XFIR movies\.$/
+  )
+})
