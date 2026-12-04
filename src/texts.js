@@ -1,0 +1,270 @@
+// Text Xtra members keep their text in the XMED child, as the Paige text
+// engine serializes it: sections with hex-ASCII headers, holding numbers
+// packed as hex-ASCII too. We read the text, its styles and paragraph
+// formats, and the box, with the fields of Paige's version 0x40001, which
+// all Director 8.5 to MX 2004 movies we know write.
+
+import { readText } from './bytes.js'
+
+export function readRichText(bytes) {
+  const sections = readSections(bytes)
+  const fonts = readFontNames(sections.get(0x0008))
+  const styles = readStyles(sections.get(0x0006), fonts)
+  const paragraphs = readParagraphs(sections.get(0x0007))
+  const text = readText(readTextBytes(sections.get(0x0002)))
+  const [top, left, bottom, right] = readNumbers(sections.get(0x0009))
+  return {
+    text,
+    runs: readRuns(sections.get(0x0004)).map(({ position, index }) => ({
+      position,
+      ...styles[index]
+    })),
+    ...paragraphs[readRuns(sections.get(0x0005))[0]?.index ?? 0],
+    rect: [left, top, right, bottom]
+  }
+}
+
+// Lay out text in lines from the top of the box, each with its baseline and
+// the pieces to draw: glyph paths of the font's bitmap strike for its size,
+// or text in the browser's font when there is none. Lines break at returns;
+// we don't wrap them:
+export function layoutText(
+  { text, runs, leftIndent, fixedLineSpace, tabs },
+  getFont
+) {
+  // A font's ascent and descent at a size, or the size for browser fonts:
+  const getMetrics = ({ font: name, size }) => {
+    const font = getFont(name)
+    return font
+      ? [font.ascent, font.descent].map(value =>
+          Math.round(value * size / font.unitsPerEm)
+        )
+      : [size, 0]
+  }
+  const lines = []
+  let top = 0
+  let position = 0
+  for (const line of text.split('\r')) {
+    // Empty lines take their height from the run where they start:
+    let [ascent, descent] = getMetrics(getRun(runs, position))
+    let x = leftIndent
+    const pieces = []
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i]
+      const run = getRun(runs, position + i)
+      const { font: name, size, color } = run
+      const glyphs = getFont(name)?.strikes.get(size)
+      const [runAscent, runDescent] = getMetrics(run)
+      ascent = Math.max(ascent, runAscent)
+      descent = Math.max(descent, runDescent)
+      if (char === '\t') {
+        const tab = tabs.find(tab => leftIndent + tab > x)
+        x = tab === undefined ? x : leftIndent + tab
+      } else if (glyphs) {
+        const glyph = glyphs.get(char.charCodeAt(0))
+        if (glyph) {
+          pieces.push({ x, path: glyph.path, color })
+          x += glyph.advance
+        }
+      } else {
+        const last = pieces.at(-1)
+        if (last?.font === name && last.size === size) {
+          last.text += char
+        } else {
+          pieces.push({ x, text: char, font: name, size, color })
+        }
+      }
+    }
+    lines.push({ y: top + ascent, pieces })
+    top += fixedLineSpace || ascent + descent
+    position += line.length + 1
+  }
+  return { lines, height: top }
+}
+
+// The run that styles the character at the position:
+function getRun(runs, position) {
+  return runs.findLast(run => run.position <= position) ?? runs[0]
+}
+
+// Each section has a 20 character header: key (4), byte count (8), type (4)
+// and count of items (4), all hex:
+function readSections(bytes) {
+  const sections = new Map()
+  let offset = 0
+  while (offset + 20 <= bytes.length) {
+    const header = readText(bytes.subarray(offset, offset + 20))
+    if (/^[0-9A-F]{20}$/.test(header)) {
+      const key = parseInt(header.slice(0, 4), 16)
+      const length = parseInt(header.slice(4, 12), 16)
+      offset += 20
+      sections.set(key, bytes.subarray(offset, offset + length))
+      offset += length
+    } else {
+      break
+    }
+  }
+  return sections
+}
+
+// Paige packs each number as a control byte and hex digits. A control byte
+// with bit 7 repeats the last number, as often as the next byte says when
+// bit 6 is set too. Byte blocks start with 0, their hex length and a comma.
+function createPacker(bytes = new Uint8Array()) {
+  let offset = 0
+  let last = 0
+  let repeats = 0
+  const readHex = () => {
+    let digits = ''
+    while (/[0-9A-F-]/.test(String.fromCharCode(bytes[offset]))) {
+      digits += String.fromCharCode(bytes[offset++])
+    }
+    return parseInt(digits || '0', 16)
+  }
+  return {
+    get isDone() {
+      return repeats === 0 && (offset >= bytes.length || bytes[offset] === 3)
+    },
+
+    get isBytes() {
+      return bytes[offset] === 0
+    },
+
+    read() {
+      if (repeats > 0) {
+        repeats--
+      } else {
+        const control = bytes[offset++]
+        if (control & 0x80) {
+          if (control & 0x40) {
+            repeats = bytes[offset++] - 1
+          }
+        } else {
+          last = readHex()
+          if ((control & 0x0f) === 1) {
+            last &= 0xffff
+          }
+        }
+      }
+      return last
+    },
+
+    readBytes() {
+      offset++
+      const length = readHex()
+      offset++
+      return bytes.subarray(offset, (offset += length))
+    },
+
+    skip(count) {
+      for (let i = 0; i < count; i++) {
+        this.read()
+      }
+    }
+  }
+}
+
+function readNumbers(bytes) {
+  const packer = createPacker(bytes)
+  const numbers = []
+  while (!packer.isDone) {
+    numbers.push(packer.read())
+  }
+  return numbers
+}
+
+// The text comes as byte blocks:
+function readTextBytes(bytes) {
+  const packer = createPacker(bytes)
+  const blocks = []
+  while (packer.isBytes) {
+    blocks.push(...packer.readBytes())
+  }
+  return new Uint8Array(blocks)
+}
+
+// Style and paragraph runs: pairs of text position and index:
+function readRuns(bytes) {
+  const numbers = readNumbers(bytes)
+  return Array.from({ length: numbers.length / 2 }, (_, i) => ({
+    position: numbers[i * 2],
+    index: numbers[i * 2 + 1]
+  }))
+}
+
+// Each font has two names as Pascal strings in byte blocks, and numbers we
+// skip until the next font:
+function readFontNames(bytes) {
+  const packer = createPacker(bytes)
+  const names = []
+  while (!packer.isDone) {
+    if (packer.isBytes) {
+      const name = packer.readBytes()
+      packer.readBytes()
+      names.push(readText(name.subarray(1, 1 + name[0])))
+    } else {
+      packer.read()
+    }
+  }
+  return names
+}
+
+// The styles, in the order of Paige's `style_info`: font index, style
+// number, colours, the point size in 16.16 fixed point and the flags for
+// bold, italic and underline:
+function readStyles(bytes, fonts) {
+  const packer = createPacker(bytes)
+  const styles = []
+  packer.read() // The count, which some members exceed.
+  while (!packer.isDone) {
+    const font = fonts[packer.read()]
+    packer.skip(8)
+    const color = [packer.read(), packer.read(), packer.read()].map(
+      value => value >> 8
+    )
+    packer.skip(5)
+    packer.read()
+    const size = packer.read() / 65536
+    packer.skip(9 + 1 + 1 + 1 + 8)
+    const [bold, italic, underline] = [
+      packer.read(),
+      packer.read(),
+      packer.read()
+    ]
+    packer.skip(29 + 1 + 4 + 1)
+    styles.push({
+      font,
+      size,
+      color,
+      bold: !!bold,
+      italic: !!italic,
+      underline: !!underline
+    })
+  }
+  return styles
+}
+
+// Paragraph formats, in the order of Paige's `par_info`, with their tab
+// stops:
+function readParagraphs(bytes) {
+  const packer = createPacker(bytes)
+  const paragraphs = []
+  while (!packer.isDone) {
+    const alignment = ['left', 'center', 'right', 'justify'][packer.read()]
+    packer.skip(2)
+    const leftIndent = packer.read()
+    packer.skip(4)
+    const fixedLineSpace = packer.read()
+    packer.skip(1 + 8 + 1 + 1 + 1 + 8)
+    // Tab stops: type, position, leader and refcon:
+    const tabs = Array.from({ length: packer.read() }, () => {
+      packer.read()
+      const position = packer.read()
+      packer.skip(2)
+      return position
+    })
+    packer.skip(1 + 1 + 4 + 1 + 9 + 1 + 4 + 1 + 1 + 1)
+    paragraphs.push({ alignment, leftIndent, fixedLineSpace, tabs })
+  }
+  return paragraphs
+}

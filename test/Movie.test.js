@@ -112,10 +112,12 @@ test('lego and rubik', () => {
 
 test('RIFX matches XFIR', () => {
   // The MX 2004 re-saves hold the same members as the 2001 originals, apart
-  // from their resource indices and raw bytes:
+  // from their resource indices and raw bytes. Text members were saved anew
+  // by the newer text Xtra, with other layouts and a tab less in Rubik's AI
+  // template, so these keep only their names:
   const getMembers = movie =>
-    movie.members.map(
-      ({ index, raw, swf, ...member }) => member
+    movie.members.map(({ index, raw, swf, ...member }) =>
+      member.xtraName === 'text' ? { name: member.name } : member
     )
   for (const [rifx, xfir] of [
     ['legoMx2004', 'legoProjector'],

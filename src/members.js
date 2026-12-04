@@ -11,6 +11,7 @@ import {
 } from './bytes.js'
 import { readFont } from './fonts.js'
 import { getPaletteId } from './palettes.js'
+import { readRichText } from './texts.js'
 import { readVectorShape } from './vectorShapes.js'
 
 const typeNames = {
@@ -126,6 +127,8 @@ const decoders = {
       ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) }),
       ...(xtraName === 'vectorShape' &&
         readVectorShape(spec.subarray(4 + length))),
+      ...(xtraName === 'text' &&
+        readRichText(container.getChild(index, 'XMED'))),
       ...(xtraName === 'font' && {
         font: readFont(container.getChild(index, 'XMED'))
       })

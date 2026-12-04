@@ -1,0 +1,75 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { layoutText } from '../src/texts.js'
+
+// A font with a 9 pixel strike whose glyphs are as wide as their code says:
+const font = {
+  unitsPerEm: 2048,
+  ascent: 2048,
+  descent: 512,
+  strikes: new Map([
+    [
+      9,
+      new Map(
+        ['a', 'b', '»'].map((char, i) => [
+          char.charCodeAt(0),
+          { advance: i + 4, path: `M0,-1h${i + 1}v1h-${i + 1}z` }
+        ])
+      )
+    ]
+  ])
+}
+
+const style = { font: 'Mono *', size: 9, color: [0, 0, 0] }
+
+function layout(text, format = {}) {
+  return layoutText(
+    {
+      text,
+      runs: [{ position: 0, ...style }],
+      alignment: 'left',
+      leftIndent: 0,
+      fixedLineSpace: 0,
+      tabs: [],
+      ...format
+    },
+    name => (name === 'Mono *' ? font : null)
+  )
+}
+
+test('lays out lines', () => {
+  const { lines, height } = layout('ab\rba', { fixedLineSpace: 12 })
+  assert.deepEqual(
+    lines.map(({ y, pieces }) => [y, pieces.map(({ x, path }) => [x, path])]),
+    [
+      [9, [[0, 'M0,-1h1v1h-1z'], [4, 'M0,-1h2v1h-2z']]],
+      [21, [[0, 'M0,-1h2v1h-2z'], [5, 'M0,-1h1v1h-1z']]]
+    ]
+  )
+  assert.equal(height, 24)
+})
+
+test('spaces lines by the font without a fixed line space', () => {
+  const { lines } = layout('a\ra')
+  assert.deepEqual(
+    lines.map(({ y }) => y),
+    [9, 20]
+  )
+})
+
+test('indents lines and stops at tabs', () => {
+  const { lines } = layout('»\ta', { leftIndent: 4, tabs: [15] })
+  assert.deepEqual(
+    lines[0].pieces.map(({ x }) => x),
+    [4, 19]
+  )
+})
+
+test('draws fonts without a matching strike as text', () => {
+  const { lines } = layout('ab', {
+    runs: [{ position: 0, ...style, font: 'Arial' }]
+  })
+  assert.deepEqual(lines[0].pieces, [
+    { x: 0, text: 'ab', font: 'Arial', size: 9, color: [0, 0, 0] }
+  ])
+})

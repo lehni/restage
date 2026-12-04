@@ -61,9 +61,20 @@ export class Member {
     return right - left
   }
 
+  // Text members have a box Lingo can size:
+  set width(width) {
+    const [left, top, , bottom] = this.member.rect
+    this.member.rect = [left, top, left + Number(width), bottom]
+  }
+
   get height() {
     const [, top, , bottom] = this.getBox()
     return bottom - top
+  }
+
+  set height(height) {
+    const [left, top, right] = this.member.rect
+    this.member.rect = [left, top, right, top + Number(height)]
   }
 
   get rect() {
@@ -167,6 +178,34 @@ export class Member {
 
   set closed(closed) {
     this.member.closed = !!closed
+  }
+
+  get text() {
+    return this.member.text
+  }
+
+  // New text takes the style of the text's start:
+  set text(text) {
+    this.member.text = String(text)
+    if (this.member.runs) {
+      this.member.runs = [{ ...this.member.runs[0], position: 0 }]
+    }
+  }
+
+  get fixedLineSpace() {
+    return this.member.fixedLineSpace
+  }
+
+  set fixedLineSpace(fixedLineSpace) {
+    this.member.fixedLineSpace = Number(fixedLineSpace)
+  }
+
+  get scrollTop() {
+    return this.member.scrollTop ?? 0
+  }
+
+  set scrollTop(scrollTop) {
+    this.member.scrollTop = Number(scrollTop)
   }
 
   erase() {
