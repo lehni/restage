@@ -15,11 +15,14 @@ export function getListItems(bytes, start) {
 }
 
 export function getPascalString(bytes) {
-  return bytes?.length ? getLatin1(bytes.subarray(1, 1 + bytes[0])) : ''
+  return bytes?.length ? getText(bytes.subarray(1, 1 + bytes[0])) : ''
 }
 
-export function getLatin1(bytes) {
-  return bytes ? new TextDecoder('latin1').decode(bytes) : ''
+// Director stores text in MacRoman, also in movies saved on Windows (whose
+// config says platform 2). A movie written on Windows may hold Windows-1252,
+// but the corpus has none to check against:
+export function getText(bytes) {
+  return bytes ? new TextDecoder('macintosh').decode(bytes) : ''
 }
 
 export function getView(bytes) {

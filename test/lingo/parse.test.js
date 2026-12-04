@@ -1,0 +1,308 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../../src/Movie.js'
+import { parseExpression, parseScript } from '../../src/lingo/parse.js'
+import { corpus, readMovie } from '../corpus.js'
+
+// Every script of the corpus once, as several saves share most of them:
+const sources = new Set()
+for (const key of Object.keys(corpus)) {
+  for (const { type, source } of new Movie(readMovie(key)).members) {
+    if (type === 'script') {
+      sources.add(source)
+    }
+  }
+}
+
+// Nodes without their positions, to compare shapes:
+function strip(node) {
+  return Array.isArray(node)
+    ? node.map(strip)
+    : node && typeof node === 'object'
+      ? Object.fromEntries(
+        Object.entries(node)
+          .filter(([key, value]) => (
+            !['line', 'endLine', 'elseLine'].includes(key) &&
+            !(key === 'trailingComment' && value === null)
+          ))
+          .map(([key, value]) => [key, strip(value)])
+      )
+      : node
+}
+
+function parseBody(source) {
+  return strip(parseScript(`on test me\n${source}\nend`).handlers[0].body)
+}
+
+function getKinds(statements) {
+  return statements.map(statement => (
+    statement.type === 'If'
+      ? [
+        'If',
+        getKinds(statement.then),
+        statement.else && getKinds(statement.else)
+      ]
+      : statement.type
+  ))
+}
+
+const identifier = name => ({ type: 'Identifier', name })
+const number = value => ({ type: 'Number', value, isFloat: false })
+
+test('single-line else closes a block if', () => {
+  const body = parseBody([
+    'if a then',
+    '  x = 1',
+    '  y = 2',
+    'else values = void',
+    'z = 3'
+  ].join('\n'))
+  assert.deepEqual(getKinds(body), [
+    ['If', ['Assign', 'Assign'], ['Assign']],
+    'Assign'
+  ])
+})
+
+test('blank line ends an if chain', () => {
+  const body = parseBody([
+    'if a then',
+    '  if b then x()',
+    '',
+    'else',
+    '  y()',
+    'end if'
+  ].join('\n'))
+  assert.deepEqual(getKinds(body), [['If', [['If', ['Call'], null]], ['Call']]])
+  const chain = parseBody('if a then x()\nelse if b then y()\nelse z()')
+  assert.deepEqual(getKinds(chain), [
+    ['If', ['Call'], [['If', ['Call'], ['Call']]]]
+  ])
+  const blockElse = parseBody('if a then x()\nelse\n  y()\nend if')
+  assert.deepEqual(getKinds(blockElse), [['If', ['Call'], ['Call']]])
+})
+
+test('case with several labels and same-line statements', () => {
+  const [statement] = parseBody([
+    'case subject of',
+    '  "prev", "next":',
+    '    goNext()',
+    '  #shapes: gList.setKind(me.getKind())',
+    '  otherwise:',
+    '    put [#id: 1]',
+    'end case'
+  ].join('\n'))
+  assert.equal(statement.type, 'Case')
+  assert.deepEqual(statement.subject, identifier('subject'))
+  assert.deepEqual(statement.branches.map(({ labels }) => labels), [
+    [{ type: 'String', value: 'prev' }, { type: 'String', value: 'next' }],
+    [{ type: 'Symbol', name: 'shapes' }]
+  ])
+  assert.deepEqual(getKinds(statement.branches[1].body), ['Call'])
+  assert.deepEqual(getKinds(statement.otherwise), ['Put'])
+})
+
+test('repeat forms', () => {
+  const body = parseBody([
+    'repeat with i = 3 to numItems',
+    'end repeat',
+    'repeat with i = count(l) down to 1',
+    '  exit repeat',
+    'end repeat',
+    'repeat with itm in items',
+    'end repeat',
+    'repeat while i',
+    'end repeat'
+  ].join('\n'))
+  assert.deepEqual(body.map(({ type }) => type), [
+    'RepeatWith', 'RepeatWith', 'RepeatIn', 'RepeatWhile'
+  ])
+  assert.equal(body[0].down, false)
+  assert.equal(body[1].down, true)
+  assert.deepEqual(body[1].body, [{ type: 'ExitRepeat' }])
+  assert.deepEqual(body[2].list, identifier('items'))
+})
+
+test('put and delete chunks', () => {
+  const [into, after, deletion] = parseBody([
+    'put x into s.char[a..b]',
+    'put name & return after mbr',
+    'delete aText.char[1 .. n]'
+  ].join('\n'))
+  const chunk = {
+    type: 'Chunk', object: identifier('s'), kind: 'char',
+    index: identifier('a'), end: identifier('b')
+  }
+  assert.deepEqual(into, {
+    type: 'Put', value: identifier('x'), position: 'into', target: chunk
+  })
+  assert.equal(after.position, 'after')
+  assert.deepEqual(after.value.right, { type: 'Constant', name: 'return' })
+  assert.equal(deletion.type, 'Delete')
+  assert.deepEqual(deletion.target.index, number(1))
+})
+
+test('commands without parens', () => {
+  const body = parseBody([
+    'cursor -1',
+    'cursor [m1, m2]',
+    'sort locZSort',
+    'updateStage',
+    'alert "hello"'
+  ].join('\n'))
+  assert.deepEqual(body[0], {
+    type: 'Command', name: 'cursor',
+    args: [{ type: 'Unary', operator: '-', operand: number(1) }]
+  })
+  assert.deepEqual(body[1].args[0].type, 'List')
+  assert.deepEqual(body[2].args, [identifier('locZSort')])
+  assert.deepEqual(body[3], { type: 'Command', name: 'updateStage', args: [] })
+  assert.equal(body[4].args[0].value, 'hello')
+})
+
+test('assignment of a comparison', () => {
+  const [statement] = parseBody('isDone = count = 0 and index = 0')
+  assert.equal(statement.type, 'Assign')
+  assert.deepEqual(statement.target, identifier('isDone'))
+  assert.equal(statement.value.operator, 'and')
+  assert.equal(statement.value.left.operator, '=')
+})
+
+test('precedence', () => {
+  const expression = strip(parseExpression('a & b + c * -d = e'))
+  assert.equal(expression.operator, '=')
+  assert.equal(expression.left.operator, '&')
+  assert.equal(expression.left.right.operator, '+')
+  assert.equal(expression.left.right.right.operator, '*')
+  assert.equal(expression.left.right.right.right.type, 'Unary')
+  const not = strip(parseExpression('not voidP(x) and y'))
+  assert.equal(not.operator, 'and')
+  assert.equal(not.left.operator, 'not')
+})
+
+test('the forms', () => {
+  assert.deepEqual(strip(parseExpression('(the stage).drawRect')), {
+    type: 'Property',
+    object: { type: 'The', name: 'stage', of: null },
+    name: 'drawRect'
+  })
+  assert.deepEqual(
+    strip(parseExpression('the number of members of castLib "extras"')),
+    {
+      type: 'The',
+      name: 'numberOfMembers',
+      of: {
+        type: 'CallExpression',
+        callee: 'castLib',
+        args: [{ type: 'String', value: 'extras' }]
+      }
+    }
+  )
+  assert.equal(
+    strip(parseExpression('the number of member aName <> -1')).operator,
+    '<>'
+  )
+})
+
+test('script references', () => {
+  assert.deepEqual(strip(parseExpression('new(script "x", a)')), {
+    type: 'CallExpression',
+    callee: 'new',
+    args: [
+      {
+        type: 'CallExpression',
+        callee: 'script',
+        args: [{ type: 'String', value: 'x' }]
+      },
+      identifier('a')
+    ]
+  })
+  assert.equal(
+    strip(parseExpression('new (xtra "multiuser")')).args[0].callee,
+    'xtra'
+  )
+})
+
+test('tell', () => {
+  const [statement] = parseBody('tell me.pButtons to sprite(2).member = mbr')
+  assert.equal(statement.type, 'Tell')
+  assert.deepEqual(statement.target, {
+    type: 'Property', object: { type: 'Me' }, name: 'pButtons'
+  })
+  assert.deepEqual(getKinds(statement.body), ['Assign'])
+})
+
+test('lists and property lists', () => {
+  assert.deepEqual(strip(parseExpression('[#a: 1, "b": [], c: [:]]')), {
+    type: 'PropList',
+    entries: [
+      [{ type: 'Symbol', name: 'a' }, number(1)],
+      [{ type: 'String', value: 'b' }, { type: 'List', items: [] }],
+      [identifier('c'), { type: 'PropList', entries: [] }]
+    ]
+  })
+})
+
+test('keeps comments', () => {
+  const script = parseScript([
+    '-- about',
+    'global gA',
+    'on test me -- the test',
+    '  -- first',
+    '  x = 1 -- one',
+    'end'
+  ].join('\n'))
+  assert.deepEqual(script.comments, [{ text: ' about', line: 1 }])
+  const [handler] = script.handlers
+  assert.equal(handler.trailingComment, ' the test')
+  assert.deepEqual(strip(handler.body), [
+    { type: 'Comment', text: ' first' },
+    {
+      type: 'Assign',
+      target: identifier('x'),
+      value: number(1),
+      trailingComment: ' one'
+    }
+  ])
+})
+
+test('parses every corpus script', () => {
+  let handlers = 0
+  for (const source of sources) {
+    handlers += parseScript(source).handlers.length
+  }
+  assert.equal(sources.size, 99)
+  assert.equal(handlers, 870)
+})
+
+test('nests else like Director indents it', () => {
+  // Director stores its own indentation, so every else line is indented like
+  // the if it belongs to:
+  let count = 0
+  for (const source of sources) {
+    const lines = source.split('\n')
+    const getIndent = line => lines[line - 1].match(/^\s*/)[0].length
+    const elseLines = []
+    const visit = node => {
+      if (Array.isArray(node)) {
+        node.forEach(visit)
+      } else if (node && typeof node === 'object') {
+        if (node.type === 'If' && node.else) {
+          elseLines.push(node.elseLine)
+          assert.equal(
+            getIndent(node.elseLine),
+            getIndent(node.line),
+            lines[node.elseLine - 1]
+          )
+        }
+        Object.values(node).forEach(visit)
+      }
+    }
+    visit(parseScript(source))
+    const expected = lines
+      .map((line, index) => /^\s*else\b/i.test(line) ? index + 1 : null)
+      .filter(Boolean)
+    assert.deepEqual(elseLines.sort((a, b) => a - b), expected)
+    count += expected.length
+  }
+  assert.ok(count >= 340)
+})

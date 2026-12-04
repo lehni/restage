@@ -1,4 +1,4 @@
-import { getLatin1, getView } from './bytes.js'
+import { getText, getView } from './bytes.js'
 
 // The score's main channels come first in each frame, 48 bytes each, followed
 // by 48 bytes per sprite channel:
@@ -51,7 +51,7 @@ export class Score {
               return {
                 member: getMemberReference(behaviors, i * 8),
                 parameters: parameters
-                  ? getLatin1(getEntry(parameters)).replace(/\0+$/, '')
+                  ? getText(getEntry(parameters)).replace(/\0+$/, '')
                   : null
               }
             }
@@ -93,7 +93,7 @@ export class Score {
     const textStart = 2 + (count + 1) * 4
     this.labels = Array.from({ length: count }, (_, i) => ({
       frame: view.getUint16(2 + i * 4),
-      name: getLatin1(
+      name: getText(
         bytes.subarray(
           textStart + view.getUint16(4 + i * 4),
           textStart + view.getUint16(8 + i * 4)

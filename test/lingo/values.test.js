@@ -1,0 +1,150 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  add, chunk, chunks, concat, deleteChunk, divide, equals, float, getAt,
+  getaProp, greaterThan, integer, isTrue, lessThan, list, multiply,
+  notEquals, offset, point, propList, putAfter, putInto, rect, rgb, settings,
+  sort, string, subtract, sum, symbol, value
+} from '../../src/lingo/values.js'
+
+function assertEquals(actual, expected) {
+  assert.ok(
+    equals(actual, expected),
+    `${string(actual)} should equal ${string(expected)}`
+  )
+}
+
+test('divides integers like Lingo', () => {
+  assert.equal(divide(5, 2), 2)
+  assert.equal(divide(-5, 2), -2)
+  assertEquals(divide(5, float(2)), float(2.5))
+  assert.equal(string(divide(5, float(2))), '2.5000')
+  assertEquals(divide(point(10, 20), 4), point(2, 5))
+  assert.throws(() => divide(1, 0), /Division by zero/)
+})
+
+test('adds points and lists element-wise', () => {
+  const total = sum(point(1, 2), list(10, 20))
+  assertEquals(total, point(11, 22))
+  assert.equal(string(total), 'point(11, 22)')
+  assertEquals(subtract(point(5, 5), point(1, 2)), point(4, 3))
+  assertEquals(multiply(list(1, 2), 3), list(3, 6))
+  assertEquals(sum(rect(0, 0, 10, 10), rect(1, 1, 1, 1)), rect(1, 1, 11, 11))
+  assert.equal(string(multiply(float(2), 3)), '6.0000')
+})
+
+test('rounds integer()', () => {
+  assert.equal(integer(float(2.5)), 3)
+  assert.equal(integer(float(-2.5)), -3)
+  assert.equal(integer(float(-1.9999)), -2)
+  assert.equal(integer('12'), 12)
+})
+
+test('compares like Lingo', () => {
+  assert.ok(equals('Author', 'author'))
+  assert.ok(equals(list(float(0), float(0)), list(0, 0)))
+  assert.equal(notEquals(list(), list()), false)
+  assert.ok(equals(true, 1))
+  assert.ok(equals(symbol('foo'), symbol('FOO')))
+  assert.ok(isTrue(1))
+  assert.equal(isTrue(float(0)), false)
+  assert.equal(isTrue(undefined), false)
+})
+
+test('symbols ignore case', () => {
+  assert.equal(symbol('_A'), symbol('_a'))
+  const props = propList([symbol('_A'), 1], [symbol('_a'), 2])
+  assert.equal(props.count, 2)
+  assert.equal(getaProp(props, symbol('_a')), 1)
+  // Symbols keep the spelling they were first made with:
+  props.addProp(symbol('Subject'), 'hello')
+  assert.equal(props.subject, 'hello')
+  assert.equal(props.missing, undefined)
+  assert.equal(string(props), '[#_A: 1, #_A: 2, #Subject: "hello"]')
+})
+
+test('prints numbers', () => {
+  assert.equal(concat('x', float(1.5)), 'x1.5000')
+  settings.floatPrecision = 1
+  assert.equal(concat('x', float(1.5)), 'x1.5')
+  settings.floatPrecision = 4
+  assert.equal(concat(1, true), '11')
+  assert.equal(string(undefined), '')
+})
+
+test('keeps sorted lists sorted', () => {
+  const sorted = list(3, 1)
+  sort(sorted)
+  sorted.add(2)
+  assertEquals(sorted, list(1, 2, 3))
+  const pairs = list()
+  sort(pairs)
+  pairs.add(list(5, 'b'))
+  pairs.add(list(1, 'a'))
+  assert.equal(getAt(getAt(pairs, 1), 2), 'a')
+})
+
+test('reads chunks', () => {
+  assert.equal(chunk('a,b,c', 'item', 2), 'b')
+  assert.equal(chunk('one two  three', 'word', 3), 'three')
+  assert.equal(chunk('abcdef', 'char', 2, 4), 'bcd')
+  assert.equal(chunks('a\rb', 'line').count, 2)
+  assert.equal(chunks('', 'item').count, 0)
+  assert.equal(putInto('abc', 'X', ['char', 2]), 'aXc')
+  assert.equal(putInto('a,b', 'c', ['item', 4]), 'a,b,,c')
+  assert.equal(putAfter('a', 'b'), 'ab')
+  assert.equal(deleteChunk('a\rb\rc', ['line', 1]), 'b\rc')
+  settings.itemDelimiter = '\t'
+  assert.equal(chunk('a\tb', 'item', 2), 'b')
+  settings.itemDelimiter = ','
+  const reader = propList([symbol('line'), 3])
+  assert.equal(chunks(reader, 'line'), 3)
+})
+
+test('evaluates value()', () => {
+  assertEquals(value('point(0, 0)'), point(0, 0))
+  assertEquals(value('rgb( 0, 0, 0 )'), rgb(0, 0, 0))
+  const props = value('[#a: 1.5, #b: [1, -2]]')
+  assertEquals(props, propList(
+    [symbol('a'), float(1.5)],
+    [symbol('b'), list(1, -2)]
+  ))
+  assert.equal(value('gTarget', { gTarget: 'field' }), 'field')
+  assert.equal(value(12), 12)
+  assert.throws(() => value('foo(1)'), /Unsupported value\(\) expression/)
+})
+
+test('tells add() from +', () => {
+  const items = list(1)
+  add(items, 2)
+  assertEquals(items, list(1, 2))
+  assertEquals(sum(list(1), 2), list(3))
+})
+
+test('offsets strings and rects', () => {
+  assert.equal(offset('B', 'abc'), 2)
+  assert.equal(offset('x', 'abc'), 0)
+  assertEquals(offset(rect(0, 0, 10, 10), 5, -5), rect(5, -5, 15, 5))
+})
+
+test('compares VOID and numeric strings like Director', () => {
+  assert.equal(equals(undefined, 0), true)
+  assert.equal(equals(0, undefined), false)
+  assert.equal(equals(undefined, undefined), true)
+  assert.equal(lessThan(undefined, 1), true)
+  assert.equal(equals('5', 5), true)
+  assert.equal(equals('', 0), true)
+  assert.equal(equals('abc', 5), false)
+  assert.equal(lessThan('10', 9), false)
+  assert.equal(greaterThan('10', 9), true)
+  assert.equal(lessThan('abc', 'abd'), true)
+})
+
+test('tests points inside rects', () => {
+  assert.equal(point(1, 1).inside(rect(0, 0, 5, 5)), true)
+  assert.equal(point(5, 5).inside(rect(0, 0, 5, 5)), false)
+})
+
+test('makes colours from hex strings', () => {
+  assertEquals(rgb('#FF8000'), rgb(255, 128, 0))
+})

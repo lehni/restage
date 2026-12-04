@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { decodeBitmap } from './bitmaps.js'
+import { compileScripts } from './lingo/compile.js'
 import { encodePng } from './png.js'
 
 // Media files go into one folder per cast library:
@@ -27,15 +28,41 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
     return file
   }
 
+  // Scripts compile together, so each comes with its compiled JS. A movie
+  // whose Lingo doesn't compile still exports its media:
+  const scripts = members.filter(member => member.source !== undefined)
+  const compiled = new Map()
+  try {
+    compileScripts(scripts).forEach((script, index) => {
+      compiled.set(scripts[index], script)
+    })
+  } catch (error) {
+    console.warn(`Unable to compile the scripts: ${error.message}`)
+  }
+
   const cast = []
   for (const member of members) {
     const { source, swf, ...entry } = member
     // Leftover members without a slot have no media of their own:
     if (member.slot !== null) {
       if (source !== undefined) {
-        entry.file = writeMedia(
-          member, 'scripts', 'lingo', Buffer.from(source, 'latin1')
-        )
+        entry.file = writeMedia(member, 'scripts', 'lingo', source)
+        if (compiled.has(member)) {
+          const { code, map } = compiled.get(member)
+          const name = basename(entry.file, '.lingo')
+          writeMedia(
+            member,
+            'scripts',
+            'js',
+            `${code}//# sourceMappingURL=${name}.js.map\n`
+          )
+          writeMedia(
+            member,
+            'scripts',
+            'js.map',
+            JSON.stringify({ ...map, sources: [basename(entry.file)] })
+          )
+        }
       } else if (member.type === 'bitmap' && member.width && member.height) {
         entry.file = writeMedia(
           member, 'bitmaps', 'png', await encodePng(decodeBitmap(movie, member))

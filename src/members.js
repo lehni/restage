@@ -2,7 +2,7 @@
 // u32 spec length, the info block (script source, name, …) and the spec.
 // What we don't understand yet is kept as raw hex, never guessed.
 
-import { getListItems, getPascalString, getLatin1, getView } from './bytes.js'
+import { getListItems, getPascalString, getText, getView } from './bytes.js'
 import { getPaletteId } from './palettes.js'
 
 const typeNames = {
@@ -58,7 +58,7 @@ const decoders = {
   script({ spec, items }) {
     return {
       scriptType: getName(scriptTypes, getView(spec).getUint16(0), 'script'),
-      source: getLatin1(items[0]).replaceAll('\r', '\n')
+      source: getText(items[0]).replaceAll('\r', '\n')
     }
   },
 
@@ -107,7 +107,7 @@ const decoders = {
     // Xtra members (Flash, vectorShape, text, font…) start their spec with
     // the name of the xtra that owns them:
     const length = getView(spec).getUint32(0)
-    const xtraName = getLatin1(spec.subarray(4, 4 + length))
+    const xtraName = getText(spec.subarray(4, 4 + length))
     return {
       xtraName,
       raw: getHex(spec),
@@ -135,7 +135,7 @@ function getFlashMovie(container, index) {
   const view = getView(media)
   const length = view.getUint32(8)
   const swf = media.subarray(12, 12 + length)
-  const signature = getLatin1(swf.subarray(0, 3))
+  const signature = getText(swf.subarray(0, 3))
   if (signature === 'FWS' || signature === 'CWS') {
     return swf
   } else {
@@ -148,7 +148,7 @@ function getStyledText(stxt) {
   if (stxt) {
     const view = getView(stxt)
     const offset = view.getUint32(0)
-    return getLatin1(stxt.subarray(offset, offset + view.getUint32(4)))
+    return getText(stxt.subarray(offset, offset + view.getUint32(4)))
       .replaceAll('\r', '\n')
   } else {
     return null

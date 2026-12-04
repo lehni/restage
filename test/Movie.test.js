@@ -137,3 +137,15 @@ test('decodes every member', () => {
     }
   }
 })
+
+test('reads text as MacRoman', () => {
+  const getSources = key => getMovie(key).members
+    .filter(member => member.type === 'script')
+    .map(member => member.source)
+  const lego = getSources('legoProjector')
+  assert.ok(lego.some(source => source.includes('[¬')))
+  for (const key of Object.keys(corpus)) {
+    assert.ok(getSources(key).every(source => !source.includes('Â')), key)
+  }
+  assert.ok(getSources('rubik').some(source => source.includes('™')))
+})

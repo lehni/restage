@@ -1,0 +1,186 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../../src/Movie.js'
+import { compileScripts } from '../../src/lingo/compile.js'
+import { corpus, readMovie } from '../corpus.js'
+import { decodeLines } from '../helpers/decodeLines.js'
+import { importModule } from '../helpers/importModule.js'
+
+const followMouse = {
+  name: 'Follow Mouse',
+  scriptType: 'score',
+  source: [
+    '-- Follow the mouse',
+    'global gTarget',
+    'property pSprite, pTarget, pIndex',
+    '',
+    'on beginSprite me',
+    '  pSprite = sprite(me.spriteNum)',
+    '  pTarget = value(pTarget)',
+    '  if pSprite.rotation = 0 then',
+    '    pIndex = 2',
+    '  else',
+    '    pIndex = 1',
+    '  end if',
+    'end',
+    '',
+    'on prepareFrame me',
+    '  aDelta = getAt(the mouseLoc, pIndex) - 4',
+    '  if objectP(pTarget) then pTarget.moveTo(aDelta + 1) -- move it',
+    'end',
+    '',
+    'on getPropertyDescriptionList me',
+    '  return [#pTarget: [#comment: "target:", #format: #string, #default: ""]]',
+    'end',
+    ''
+  ].join('\n')
+}
+
+function compile(source, { name = 'Test', scriptType = 'movie' } = {}) {
+  return compileScripts([{ name, scriptType, source }])[0].code
+}
+
+test('compiles a behaviour', () => {
+  assert.equal(compileScripts([followMouse])[0].code, [
+    '// Follow Mouse',
+    'export default function define({',
+    '  equals, getAt, globals, objectP, propList, sprite, subtract, sum, symbol, the,',
+    '  value',
+    '}) {',
+    '  return class FollowMouse {',
+    '    // Follow the mouse',
+    '    pSprite',
+    '    pTarget',
+    '    pIndex',
+    '',
+    '    beginSprite() {',
+    '      this.pSprite = sprite(this.spriteNum)',
+    '      this.pTarget = value(this.pTarget, globals)',
+    '      if (equals(this.pSprite.rotation, 0)) {',
+    '        this.pIndex = 2',
+    '      } else {',
+    '        this.pIndex = 1',
+    '      }',
+    '    }',
+    '',
+    '    prepareFrame() {',
+    '      let aDelta',
+    '      aDelta = subtract(getAt(the.mouseLoc, this.pIndex), 4)',
+    '      if (objectP(this.pTarget)) { // move it',
+    '        this.pTarget.moveTo(sum(aDelta, 1))',
+    '      }',
+    '    }',
+    '',
+    '    getPropertyDescriptionList() {',
+    "      return propList([symbol('pTarget'), propList([symbol('comment'), 'target:'], [symbol('format'), symbol('string')], [symbol('default'), ''])])",
+    '    }',
+    '  }',
+    '}',
+    ''
+  ].join('\n'))
+})
+
+test('compiles a movie script', async () => {
+  const code = compile([
+    'on distance a, b',
+    '  return length(a - b)',
+    'end',
+    '',
+    'on length v',
+    '  return sqrt(v[1] * v[1] + v[2] * v[2])',
+    'end'
+  ].join('\n'))
+  assert.match(
+    code,
+    /^ {4}distance\(a, b\) \{\n {6}return movie\.length\(subtract\(a, b\)\)$/m
+  )
+  const define = await importModule(code)
+  assert.deepEqual(Object.keys(define({ movie: {} })), ['distance', 'length'])
+})
+
+test('spells names one way', () => {
+  const [movieScript, behavior] = compileScripts([
+    {
+      name: 'Movie',
+      scriptType: 'movie',
+      source: 'on SetPos x\n  sprite(1).setpos(x)\nend'
+    },
+    {
+      name: 'Behaviour',
+      scriptType: 'score',
+      source: [
+        'property pMaxItem',
+        'on mouseUp me',
+        '  pMaxITem = 1',
+        '  me.setPOS(pMaxItem)',
+        'end'
+      ].join('\n')
+    }
+  ])
+  assert.match(movieScript.code, /sprite\(1\)\.SetPos\(x\)/)
+  assert.match(behavior.code, /this\.SetPos\(this\.pMaxItem\)/)
+  assert.doesNotMatch(behavior.code, /pMaxITem/)
+})
+
+test('keeps locals apart from handlers', () => {
+  const code = compile([
+    'on scale v, n',
+    '  return v * n',
+    'end',
+    '',
+    'on grow v',
+    '  scale = scale(v, 2)',
+    '  date = date(2001, 1, 1)',
+    '  return [scale, date]',
+    'end'
+  ].join('\n'))
+  assert.match(code, /scale = movie\.scale\(v, 2\)/)
+  assert.match(code, /date_ = date\(2001, 1, 1\)/)
+})
+
+test('compiles new() in scripts with their own new handler', () => {
+  const code = compile([
+    'property pChild',
+    'on new me, aValue',
+    '  pChild = new(script "Child", aValue)',
+    '  return me',
+    'end'
+  ].join('\n'), { scriptType: 'parent' })
+  assert.match(code, /this\.pChild = newObject\(script\('Child'\), aValue\)/)
+})
+
+test('maps lines back to Lingo', () => {
+  const { code, map } = compileScripts([followMouse])[0]
+  const { version, sources, sourcesContent, mappings } = map
+  assert.equal(version, 3)
+  assert.deepEqual(sources, ['Follow Mouse.lingo'])
+  assert.equal(sourcesContent[0], followMouse.source)
+  const sourceLines = decodeLines(mappings)
+  const lines = code.split('\n')
+  const getSourceLine = text => sourceLines[
+    lines.findIndex(line => line.trim() === text)
+  ]
+  assert.equal(getSourceLine('beginSprite() {'), 5)
+  assert.equal(getSourceLine('this.pSprite = sprite(this.spriteNum)'), 6)
+  assert.equal(getSourceLine('this.pIndex = 1'), 11)
+  assert.equal(
+    getSourceLine('aDelta = subtract(getAt(the.mouseLoc, this.pIndex), 4)'),
+    16
+  )
+})
+
+test('compiles every corpus script', async () => {
+  for (const key of Object.keys(corpus)) {
+    for (const { name, code } of compileMovie(key)) {
+      await assert.doesNotReject(importModule(code), `${key}: ${name}`)
+    }
+  }
+})
+
+function compileMovie(key) {
+  return compileScripts(
+    new Movie(readMovie(key)).members
+      .filter(member => member.type === 'script')
+      .map(({ name, scriptType, source }) => ({ name, scriptType, source }))
+  )
+}

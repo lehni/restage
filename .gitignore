@@ -3,3 +3,5 @@ node_modules
 out/
 .superpowers/
 docs/superpowers/
+# Tests against the works, which are not public:
+test/works/

@@ -1,0 +1,643 @@
+import { tokenize } from './tokenize.js'
+
+// Binary operators by precedence, lowest first, as in ScummVM's Lingo
+// grammar. `and` and `or` share a level, so they group left to right:
+const binaryOperators = [
+  ['and', 'or'],
+  ['=', '<>', '<', '>', '<=', '>=', 'contains', 'starts'],
+  ['&', '&&'],
+  ['+', '-'],
+  ['*', '/', 'mod']
+]
+
+const constants = [
+  'true', 'false', 'void', 'empty', 'return', 'tab', 'space', 'pi', 'quote'
+]
+
+const chunkKinds = ['char', 'word', 'item', 'line']
+
+// Functions that also take their argument without parens: `script "x"`,
+// `xtra "fileio"`, `the number of member aName`:
+const referenceFunctions = ['script', 'xtra', 'castlib', 'member', 'sprite']
+
+// Words that end an expression, so they are never a reference's argument:
+const keywords = [
+  'and', 'or', 'not', 'mod', 'contains', 'starts', 'of', 'to', 'into',
+  'after', 'before', 'then', 'else', 'down', 'in'
+]
+
+// Commands whose argument can start with `[`, which would otherwise read as
+// an index: `cursor [m1, m2]`:
+const listCommands = ['cursor']
+
+export function parseScript(source) {
+  return new Parser(source).parseScript()
+}
+
+export function parseExpression(source) {
+  const parser = new Parser(source)
+  const expression = parser.parseExpression()
+  parser.endLine()
+  if (parser.token.type !== 'end') {
+    parser.fail()
+  }
+  return expression
+}
+
+class Parser {
+  constructor(source) {
+    this.tokens = tokenize(source)
+    this.index = 0
+    this.globals = null
+  }
+
+  get token() {
+    return this.tokens[this.index]
+  }
+
+  next() {
+    return this.tokens[this.index++]
+  }
+
+  isWord(word, token = this.token) {
+    return token.type === 'identifier' && token.value.toLowerCase() === word
+  }
+
+  isNextWord(word) {
+    return this.isWord(word, this.tokens[this.index + 1])
+  }
+
+  isOperator(operator, token = this.token) {
+    return token.type === 'operator' && token.value === operator
+  }
+
+  isLineEnd() {
+    return ['newline', 'comment', 'end'].includes(this.token.type)
+  }
+
+  acceptWord(word) {
+    const isWord = this.isWord(word)
+    if (isWord) {
+      this.index++
+    }
+    return isWord
+  }
+
+  acceptOperator(operator) {
+    const isOperator = this.isOperator(operator)
+    if (isOperator) {
+      this.index++
+    }
+    return isOperator
+  }
+
+  expectWord(word) {
+    if (!this.acceptWord(word)) {
+      this.fail()
+    }
+  }
+
+  expectOperator(operator) {
+    if (!this.acceptOperator(operator)) {
+      this.fail()
+    }
+  }
+
+  fail(token = this.token) {
+    throw new SyntaxError(
+      `Invalid Lingo at line ${token.line}: '${token.value ?? token.type}'.`
+    )
+  }
+
+  // Consume the end of a line and return its trailing comment, if any:
+  endLine() {
+    const comment = this.token.type === 'comment' ? this.next().value : null
+    if (this.token.type === 'newline') {
+      this.next()
+    } else if (this.token.type !== 'end') {
+      this.fail()
+    }
+    return comment
+  }
+
+  parseName() {
+    const token = this.next()
+    if (token.type !== 'identifier') {
+      this.fail(token)
+    }
+    return token.value
+  }
+
+  parseNames() {
+    const names = [this.parseName()]
+    while (this.acceptOperator(',')) {
+      names.push(this.parseName())
+    }
+    return names
+  }
+
+  parseScript() {
+    const script = {
+      type: 'Script',
+      globals: [],
+      properties: [],
+      handlers: [],
+      comments: []
+    }
+    while (this.token.type !== 'end') {
+      const { type, value, line } = this.token
+      if (type === 'newline') {
+        this.next()
+      } else if (type === 'comment') {
+        script.comments.push({ text: value, line })
+        this.next()
+      } else if (this.acceptWord('global')) {
+        script.globals.push(...this.parseNames())
+        this.endLine()
+      } else if (this.acceptWord('property')) {
+        script.properties.push(...this.parseNames())
+        this.endLine()
+      } else if (this.isWord('on')) {
+        script.handlers.push(this.parseHandler())
+      } else {
+        this.fail()
+      }
+    }
+    return script
+  }
+
+  parseHandler() {
+    const { line } = this.next()
+    const name = this.parseName()
+    const hasParens = this.acceptOperator('(')
+    const params = this.isLineEnd() || this.isOperator(')')
+      ? []
+      : this.parseNames()
+    if (hasParens) {
+      this.expectOperator(')')
+    }
+    const trailingComment = this.endLine()
+    this.globals = []
+    const body = this.parseBlock(['end'])
+    const endLine = this.next().line
+    // `end` may repeat the handler's name:
+    if (!this.isLineEnd()) {
+      this.next()
+    }
+    this.endLine()
+    return {
+      type: 'Handler',
+      name,
+      params,
+      globals: this.globals,
+      body,
+      line,
+      endLine,
+      trailingComment
+    }
+  }
+
+  // Parse lines until one starts with one of the given words:
+  parseBlock(words) {
+    const body = []
+    while (!words.some(word => this.isWord(word))) {
+      if (this.token.type === 'end') {
+        this.fail()
+      }
+      body.push(...this.parseLine())
+    }
+    return body
+  }
+
+  parseLine() {
+    const { type, value, line } = this.token
+    if (type === 'newline') {
+      this.next()
+      return []
+    } else if (type === 'comment') {
+      this.endLine()
+      return [{ type: 'Comment', text: value, line }]
+    } else {
+      return [this.parseStatement()]
+    }
+  }
+
+  parseStatement() {
+    const { line } = this.token
+    if (this.isWord('if')) {
+      return this.parseIf()
+    } else if (this.isWord('case')) {
+      return this.parseCase()
+    } else if (this.isWord('repeat')) {
+      return this.parseRepeat()
+    } else if (this.acceptWord('global')) {
+      const names = this.parseNames()
+      this.globals.push(...names)
+      return { type: 'Global', names, line, trailingComment: this.endLine() }
+    } else {
+      const statement = this.parseSimpleStatement()
+      statement.trailingComment = this.endLine()
+      return statement
+    }
+  }
+
+  // A statement that fits on one line, as after `then` or `else`:
+  parseSimpleStatement() {
+    const { line } = this.token
+    if (this.acceptWord('put')) {
+      const value = this.parseExpression()
+      const position = ['into', 'after', 'before'].find(
+        word => this.acceptWord(word)
+      ) ?? null
+      const target = position ? this.parseExpression() : null
+      return { type: 'Put', value, position, target, line }
+    } else if (this.acceptWord('delete')) {
+      return { type: 'Delete', target: this.parseExpression(), line }
+    } else if (this.acceptWord('go')) {
+      this.acceptWord('to')
+      return { type: 'Go', target: this.parseExpression(), line }
+    } else if (this.acceptWord('tell')) {
+      const target = this.parseExpression()
+      this.expectWord('to')
+      return { type: 'Tell', target, body: [this.parseSimpleStatement()], line }
+    } else if (this.acceptWord('exit')) {
+      return this.acceptWord('repeat')
+        ? { type: 'ExitRepeat', line }
+        : { type: 'Exit', line }
+    } else if (this.isWord('next') && this.isNextWord('repeat')) {
+      this.index += 2
+      return { type: 'NextRepeat', line }
+    } else if (this.acceptWord('return')) {
+      const value = this.isLineEnd() ? null : this.parseExpression()
+      return { type: 'Return', value, line }
+    } else {
+      return this.parseAssignOrCall()
+    }
+  }
+
+  parseAssignOrCall() {
+    const { line } = this.token
+    const isListCommand = listCommands.some(word => this.isWord(word))
+    const target = this.parsePostfix(isListCommand)
+    if (this.acceptOperator('=')) {
+      return { type: 'Assign', target, value: this.parseExpression(), line }
+    } else if (
+      target.type === 'CallExpression' ||
+      target.type === 'MethodCall'
+    ) {
+      if (!this.isLineEnd()) {
+        this.fail()
+      }
+      return { type: 'Call', expression: target, line }
+    } else if (target.type === 'Identifier') {
+      // A command: `updateStage`, `sort list`, `cursor -1`:
+      const args = this.isLineEnd() ? [] : this.parseExpressions()
+      return { type: 'Command', name: target.name, args, line }
+    } else {
+      this.fail()
+    }
+  }
+
+  parseIf() {
+    const { line } = this.next()
+    const condition = this.parseExpression()
+    this.expectWord('then')
+    const statement = { type: 'If', condition, then: null, else: null, line }
+    if (this.isLineEnd()) {
+      // A block, closed by `end if` or by an else:
+      statement.trailingComment = this.endLine()
+      statement.then = this.parseBlock(['end', 'else'])
+      if (this.acceptWord('end')) {
+        this.expectWord('if')
+        this.endLine()
+      } else {
+        this.parseElse(statement)
+      }
+    } else {
+      // A single line, which the next line may continue with an else, unless
+      // a blank line comes between them:
+      statement.then = [this.parseSimpleStatement()]
+      statement.trailingComment = this.endLine()
+      if (this.isWord('else')) {
+        this.parseElse(statement)
+      }
+    }
+    return statement
+  }
+
+  parseElse(statement) {
+    statement.elseLine = this.next().line
+    if (this.isWord('if')) {
+      statement.else = [this.parseIf()]
+    } else if (this.isLineEnd()) {
+      this.endLine()
+      statement.else = this.parseBlock(['end'])
+      this.next()
+      this.expectWord('if')
+      this.endLine()
+    } else {
+      // A single-line else ends the if, also a block if:
+      const elseStatement = this.parseSimpleStatement()
+      elseStatement.trailingComment = this.endLine()
+      statement.else = [elseStatement]
+    }
+  }
+
+  parseCase() {
+    const { line } = this.next()
+    const subject = this.parseExpression()
+    this.expectWord('of')
+    const statement = {
+      type: 'Case',
+      subject,
+      branches: [],
+      otherwise: null,
+      line,
+      trailingComment: this.endLine()
+    }
+    // Lines before the first label hold nothing but comments:
+    while (!this.isCaseEnd()) {
+      this.parseLine()
+    }
+    while (!this.isWord('end')) {
+      if (this.acceptWord('otherwise')) {
+        this.acceptOperator(':')
+        statement.otherwise = this.parseCaseBody()
+      } else {
+        const { line } = this.token
+        const labels = this.parseExpressions()
+        this.expectOperator(':')
+        statement.branches.push({ labels, body: this.parseCaseBody(), line })
+      }
+    }
+    this.next()
+    this.expectWord('case')
+    this.endLine()
+    return statement
+  }
+
+  parseCaseBody() {
+    const body = []
+    if (this.isLineEnd()) {
+      this.endLine()
+    } else {
+      const statement = this.parseSimpleStatement()
+      statement.trailingComment = this.endLine()
+      body.push(statement)
+    }
+    while (!this.isCaseEnd()) {
+      body.push(...this.parseLine())
+    }
+    return body
+  }
+
+  // A case branch ends at the next label, `otherwise` or `end case`:
+  isCaseEnd() {
+    return this.isWord('end') || this.isWord('otherwise') || this.isLabel()
+  }
+
+  // A label is a list of expressions followed by a colon. We try to read one
+  // and go back to where we were:
+  isLabel() {
+    const { index } = this
+    try {
+      this.parseExpressions()
+      return this.isOperator(':')
+    } catch {
+      return false
+    } finally {
+      this.index = index
+    }
+  }
+
+  parseRepeat() {
+    const { line } = this.next()
+    let statement
+    if (this.acceptWord('while')) {
+      statement = { type: 'RepeatWhile', condition: this.parseExpression() }
+    } else {
+      this.expectWord('with')
+      const variable = this.parseName()
+      if (this.acceptWord('in')) {
+        statement = { type: 'RepeatIn', variable, list: this.parseExpression() }
+      } else {
+        this.expectOperator('=')
+        const from = this.parseExpression()
+        const down = this.acceptWord('down')
+        this.expectWord('to')
+        const to = this.parseExpression()
+        statement = { type: 'RepeatWith', variable, from, to, down }
+      }
+    }
+    statement.line = line
+    statement.trailingComment = this.endLine()
+    statement.body = this.parseBlock(['end'])
+    this.next()
+    this.expectWord('repeat')
+    this.endLine()
+    return statement
+  }
+
+  parseExpressions() {
+    const expressions = [this.parseExpression()]
+    while (this.acceptOperator(',')) {
+      expressions.push(this.parseExpression())
+    }
+    return expressions
+  }
+
+  parseExpression(level = 0) {
+    if (level === binaryOperators.length) {
+      return this.parseUnary()
+    }
+    let expression = this.parseExpression(level + 1)
+    let operator
+    while ((operator = this.getOperator(binaryOperators[level]))) {
+      const { line } = this.next()
+      expression = {
+        type: 'Binary',
+        operator,
+        left: expression,
+        right: this.parseExpression(level + 1),
+        line
+      }
+    }
+    return expression
+  }
+
+  getOperator(operators) {
+    const { type, value } = this.token
+    const name = type === 'operator'
+      ? value
+      : type === 'identifier'
+        ? value.toLowerCase()
+        : null
+    return operators.includes(name) ? name : null
+  }
+
+  parseUnary() {
+    const { line } = this.token
+    const operator = this.isOperator('-') || this.isOperator('+')
+      ? this.token.value
+      : this.isWord('not')
+        ? 'not'
+        : null
+    if (operator) {
+      this.next()
+      return { type: 'Unary', operator, operand: this.parseUnary(), line }
+    } else {
+      return this.parsePostfix()
+    }
+  }
+
+  parsePostfix(isListCommand = false) {
+    let expression = this.parsePrimary()
+    while (true) {
+      const { line } = this.token
+      if (this.acceptOperator('.')) {
+        const name = this.parseName()
+        const kind = name.toLowerCase()
+        if (chunkKinds.includes(kind) && this.acceptOperator('[')) {
+          const index = this.parseExpression()
+          const end = this.acceptOperator('..') ? this.parseExpression() : null
+          this.expectOperator(']')
+          expression = {
+            type: 'Chunk',
+            object: expression,
+            kind,
+            index,
+            end,
+            line
+          }
+        } else if (this.isOperator('(')) {
+          const args = this.parseArguments()
+          expression = {
+            type: 'MethodCall',
+            object: expression,
+            name,
+            args,
+            line
+          }
+        } else {
+          expression = { type: 'Property', object: expression, name, line }
+        }
+      } else if (!isListCommand && this.acceptOperator('[')) {
+        const index = this.parseExpression()
+        const end = this.acceptOperator('..') ? this.parseExpression() : null
+        this.expectOperator(']')
+        expression = { type: 'Index', object: expression, index, end, line }
+      } else {
+        return expression
+      }
+      isListCommand = false
+    }
+  }
+
+  parseArguments() {
+    this.expectOperator('(')
+    const args = this.isOperator(')') ? [] : this.parseExpressions()
+    this.expectOperator(')')
+    return args
+  }
+
+  parsePrimary() {
+    const token = this.next()
+    const { type, value, line } = token
+    if (type === 'number') {
+      return { type: 'Number', value, isFloat: token.isFloat, line }
+    } else if (type === 'string') {
+      return { type: 'String', value, line }
+    } else if (type === 'symbol') {
+      return { type: 'Symbol', name: value, line }
+    } else if (this.isOperator('(', token)) {
+      const expression = this.parseExpression()
+      this.expectOperator(')')
+      return expression
+    } else if (this.isOperator('[', token)) {
+      return this.parseList(line)
+    } else if (type === 'identifier') {
+      const word = value.toLowerCase()
+      if (word === 'me') {
+        return { type: 'Me', line }
+      } else if (constants.includes(word)) {
+        return { type: 'Constant', name: word, line }
+      } else if (word === 'the') {
+        return this.parseThe(line)
+      } else if (this.isOperator('(')) {
+        return {
+          type: 'CallExpression',
+          callee: value,
+          args: this.parseArguments(),
+          line
+        }
+      } else if (
+        referenceFunctions.includes(word) &&
+        this.isReferenceArgument()
+      ) {
+        return {
+          type: 'CallExpression',
+          callee: value,
+          args: [this.parsePrimary()],
+          line
+        }
+      } else {
+        return { type: 'Identifier', name: value, line }
+      }
+    } else {
+      this.fail(token)
+    }
+  }
+
+  isReferenceArgument() {
+    const { type, value } = this.token
+    return (
+      type === 'string' ||
+      type === 'identifier' && !keywords.includes(value.toLowerCase())
+    )
+  }
+
+  parseThe(line) {
+    let name = this.parseName()
+    let of = null
+    // `case the keyCode of` ends with an `of` of its own:
+    const following = this.tokens[this.index + 1]
+    if (this.isWord('of') && !['newline', 'comment'].includes(following.type)) {
+      this.next()
+      // `the number of members of castLib "x"`:
+      if (this.isWord('members') && this.isNextWord('of')) {
+        this.index += 2
+        name = 'numberOfMembers'
+      }
+      of = this.parsePostfix()
+    }
+    return { type: 'The', name, of, line }
+  }
+
+  parseList(line) {
+    if (this.acceptOperator(']')) {
+      return { type: 'List', items: [], line }
+    } else if (this.acceptOperator(':')) {
+      this.expectOperator(']')
+      return { type: 'PropList', entries: [], line }
+    } else {
+      const first = this.parseExpression()
+      if (this.acceptOperator(':')) {
+        const entries = [[first, this.parseExpression()]]
+        while (this.acceptOperator(',')) {
+          const key = this.parseExpression()
+          this.expectOperator(':')
+          entries.push([key, this.parseExpression()])
+        }
+        this.expectOperator(']')
+        return { type: 'PropList', entries, line }
+      } else {
+        const items = [first]
+        while (this.acceptOperator(',')) {
+          items.push(this.parseExpression())
+        }
+        this.expectOperator(']')
+        return { type: 'List', items, line }
+      }
+    }
+  }
+}
