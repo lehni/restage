@@ -10,6 +10,7 @@ export async function linkScripts(compiled, environment = {}) {
     ...values,
     script: name => scripts[String(name).toLowerCase()],
     newObject,
+    runHandler,
     ...environment,
     globals: {},
     movie: {}
@@ -32,6 +33,11 @@ export async function linkScripts(compiled, environment = {}) {
     }
   }
   return { lingo, scripts, missing }
+}
+
+// Pausing handlers return generators, others their result:
+export function* runHandler(result) {
+  return typeof result?.next === 'function' ? yield* result : result
 }
 
 // `new(script "x", …)` makes an instance and calls its `new` handler, which

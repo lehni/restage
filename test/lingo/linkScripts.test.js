@@ -171,3 +171,30 @@ test('tells whether objects have handlers', async () => {
   assert.equal(square.handler(lingo.symbol('describe')), true)
   assert.equal(square.handler(lingo.symbol('nope')), false)
 })
+
+test('runs pausing handlers step by step', async () => {
+  // A loop that doesn't pause would spin forever, so we fail it instead:
+  let reads = 0
+  let isMouseDown = true
+  const the = {
+    get mouseDown() {
+      if (++reads > 100) {
+        throw new Error('The loop did not pause.')
+      }
+      return isMouseDown
+    }
+  }
+  const compiled = compileScripts([
+    {
+      name: 'Drag',
+      scriptType: 'score',
+      source: 'on drag me\r  repeat while the mouseDown\r  end repeat\rend'
+    }
+  ])
+  const { scripts } = await linkScripts(compiled, { the })
+  const steps = new scripts.drag().drag()
+  assert.equal(steps.next().done, false)
+  assert.equal(steps.next().done, false)
+  isMouseDown = false
+  assert.equal(steps.next().done, true)
+})

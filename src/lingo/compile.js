@@ -82,13 +82,77 @@ export function compileScripts(scripts) {
       names.spell(name)
     }
   }
+  const pausing = findPausingHandlers(parsed)
   return parsed.map(script => {
     // The first pass finds the environment names the module uses, which the
     // second keeps apart from its locals:
-    const { uses } = new ScriptCompiler(script, names, movieHandlers, [])
-      .compile()
-    return new ScriptCompiler(script, names, movieHandlers, uses).compile()
+    const options = { names, movieHandlers, pausing }
+    const { uses } = new ScriptCompiler(script, options, []).compile()
+    return new ScriptCompiler(script, options, uses).compile()
   })
+}
+
+// Input a loop can wait for: Director keeps drawing and reading the mouse
+// while it runs.
+const inputNames = new Set([
+  'mousedown',
+  'stilldown',
+  'mouseloc',
+  'mouseh',
+  'mousev',
+  'timer',
+  'ticks',
+  'milliseconds',
+  'keypressed'
+])
+
+// Handlers that loop on input, and the handlers that call them by name, pause
+// once per loop: they compile to generators the player resumes every frame.
+// Returns the pausing handlers and their names.
+function findPausingHandlers(scripts) {
+  const handlers = scripts.flatMap(({ ast }) => ast.handlers)
+  const pausing = { handlers: new Set(), names: new Set() }
+  const add = handler => {
+    pausing.handlers.add(handler)
+    pausing.names.add(handler.name.toLowerCase())
+  }
+  for (const handler of handlers) {
+    visit(handler.body, node => {
+      if (node.type === 'RepeatWhile' && isWaitingForInput(node)) {
+        add(handler)
+      }
+    })
+  }
+  let count
+  do {
+    count = pausing.handlers.size
+    for (const handler of handlers) {
+      visit(handler.body, node => {
+        if (pausing.names.has(getCalledName(node)?.toLowerCase())) {
+          add(handler)
+        }
+      })
+    }
+  } while (pausing.handlers.size > count)
+  return pausing
+}
+
+function isWaitingForInput({ condition }) {
+  let isWaiting = false
+  visit(condition, node => {
+    if (node.type === 'The' && inputNames.has(node.name.toLowerCase())) {
+      isWaiting = true
+    }
+  })
+  return isWaiting
+}
+
+function getCalledName(node) {
+  return node.type === 'CallExpression'
+    ? node.callee
+    : node.type === 'MethodCall' || node.type === 'Command'
+      ? node.name
+      : null
 }
 
 // Each name spelled one way across the movie: built-ins as Director spells
@@ -106,13 +170,18 @@ class Names {
 }
 
 class ScriptCompiler {
-  constructor({ name, scriptType, source, ast }, names, movieHandlers, uses) {
+  constructor(
+    { name, scriptType, source, ast },
+    { names, movieHandlers, pausing },
+    uses
+  ) {
     this.name = name
     this.source = source
     this.scriptType = scriptType
     this.ast = ast
     this.names = names
     this.movieHandlers = movieHandlers
+    this.pausing = pausing
     this.isClass = scriptType !== 'movie'
     this.handlerNames = new Set(
       ast.handlers.map(handler => handler.name.toLowerCase())
@@ -221,9 +290,10 @@ class ScriptCompiler {
     const declared = [...this.locals.values()].filter(
       name => !paramNames.includes(name)
     )
+    const prefix = this.pausing.handlers.has(handler) ? '*' : ''
     const lines = [
       {
-        text: `${indent}${this.names.spell(handler.name)}(${
+        text: `${indent}${prefix}${this.names.spell(handler.name)}(${
           paramNames.join(', ')
         }) {${formatComment(handler.trailingComment)}`,
         line: handler.line
@@ -337,10 +407,13 @@ class ScriptCompiler {
         `${indent}}`
       ]
     } else if (type === 'RepeatWhile') {
+      // A loop that waits for input lets a frame pass first, also when the
+      // body ends in `next repeat`:
       return [
         `${indent}while (${
           this.compileCondition(statement.condition)
         }) {${comment}`,
+        ...(isWaitingForInput(statement) ? [`${indent}  yield`] : []),
         ...this.compileBlock(statement.body),
         `${indent}}`
       ]
@@ -577,9 +650,12 @@ class ScriptCompiler {
     } else if (type === 'CallExpression') {
       return this.compileCall(node.callee, node.args, node)
     } else if (type === 'MethodCall') {
-      return `${this.compileExpression(node.object)}.${
-        this.names.spell(node.name)
-      }(${this.compileItems(node.args, node)})`
+      return this.compilePausing(
+        node.name,
+        `${this.compileExpression(node.object)}.${
+          this.names.spell(node.name)
+        }(${this.compileItems(node.args, node)})`
+      )
     } else if (type === 'List') {
       return `${this.use('list')}(${this.compileItems(node.items, node)})`
     } else if (type === 'PropList') {
@@ -625,7 +701,15 @@ class ScriptCompiler {
           : this.movieHandlers.has(key)
             ? `${this.use('movie')}.${spelling}`
             : this.use(spelling)
-    return `${callee}(${items})`
+    return this.compilePausing(name, `${callee}(${items})`)
+  }
+
+  // A call of a pausing handler's name pauses with it. Other handlers of the
+  // same name don't pause, so `runHandler()` takes both:
+  compilePausing(name, call) {
+    return this.pausing.names.has(name.toLowerCase())
+      ? `(yield* ${this.use('runHandler')}(${call}))`
+      : call
   }
 
   // Arguments and list items, one per line when the Lingo had them on

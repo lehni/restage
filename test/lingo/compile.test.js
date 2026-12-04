@@ -193,3 +193,47 @@ function compileMovie(key) {
       .map(({ name, scriptType, source }) => ({ name, scriptType, source }))
   )
 }
+
+const dragBehavior = {
+  name: 'Drag',
+  scriptType: 'score',
+  source: [
+    'on drag me',
+    '  repeat while the mouseDown',
+    '    updateStage',
+    '  end repeat',
+    'end'
+  ].join('\r')
+}
+
+test('pauses loops that wait for input', () => {
+  const [{ code }] = compileScripts([dragBehavior])
+  assert.match(code, /^ {4}\*drag\(\) \{$/m)
+  assert.match(code, /while \(.*\) \{\n {8}yield\n {8}updateStage\(\)/)
+})
+
+test('pauses callers of pausing handlers', () => {
+  const movieScript = {
+    name: 'Movie',
+    scriptType: 'movie',
+    source: 'on enterFrame\r  sprite(1).drag()\rend'
+  }
+  const [, { code }] = compileScripts([dragBehavior, movieScript])
+  assert.match(code, /^ {4}\*enterFrame\(\) \{$/m)
+  assert.match(code, /\(yield\* runHandler\(sprite\(1\)\.drag\(\)\)\)/)
+})
+
+test('leaves other loops alone', () => {
+  const code = compile(
+    [
+      'on count',
+      '  repeat while i < 10',
+      '    i = i + 1',
+      '  end repeat',
+      '  repeat with j = 1 to 3',
+      '  end repeat',
+      'end'
+    ].join('\r')
+  )
+  assert.doesNotMatch(code, /\*count|yield/)
+})
