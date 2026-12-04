@@ -1,4 +1,5 @@
 import { getSpriteBox, getSpriteColor, getSpriteImage } from '../sprites.js'
+import { isInsideShapes, readSwf } from '../swf.js'
 import { Color, LingoList, point, rect } from '../lingo/values.js'
 import { Member } from './Member.js'
 
@@ -90,7 +91,7 @@ export class Sprite {
 
   // Whether the sprite takes a click at `loc`: inside its box, turned back by
   // its rotation and flips, and with matte or background transparent ink on
-  // a pixel the image keeps:
+  // a pixel the image keeps, or on a Flash movie's shapes:
   hitTest(loc) {
     const member = this.getMemberData()
     let isHit = false
@@ -109,11 +110,20 @@ export class Sprite {
         (dx * Math.sin(angle) + dy * Math.cos(angle)) * (flipV ? -1 : 1)
       )
       if (x >= 0 && x < width && y >= 0 && y < height) {
-        if (member.type === 'bitmap' && [8, 36].includes(this.state.ink)) {
+        const hasTransparentInk = [8, 36].includes(this.state.ink)
+        if (member.type === 'bitmap' && hasTransparentInk) {
           const image = this.getImage()
           const pixelX = Math.floor(x * image.width / width)
           const pixelY = Math.floor(y * image.height / height)
           isHit = image.rgba[(pixelY * image.width + pixelX) * 4 + 3] > 0
+        } else if (member.xtraName === 'flash' && hasTransparentInk) {
+          const { rect, shapes } = readSwf(member.swf)
+          const [left, top, right, bottom] = rect
+          isHit = isInsideShapes(
+            shapes,
+            left + x * (right - left) / width,
+            top + y * (bottom - top) / height
+          )
         } else {
           isHit = true
         }
@@ -151,8 +161,11 @@ export class Sprite {
   setMemberData(member) {
     const { state } = this
     state.member = member && { castLib: member.castLib, slot: member.slot }
-    // Bitmaps take their member's size unless stretched:
-    if (member?.type === 'bitmap' && !state.stretch) {
+    // Bitmaps and Flash movies take their member's size unless stretched:
+    if (
+      (member?.type === 'bitmap' || member?.xtraName === 'flash') &&
+      !state.stretch
+    ) {
       state.width = member.width
       state.height = member.height
     }

@@ -4,12 +4,15 @@ import { Movie } from '../src/Movie.js'
 import {
   getSpriteBox,
   getSpriteColor,
+  getSpriteFlash,
   getSpriteImage,
   getSpriteShape
 } from '../src/sprites.js'
+import { replaceAsset } from '../src/editMovie.js'
 import { getPaletteId } from '../src/palettes.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { readMovie } from './corpus.js'
+import { rectangleSwf } from './helpers/swf.js'
 
 const movie = new Movie(readMovie('legoEps'))
 
@@ -183,4 +186,34 @@ test('places text sprites at their loc with their member size', () => {
     flipV: false
   })
   assert.deepEqual(getBounds(getSpriteBox(movie, sprite)), [10, 20, 916, 620])
+})
+
+test('colours and places Flash sprites like deep bitmaps', () => {
+  const flashMovie = new Movie(replaceAsset(movie, 'am black 1', rectangleSwf))
+  const sprite = createRecord('am black 1', {
+    ink: 8,
+    loc: [100, 100],
+    rotation: 0,
+    flipH: false,
+    flipV: false
+  })
+  const getColors = sprite => {
+    const [{ fills, lines }] = getSpriteFlash(flashMovie, sprite).shapes
+    return [...fills, ...lines].map(({ color }) => color)
+  }
+  assert.deepEqual(getColors(sprite), [[255, 0, 0], [0, 0, 0]])
+  // Red takes blue from the fore colour, the black outline turns blue:
+  assert.deepEqual(
+    getColors({
+      ...sprite,
+      foreColor: [0, 0, 255],
+      backColor: [255, 255, 255]
+    }),
+    [[255, 0, 255], [0, 0, 255]]
+  )
+  const [regX, regY] = getMember(sprite).regPoint
+  assert.deepEqual(
+    getBounds(getSpriteBox(flashMovie, sprite)),
+    [100 - regX, 100 - regY, 120 - regX, 110 - regY]
+  )
 })

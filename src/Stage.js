@@ -1,5 +1,11 @@
 import { decodeBitmap } from './bitmaps.js'
-import { getSpriteBox, getSpriteColor, getSpriteShape } from './sprites.js'
+import {
+  getSpriteBox,
+  getSpriteColor,
+  getSpriteFlash,
+  getSpriteShape
+} from './sprites.js'
+import { getSegmentsPath } from './swf.js'
 import { layoutText } from './texts.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
@@ -39,6 +45,7 @@ export class Stage {
       if (sprite.visible && member) {
         const { state, channel } = sprite
         const isVectorShape = member.xtraName === 'vectorShape'
+        const isFlash = member.xtraName === 'flash'
         const isText = member.xtraName === 'text'
         const key = JSON.stringify([
           state.member,
@@ -74,9 +81,16 @@ export class Stage {
                 ? createShape(movie, state, member)
                 : isVectorShape
                   ? createVectorShape(member)
-                  : isText
-                    ? createText(movie, state, member, sprite === focusedSprite)
-                    : null
+                  : isFlash
+                    ? createFlash(movie, state)
+                    : isText
+                      ? createText(
+                          movie,
+                          state,
+                          member,
+                          sprite === focusedSprite
+                        )
+                      : null
           if (!node && !this.skippedTypes.has(member.type)) {
             this.skippedTypes.add(member.type)
             console.warn(`Unsupported sprite member type: '${member.type}'.`)
@@ -211,6 +225,42 @@ function createVectorShape(member) {
       'stroke-width': strokeWidth
     })
   )
+  return svg
+}
+
+// Flash movies draw their shapes over the member's rect, stretched to the box:
+function createFlash(movie, sprite) {
+  const { rect, shapes } = getSpriteFlash(movie, sprite)
+  const [left, top, right, bottom] = rect
+  const svg = createSvgElement('svg', {
+    viewBox: `${left} ${top} ${right - left} ${bottom - top}`,
+    preserveAspectRatio: 'none'
+  })
+  for (const { fills, lines } of shapes) {
+    for (const { color, segments } of fills) {
+      svg.append(
+        createSvgElement('path', {
+          'd': getSegmentsPath(segments),
+          'fill': getCssColor(color),
+          'fill-opacity': color[3] ?? 1,
+          'fill-rule': 'evenodd'
+        })
+      )
+    }
+    for (const { color, width, segments } of lines) {
+      svg.append(
+        createSvgElement('path', {
+          'd': getSegmentsPath(segments),
+          'fill': 'none',
+          'stroke': getCssColor(color),
+          'stroke-opacity': color[3] ?? 1,
+          'stroke-width': width,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round'
+        })
+      )
+    }
+  }
   return svg
 }
 

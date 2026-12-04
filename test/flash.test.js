@@ -22,3 +22,14 @@ for (const [key, count] of [['playground', 14], ['legoFlash', 30]]) {
     t.diagnostic(`SWF versions: ${[...versions].sort().join(', ')}`)
   })
 }
+
+test('places Flash members by their rect and registration point', () => {
+  const movie = new Movie(readMovie('legoFlash'))
+  const { rect, width, height, regPoint } = movie.members.find(
+    member => member.name === 'am black 1'
+  )
+  assert.deepEqual(
+    [rect, width, height, regPoint],
+    [[0, 0, 29, 34], 29, 34, [0, 32]]
+  )
+})

@@ -70,8 +70,9 @@ export class Container {
   // Write a copy of the movie with new payloads for resources by index, as
   // Director leaves changed resources when it saves: their new chunks go to
   // the end of the file, and the memory map points to them instead of the old
-  // ones. Everything else stays as it was.
-  replacePayloads(payloadByIndex) {
+  // ones. Resources in `tagByIndex` also change their tag, in their chunk, the
+  // memory map and KEY*. Everything else stays as it was.
+  replacePayloads(payloadByIndex, tagByIndex = new Map()) {
     const { bytes, isLittleEndian } = this
     // Chunks start at even offsets, with their tag and length:
     const size = [...payloadByIndex.values()].reduce(
@@ -81,6 +82,13 @@ export class Container {
     const result = new Uint8Array(size)
     result.set(bytes)
     const view = new DataView(result.buffer)
+    const setTag = (offset, tag) => {
+      const chars = isLittleEndian ? [...tag].reverse() : [...tag]
+      result.set(
+        chars.map(char => char.charCodeAt(0)),
+        offset
+      )
+    }
     const map = this.getUint32(24) + 8
     const headerLength = this.getUint16(map)
     const entryLength = this.getUint16(map + 2)
@@ -93,7 +101,18 @@ export class Container {
       result.set(payload, offset + 8)
       view.setUint32(entry + 4, payload.length, isLittleEndian)
       view.setUint32(entry + 8, offset, isLittleEndian)
+      if (tagByIndex.has(index)) {
+        setTag(offset, tagByIndex.get(index))
+        setTag(entry, tagByIndex.get(index))
+      }
       offset += 8 + payload.length + (payload.length % 2)
+    }
+    for (const { index, keyOffset } of [
+      ...this.childrenByOwner.values()
+    ].flat()) {
+      if (tagByIndex.has(index)) {
+        setTag(keyOffset + 8, tagByIndex.get(index))
+      }
     }
     view.setUint32(4, size - 8, isLittleEndian)
     return result
@@ -132,7 +151,8 @@ export class Container {
         const children = childrenByOwner.get(owner) || []
         children.push({
           index: this.getUint32(entry),
-          tag: this.getTag(entry + 8)
+          tag: this.getTag(entry + 8),
+          keyOffset: entry
         })
         childrenByOwner.set(owner, children)
       }

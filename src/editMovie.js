@@ -1,4 +1,12 @@
 import { getView, readListItems, readText, writeText } from './bytes.js'
+import { readSwf } from './swf.js'
+
+// 100.0 as a float's bits, and the id of the Flash xtra:
+const flashScale = 0x42c80000
+const flashXtraId = new Uint8Array([
+  0x78, 0xe7, 0xe0, 0xd0, 0x0a, 0x7f, 0x11, 0xd1,
+  0xad, 0x8d, 0x08, 0x00, 0x07, 0x9f, 0x01, 0x6c
+])
 
 // Copy cast members by name from one movie into another. Slots, owners and
 // everything else stay as they were.
@@ -9,8 +17,8 @@ export function copyMembers(target, source, names) {
     // by tag, as target indices with their source payloads:
     const payloadByIndex = new Map(
       names.flatMap(name => {
-        const targetIndex = getMemberIndex(target, name)
-        const sourceIndex = getMemberIndex(source, name)
+        const targetIndex = getMember(target, name).index
+        const sourceIndex = getMember(source, name).index
         const children = container.getChildren(targetIndex)
         return [
           [targetIndex, source.container.getPayload(sourceIndex)],
@@ -38,56 +46,152 @@ export function copyMembers(target, source, names) {
 // it was.
 export function replaceText(movie, name, text, replacement) {
   const { container } = movie
-  const index = getMemberIndex(movie, name)
-  // The CASt payload holds u32 type, u32 info length, u32 spec length, the
-  // info and the spec, big-endian. The info is a list after a header, whose
-  // first item is the script source:
+  const { index } = getMember(movie, name)
   const payload = container.getPayload(index)
-  const view = getView(payload)
-  const infoLength = view.getUint32(4)
-  const info = payload.subarray(12, 12 + infoLength)
-  const listStart = getView(info).getUint32(0)
-  const [source, ...items] = readListItems(info, listStart)
+  const [source, ...items] = readInfoItems(payload)
   const sourceText = readText(source)
   if (sourceText.includes(text)) {
-    const list = [
-      writeText(sourceText.replaceAll(text, replacement)),
-      ...items
-    ]
-    const dataLength = list.reduce((length, item) => length + item.length, 0)
-    const newInfoLength = listStart + 2 + list.length * 4 + 4 + dataLength
-    const result = new Uint8Array(payload.length - infoLength + newInfoLength)
-    const resultView = getView(result)
-    result.set(payload.subarray(0, 12))
-    resultView.setUint32(4, newInfoLength)
-    result.set(info.subarray(0, listStart), 12)
-    let offset = 12 + listStart
-    resultView.setUint16(offset, list.length)
-    offset += 2
-    let itemOffset = 0
-    for (const item of list) {
-      resultView.setUint32(offset, itemOffset)
-      offset += 4
-      itemOffset += item.length
-    }
-    resultView.setUint32(offset, dataLength)
-    offset += 4
-    for (const item of list) {
-      result.set(item, offset)
-      offset += item.length
-    }
-    result.set(payload.subarray(12 + infoLength), offset)
+    const result = createMemberPayload(payload, {
+      items: [writeText(sourceText.replaceAll(text, replacement)), ...items]
+    })
     return container.replacePayloads(new Map([[index, result]]))
   } else {
     throw new Error(`Unknown text: '${text}'.`)
   }
 }
 
-function getMemberIndex(movie, name) {
+// Replace the media of a bitmap or Flash member with a Flash movie, keeping
+// its name, slot and registration point. A bitmap becomes a Flash member.
+export function replaceAsset(movie, name, asset) {
+  const { container } = movie
+  const { index, regPoint } = getMember(movie, name)
+  const media = container
+    .getChildren(index)
+    .find(({ tag }) => tag === 'BITD' || tag === 'XMED')
+  const signature = readText(asset.subarray(0, 3))
+  if (media) {
+    if (signature === 'FWS' || signature === 'CWS') {
+      return container.replacePayloads(
+        new Map([
+          [
+            index,
+            createFlashMember(container.getPayload(index), regPoint, asset)
+          ],
+          [media.index, createFlashMedia(asset)]
+        ]),
+        new Map([[media.index, 'XMED']])
+      )
+    } else {
+      throw new Error(`Unsupported asset for '${name}'.`)
+    }
+  } else {
+    throw new Error(`Unable to replace '${name}': no media.`)
+  }
+}
+
+function getMember(movie, name) {
   const member = movie.members.find(member => member.name === name)
   if (member) {
-    return member.index
+    return member
   } else {
     throw new Error(`Unknown member: '${name}'.`)
   }
+}
+
+// The CASt payload holds u32 type, u32 info length, u32 spec length, the info
+// and the spec, big-endian. The info is a list after a header, whose first
+// items are the script source and the name:
+function readInfoItems(payload) {
+  const info = payload.subarray(12, 12 + getView(payload).getUint32(4))
+  return readListItems(info, getView(info).getUint32(0))
+}
+
+// A copy of a CASt payload with new info items, and a new type and spec:
+function createMemberPayload(payload, { items, type, spec }) {
+  const view = getView(payload)
+  const infoLength = view.getUint32(4)
+  const info = payload.subarray(12, 12 + infoLength)
+  const listStart = getView(info).getUint32(0)
+  const oldSpec = payload.subarray(
+    12 + infoLength,
+    12 + infoLength + view.getUint32(8)
+  )
+  const newSpec = spec ?? oldSpec
+  const dataLength = items.reduce((length, item) => length + item.length, 0)
+  const newInfoLength = listStart + 2 + items.length * 4 + 4 + dataLength
+  const result = new Uint8Array(12 + newInfoLength + newSpec.length)
+  const resultView = getView(result)
+  resultView.setUint32(0, type ?? view.getUint32(0))
+  resultView.setUint32(4, newInfoLength)
+  resultView.setUint32(8, newSpec.length)
+  result.set(info.subarray(0, listStart), 12)
+  let offset = 12 + listStart
+  resultView.setUint16(offset, items.length)
+  offset += 2
+  let itemOffset = 0
+  for (const item of items) {
+    resultView.setUint32(offset, itemOffset)
+    offset += 4
+    itemOffset += item.length
+  }
+  resultView.setUint32(offset, dataLength)
+  offset += 4
+  for (const item of items) {
+    result.set(item, offset)
+    offset += item.length
+  }
+  result.set(newSpec, offset)
+  return result
+}
+
+// A Flash member keeps the info of the member it replaces, adds the Flash
+// xtra's id and label, and stores its rect and registration point in the
+// spec, among the properties Director gives new Flash members:
+function createFlashMember(payload, regPoint, swf) {
+  const items = readInfoItems(payload)
+  const { rect } = readSwf(swf)
+  const [left, top, right, bottom] = rect.map(Math.round)
+  const [regX, regY] = regPoint
+  // prettier-ignore
+  const properties = [
+    22, 0, 0, 1, 32768, 0, 0, regY, regX, top, left, bottom, right,
+    255, 0, 1, 1, 0, 1, 0, 0, 2, 0, 15, flashScale, 0, 0, 0, 0, 0,
+    flashScale, 0, 0, 0, 1, 3, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1
+  ]
+  const xtraName = writeText('flash')
+  const spec = new Uint8Array(4 + xtraName.length + 12 + properties.length * 4)
+  const view = getView(spec)
+  view.setUint32(0, xtraName.length)
+  spec.set(xtraName, 4)
+  let offset = 4 + xtraName.length
+  view.setUint32(offset, spec.length - offset - 4)
+  spec.set(writeText('FLSH'), offset + 4)
+  view.setUint32(offset + 8, spec.length - offset - 4)
+  offset += 12
+  for (const value of properties) {
+    view.setInt32(offset, value)
+    offset += 4
+  }
+  return createMemberPayload(payload, {
+    type: 15,
+    items: Array.from({ length: Math.max(items.length, 11) }, (_, index) =>
+      index === 9
+        ? flashXtraId
+        : index === 10
+          ? writeText('Flash Movie...\0')
+          : items[index] ?? new Uint8Array()
+    ),
+    spec
+  })
+}
+
+// XMED holds u32 length, u32 1 and u32 SWF length before the SWF:
+function createFlashMedia(swf) {
+  const media = new Uint8Array(12 + swf.length)
+  const view = getView(media)
+  view.setUint32(0, media.length)
+  view.setUint32(4, 1)
+  view.setUint32(8, swf.length)
+  media.set(swf, 12)
+  return media
 }

@@ -1,6 +1,7 @@
 import { decodeBitmap } from './bitmaps.js'
 import { getPalette } from './palettes.js'
 import { getShapeSize } from './vectorShapes.js'
+import { readSwf } from './swf.js'
 
 // Score colours are RGB, or indexes into the movie's default palette:
 export function getSpriteColor(movie, color) {
@@ -24,18 +25,13 @@ export function getSpriteImage(movie, sprite) {
   const matte = sprite.ink === 8 && getMatte(image)
   const foreColor = getSpriteColor(movie, sprite.foreColor)
   const backColor = getSpriteColor(movie, sprite.backColor)
-  const isColored = (
-    foreColor.some(value => value !== 0) ||
-    backColor.some(value => value !== 255)
-  )
+  const isColored = getIsColored(foreColor, backColor)
   for (let i = 0; i < rgba.length; i += 4) {
     if (member.depth === 1) {
       rgba.set(rgba[i] ? backColor : foreColor, i)
     } else if (isColored) {
       for (let j = 0; j < 3; j++) {
-        rgba[i + j] = Math.round(
-          foreColor[j] + (backColor[j] - foreColor[j]) * rgba[i + j] / 255
-        )
+        rgba[i + j] = tint(rgba[i + j], foreColor[j], backColor[j])
       }
     }
     if (
@@ -51,17 +47,39 @@ export function getSpriteImage(movie, sprite) {
   return image
 }
 
+// A Flash sprite's shapes in its member's pixels, coloured like deep bitmaps.
+// Only the shapes draw, so the movie's background stays transparent, as with
+// matte ink:
+export function getSpriteFlash(movie, sprite) {
+  const { rect, shapes } = readSwf(getMember(movie, sprite).swf)
+  const foreColor = getSpriteColor(movie, sprite.foreColor)
+  const backColor = getSpriteColor(movie, sprite.backColor)
+  const getColor = color =>
+    getIsColored(foreColor, backColor)
+      ? color.map((value, j) =>
+          j < 3 ? tint(value, foreColor[j], backColor[j]) : value
+        )
+      : color
+  return {
+    rect,
+    shapes: shapes.map(({ fills, lines }) => ({
+      fills: fills.map(fill => ({ ...fill, color: getColor(fill.color) })),
+      lines: lines.map(line => ({ ...line, color: getColor(line.color) }))
+    }))
+  }
+}
+
 // The sprite's rectangle on stage before its flips and rotation, which turn it
 // around its registration point (origin, relative to the rectangle). Only
-// bitmaps and vector shapes stretch to the score's size, flip and rotate;
-// QuickDraw shapes fill the score's rectangle as they are. Text sprites take
-// their member's box, from the top left:
+// bitmaps, Flash movies and vector shapes stretch to the score's size, flip
+// and rotate; QuickDraw shapes fill the score's rectangle as they are. Text
+// sprites take their member's box, from the top left:
 export function getSpriteBox(movie, sprite) {
   const member = getMember(movie, sprite)
   const { loc, width, height, rotation, flipH, flipV } = sprite
   const isText = member.xtraName === 'text'
   const size =
-    member.type === 'bitmap'
+    member.type === 'bitmap' || member.xtraName === 'flash'
       ? member
       : member.xtraName === 'vectorShape'
         ? getShapeSize(member)
@@ -95,6 +113,18 @@ export function getSpriteBox(movie, sprite) {
       flipV: false
     }
   }
+}
+
+// Black draws in the fore colour, white in the back colour:
+function getIsColored(foreColor, backColor) {
+  return (
+    foreColor.some(value => value !== 0) ||
+    backColor.some(value => value !== 255)
+  )
+}
+
+function tint(value, fore, back) {
+  return Math.round(fore + (back - fore) * value / 255)
 }
 
 function getTextSize({ rect: [left, top, right, bottom] }) {

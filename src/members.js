@@ -125,7 +125,10 @@ const decoders = {
     return {
       xtraName,
       raw: getHex(spec),
-      ...(xtraName === 'flash' && { swf: readFlashMovie(container, index) }),
+      ...(xtraName === 'flash' && {
+        ...readFlashSpec(spec.subarray(4 + length)),
+        swf: readFlashMovie(container, index)
+      }),
       ...(xtraName === 'vectorShape' &&
         readVectorShape(spec.subarray(4 + length))),
       ...(xtraName === 'text' && {
@@ -150,6 +153,21 @@ function getName(names, number, kind) {
     return name
   } else {
     throw new Error(`Unknown ${kind} type: '${number}'.`)
+  }
+}
+
+function readFlashSpec(data) {
+  // u32 length, 'FLSH', u32 length, then the member's properties as i32s,
+  // with the registration point at 40 and the rect at 48:
+  const view = getView(data)
+  const [top, left, bottom, right] = [48, 52, 56, 60].map(offset =>
+    view.getInt32(offset)
+  )
+  return {
+    rect: [left, top, right, bottom],
+    width: right - left,
+    height: bottom - top,
+    regPoint: [view.getInt32(44), view.getInt32(40)]
   }
 }
 
