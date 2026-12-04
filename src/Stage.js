@@ -1,66 +1,95 @@
-import {
-  getSpriteBox,
-  getSpriteColor,
-  getSpriteImage,
-  getSpriteShape
-} from './sprites.js'
+import { getSpriteBox, getSpriteColor, getSpriteShape } from './sprites.js'
 
-// The stage in the browser: one element per sprite, in channel order, laid
-// out in the movie's own pixels and shown at twice their size.
+// The stage in the browser: one element per drawn sprite, laid out in the
+// movie's own pixels and shown at twice their size. Elements are made again
+// only when what their pixels depend on changes, and only moved otherwise.
 export class Stage {
-  constructor(movie, element) {
-    this.movie = movie
+  constructor(player, element) {
+    this.player = player
     this.element = element
-    const { stageWidth, stageHeight, stageColor } = movie.config
+    this.nodes = new Map()
+    const { stageWidth, stageHeight, stageColor } = player.movie.config
     Object.assign(element.style, {
       position: 'relative',
       overflow: 'hidden',
       width: `${stageWidth}px`,
       height: `${stageHeight}px`,
-      background: getCssColor(getSpriteColor(movie, stageColor)),
+      background: getCssColor(getSpriteColor(player.movie, stageColor)),
       zoom: 2
     })
     this.skippedTypes = new Set()
   }
 
-  drawFrame(number) {
-    const { movie, element } = this
-    element.replaceChildren()
-    for (const sprite of movie.score.frames[number - 1].sprites) {
-      const { slot, castLib } = sprite.member
-      const { type } = movie.getMember(slot, castLib)
-      const box = getSpriteBox(movie, sprite)
-      const node = type === 'bitmap'
-        ? createBitmap(movie, sprite)
-        : type === 'shape'
-          ? createShape(movie, sprite)
-          : null
-      if (node) {
-        const { left, top, width, height, origin, rotation, flipH, flipV } = box
-        Object.assign(node.style, {
-          position: 'absolute',
-          left: `${left}px`,
-          top: `${top}px`,
-          width: `${width}px`,
-          height: `${height}px`,
-          transformOrigin: `${origin[0]}px ${origin[1]}px`,
-          transform: `rotate(${rotation}deg) scale(${
-            flipH ? -1 : 1
-          }, ${
-            flipV ? -1 : 1
-          })`
-        })
-        element.append(node)
-      } else if (!this.skippedTypes.has(type)) {
-        this.skippedTypes.add(type)
-        console.warn(`Unsupported sprite member type: '${type}'.`)
+  render() {
+    const { player, element, nodes } = this
+    const { movie } = player
+    const drawn = new Set()
+    for (const sprite of Object.values(player.sprites)) {
+      const data = sprite.getMemberData()
+      if (sprite.visible && data) {
+        const { state, channel } = sprite
+        const key = JSON.stringify([
+          state.member,
+          state.ink,
+          state.foreColor,
+          state.backColor,
+          state.width,
+          state.height,
+          state.lineSize
+        ])
+        let entry = nodes.get(channel)
+        if (entry?.key !== key) {
+          const node = data.type === 'bitmap'
+            ? createBitmap(sprite.getImage())
+            : data.type === 'shape'
+              ? createShape(movie, state)
+              : null
+          if (!node && !this.skippedTypes.has(data.type)) {
+            this.skippedTypes.add(data.type)
+            console.warn(`Unsupported sprite member type: '${data.type}'.`)
+          }
+          entry?.node?.remove()
+          if (node) {
+            element.append(node)
+          }
+          entry = { key, node }
+          nodes.set(channel, entry)
+        }
+        if (entry.node) {
+          const box = getSpriteBox(movie, state)
+          const { left, top, width, height, origin } = box
+          const { rotation, flipH, flipV } = box
+          Object.assign(entry.node.style, {
+            position: 'absolute',
+            left: `${left}px`,
+            top: `${top}px`,
+            width: `${width}px`,
+            height: `${height}px`,
+            transformOrigin: `${origin[0]}px ${origin[1]}px`,
+            transform: `rotate(${rotation}deg) scale(${
+              flipH ? -1 : 1
+            }, ${
+              flipV ? -1 : 1
+            })`,
+            // Higher locZ draws on top, the channel decides between equals:
+            zIndex: state.locZ * 1024 + channel,
+            opacity: state.blend / 100
+          })
+          drawn.add(channel)
+        }
       }
     }
+    for (const [channel, { node }] of nodes) {
+      if (!drawn.has(channel)) {
+        node?.remove()
+        nodes.delete(channel)
+      }
+    }
+    element.style.cursor = player.cursor
   }
 }
 
-function createBitmap(movie, sprite) {
-  const { width, height, rgba } = getSpriteImage(movie, sprite)
+function createBitmap({ width, height, rgba }) {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

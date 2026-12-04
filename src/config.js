@@ -11,6 +11,7 @@ export function parseConfig(payload) {
   return {
     stageRect: [left, top, right, bottom],
     stageWidth: right - left,
+    frameRate: view.getInt16(54),
     stageHeight: bottom - top,
     // An RGB colour with its red at 27 and green and blue at 18 and 19, or a
     // palette index:

@@ -130,3 +130,39 @@ test('centres registration points when the member says so', () => {
   assert.deepEqual(getMember(sprite).regPoint, [10, 5])
   assert.equal(getSpriteBox(movie, sprite).left, 126)
 })
+
+// A sprite record for a member, as Lingo sets one up:
+function createRecord(name, record) {
+  const { slot, castLib } = movie.members.find(member => member.name === name)
+  return {
+    member: { slot, castLib },
+    ink: 0,
+    foreColor: 255,
+    backColor: 0,
+    loc: [0, 0],
+    stretch: false,
+    ...record
+  }
+}
+
+function getPixel({ width, rgba }, x, y) {
+  return [...rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)]
+}
+
+test('mattes ink 8', () => {
+  const image = getSpriteImage(movie, createRecord('Logo', { ink: 8 }))
+  assert.equal(getPixel(image, 0, 0)[3], 0)
+  assert.ok(getColors(image).has('0,0,0,255'))
+})
+
+test('colours deep bitmaps', () => {
+  const image = getSpriteImage(movie, createRecord('am black 1', {
+    ink: 8,
+    foreColor: [255, 0, 0],
+    backColor: [200, 200, 200]
+  }))
+  // An outline pixel, a pixel of the white face and a transparent corner:
+  assert.deepEqual(getPixel(image, 0, 9), [255, 0, 0, 255])
+  assert.deepEqual(getPixel(image, 20, 20), [200, 200, 200, 255])
+  assert.equal(getPixel(image, 0, 0)[3], 0)
+})

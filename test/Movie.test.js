@@ -149,3 +149,8 @@ test('reads text as MacRoman', () => {
   }
   assert.ok(getSources('rubik').some(source => source.includes('™')))
 })
+
+test('reads the frame rate', () => {
+  assert.equal(new Movie(readMovie('legoProjector')).config.frameRate, 100)
+  assert.equal(new Movie(readMovie('playground')).config.frameRate, 60)
+})

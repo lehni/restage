@@ -148,3 +148,15 @@ test('tests points inside rects', () => {
 test('makes colours from hex strings', () => {
   assertEquals(rgb('#FF8000'), rgb(255, 128, 0))
 })
+
+test('adds colours', () => {
+  assertEquals(sum(rgb(255, 0, 0), rgb(200, 200, 200)), rgb(255, 200, 200))
+  assertEquals(subtract(rgb(10, 10, 10), rgb(20, 0, 0)), rgb(0, 10, 10))
+})
+
+test('sorts objects by their value', () => {
+  const [a, b, c] = [1, 2, 3].map(n => ({ valueOf: () => n }))
+  const items = list(c, a, b)
+  sort(items)
+  assert.deepEqual([...items], [a, b, c])
+})

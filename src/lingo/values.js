@@ -842,7 +842,8 @@ function toNumber(value) {
           ? 0
           : typeof value === 'string'
             ? value === '' ? 0 : Number.parseFloat(value)
-            : NaN
+            // Objects such as sprites count by their value:
+            : Number(value)
 }
 
 function isNumeric(value) {
@@ -892,7 +893,12 @@ function getValues(sequence) {
 // Arithmetic works element-wise on points, rects and lists, mixed with each
 // other or with a number. The result takes the richer type:
 function calculate(a, b, operation) {
-  if (isSequence(a) || isSequence(b)) {
+  if (a instanceof Color && b instanceof Color) {
+    const [red, green, blue] = ['red', 'green', 'blue'].map(key => (
+      clamp(operation(a[key], b[key]), 0, 255)
+    ))
+    return new Color(red, green, blue)
+  } else if (isSequence(a) || isSequence(b)) {
     const values = isSequence(a) ? getValues(a) : null
     const others = isSequence(b) ? getValues(b) : null
     const size = Math.min(
@@ -1111,3 +1117,7 @@ const constants = {
 }
 
 const constructors = { point, rect, rgb, list, symbol, float, integer }
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max)
+}

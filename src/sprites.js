@@ -12,21 +12,33 @@ export function getSpriteColor(movie, color) {
 }
 
 // A bitmap sprite's pixels at its member's size, with the sprite's colours
-// and ink applied. Inks other than copy (0) and background transparent (36)
-// draw as copy for now.
+// and ink applied: black draws in the fore colour, white in the back colour
+// and the greys between them in between. Matte (8) clears the white around
+// the image, background transparent (36) every pixel in the back colour.
+// Other inks draw as copy for now.
 export function getSpriteImage(movie, sprite) {
   const member = getMember(movie, sprite)
   const image = decodeBitmap(movie, member)
   const { rgba } = image
+  const isMatte = sprite.ink === 8 && getMatte(image)
   const foreColor = getSpriteColor(movie, sprite.foreColor)
   const backColor = getSpriteColor(movie, sprite.backColor)
+  const isColored = (
+    foreColor.some(value => value !== 0) ||
+    backColor.some(value => value !== 255)
+  )
   for (let i = 0; i < rgba.length; i += 4) {
-    // 1-bit bitmaps draw their black pixels in the fore colour and their white
-    // ones in the back colour:
     if (member.depth === 1) {
       rgba.set(rgba[i] ? backColor : foreColor, i)
+    } else if (isColored) {
+      for (let j = 0; j < 3; j++) {
+        rgba[i + j] = Math.round(
+          foreColor[j] + (backColor[j] - foreColor[j]) * rgba[i + j] / 255
+        )
+      }
     }
     if (
+      isMatte && isMatte[i / 4] ||
       sprite.ink === 36 &&
       rgba[i] === backColor[0] &&
       rgba[i + 1] === backColor[1] &&
@@ -107,6 +119,46 @@ export function getSpriteShape(movie, sprite) {
       geometry: { x1: inset, y1, x2: width - inset, y2 }
     }
   }[shapeType]
+}
+
+// The white pixels joined to the image's edge, as a flag per pixel:
+function getMatte({ width, height, rgba }) {
+  const matte = new Uint8Array(width * height)
+  const isWhite = index => (
+    rgba[index * 4] === 255 &&
+    rgba[index * 4 + 1] === 255 &&
+    rgba[index * 4 + 2] === 255 &&
+    rgba[index * 4 + 3] !== 0
+  )
+  const stack = []
+  const visit = (x, y) => {
+    const index = y * width + x
+    if (
+      x >= 0 && x < width && y >= 0 && y < height &&
+      !matte[index] && isWhite(index)
+    ) {
+      matte[index] = 1
+      stack.push(index)
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    visit(x, 0)
+    visit(x, height - 1)
+  }
+  for (let y = 0; y < height; y++) {
+    visit(0, y)
+    visit(width - 1, y)
+  }
+  while (stack.length) {
+    const index = stack.pop()
+    const x = index % width
+    const y = (index - x) / width
+    visit(x - 1, y)
+    visit(x + 1, y)
+    visit(x, y - 1)
+    visit(x, y + 1)
+  }
+  return matte
 }
 
 function getMember(movie, { member }) {
