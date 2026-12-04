@@ -126,3 +126,11 @@ test('tells the largest integer', async () => {
   const { player } = await loadPlayer()
   assert.equal(player.lingo.the.maxInteger, 2147483647)
 })
+
+test('tells the numbers of members', async () => {
+  const { player } = await loadPlayer()
+  const { the, member } = player.lingo
+  const { name } = player.movie.members.find(({ name }) => name)
+  assert.equal(the.number(member(name)), member(name).number)
+  assert.equal(the.number(member('nope')), -1)
+})

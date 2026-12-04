@@ -590,6 +590,8 @@ export class Player {
       },
       runMode: 'Projector',
       maxInteger: 2 ** 31 - 1,
+      // `the number of member aName`, -1 for missing members:
+      number: member => member?.number ?? -1,
       get moviePath() {
         return player.moviePath
       },
