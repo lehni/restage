@@ -1,12 +1,14 @@
-import { compileScripts } from '../lingo/compile.js'
+import { MovieCompiler } from '../lingo/compile.js'
 import {
   createInstance,
+  linkScript,
   linkScripts,
   newObject
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
-import { getCharLoc } from '../texts.js'
+import { createFlash } from '../members.js'
 import {
+  LingoImage,
   LingoList,
   LingoSymbol,
   point,
@@ -18,11 +20,12 @@ import {
 } from '../lingo/values.js'
 import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
+import { Multiuser } from './Multiuser.js'
 import { Member } from './Member.js'
-import { Sprite } from './Sprite.js'
+import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
 
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
-const xtras = { fileio: FileIO }
+const xtras = { fileio: FileIO, multiuser: Multiuser }
 
 // What handlers return when they `pass` the event on:
 const pass = Symbol('pass')
@@ -37,15 +40,16 @@ const mouseEvents = [
 // sprites do:
 function isActive(sprite) {
   return sprite.scriptInstanceList.some(behavior =>
-    mouseEvents.some(
-      name => typeof behavior[name] === 'function'
-    )
+    mouseEvents.some(name => getHandler(behavior, name))
   )
 }
 
 // A second click within the Mac's double-click time and a few pixels of the
 // first is a double click:
 const doubleClickTime = 500
+
+// What `member()` gives for names and numbers no member has:
+const missingMember = { castLib: 1, slot: -1, type: 'empty', name: '' }
 // Steps a pausing handler may take where it can't pause, before we stop it
 // rather than freeze the page:
 const maxSteps = 100000
@@ -70,10 +74,14 @@ const cursors = {
 export class Player {
   static async load(movie, options = {}) {
     const player = new Player(movie, options)
+    const compiler = new MovieCompiler(
+      movie.members.filter(member => member.type === 'script')
+    )
     const { lingo, scripts, missing } = await linkScripts(
-      compileScripts(movie.members.filter(member => member.type === 'script')),
+      compiler.scripts.map(script => compiler.compile(script)),
       player.createEnvironment()
     )
+    player.compiler = compiler
     player.lingo = lingo
     player.scripts = scripts
     player.missing = missing
@@ -88,7 +96,15 @@ export class Player {
       storage = createStorage(),
       moviePath = '',
       saveFile = () => {},
-      openFile = () => Promise.resolve(null)
+      openFile = () => Promise.resolve(null),
+      hosts = {},
+      openSocket = url => new WebSocket(url),
+      openPage = () => {},
+      playSound = () => {},
+      captureStage = () => {
+        throw new Error('Unable to draw the stage without a stage.')
+      },
+      externalParams = {}
     } = {}
   ) {
     this.movie = movie
@@ -98,13 +114,25 @@ export class Player {
     this.moviePath = moviePath
     this.saveFile = saveFile
     this.openFile = openFile
+    // The servers of hosts the movie names, by host name:
+    this.hosts = hosts
+    this.openSocket = openSocket
+    this.openPage = openPage
+    this.playSound = playSound
+    this.captureStage = captureStage
+    // The parameters of the embedding page, by their lowercase names:
+    this.externalParams = externalParams
+    // The sounds Lingo gives the channels start with the next frame, as
+    // Director mixes them, so the last one a frame gives each channel plays:
+    this.soundsByChannel = new Map()
     // The files the user saves and opens, while the movie plays:
     this.userFiles = createStorage()
     this.sprites = []
     this.spansById = new Map(movie.score.spans.map(span => [span.id, span]))
     this.spanIds = []
     this.frame = 0
-    this.nextFrame = null
+    this.hasGone = false
+    this.toldSprite = null
     this.frameScript = null
     this.actorList = new LingoList()
     this.cursorValue = 0
@@ -117,17 +145,13 @@ export class Player {
     this.clickTime = -Infinity
     this.isDoubleClick = false
     this.keys = { key: '', keyCode: 0 }
+    this.keyDownScript = ''
+    this.keyUpScript = ''
+    // The fetches of net Lingo, their ids counting from 1:
+    this.netTasks = []
     this.focusedChannel = null
     this.modifiers = {}
     this.startTime = Date.now()
-    // Member names are found without case, the first of a name wins:
-    this.membersByName = new Map()
-    for (const member of movie.members) {
-      const key = member.name.toLowerCase()
-      if (member.slot !== null && !this.membersByName.has(key)) {
-        this.membersByName.set(key, member)
-      }
-    }
   }
 
   // Play one frame. Leaving the previous one sends `exitFrame` and follows
@@ -140,21 +164,19 @@ export class Player {
       if (isFirst) {
         this.frame = 1
         this.callHandler(this.lingo.movie, 'prepareMovie')
+        this.enterSpans()
       } else {
-        // A `go` in this frame skips its exitFrame, as in Director:
-        if (this.nextFrame === null) {
+        // A `go` has entered its frame already, and skips the exitFrame of
+        // the one it left, as in Director:
+        if (!this.hasGone) {
           this.sendFrameEvent('exitFrame')
         }
-        this.frame = (
-          this.nextFrame ??
-          Math.min(
-            this.frame + 1,
-            this.movie.score.frames.length
-          )
-        )
+        if (!this.hasGone) {
+          this.frame = Math.min(this.frame + 1, this.movie.score.frames.length)
+          this.enterSpans()
+        }
       }
-      this.nextFrame = null
-      this.enterSpans()
+      this.hasGone = false
       for (const actor of [...this.actorList]) {
         this.callHandler(actor, 'stepFrame')
       }
@@ -163,7 +185,28 @@ export class Player {
         this.callHandler(this.lingo.movie, 'startMovie')
       }
       this.sendFrameEvent('enterFrame')
+      if (this.hoveredSprite) {
+        this.sendToSprite(this.hoveredSprite, 'mouseWithin')
+      }
     }
+    // Flash sprites play at their own frame rates, and Lingo handles what
+    // their getURL() calls ask for once they have played:
+    const time = Date.now()
+    for (const sprite of this.getFlashSprites()) {
+      const flash = sprite.getFlash()
+      flash.update(time)
+      for (const { url } of flash.urlRequests.splice(0)) {
+        if (url.startsWith('lingo:')) {
+          this.doLingo(url.slice(6))
+        } else {
+          throw new Error(`Unsupported Flash URL: '${url}'.`)
+        }
+      }
+    }
+    for (const [channel, sound] of this.soundsByChannel) {
+      this.playSound(channel, sound)
+    }
+    this.soundsByChannel.clear()
     this.render()
   }
 
@@ -271,23 +314,68 @@ export class Player {
       }
     }
     behavior.spriteNum = channel
-    return behavior
+    // Lingo's calls to a behaviour's handlers also run on the behaviours
+    // attached before it that have them, as Vectorama's windows show
+    // themselves through their window behaviour. The player calls a
+    // behaviour's own handlers:
+    const getSprite = () => this.getSprite(channel)
+    return channel > 0
+      ? new Proxy(behavior, {
+          get(target, key, receiver) {
+            if (key === ownHandlers) {
+              return target
+            } else {
+              const behaviors = [...getSprite().scriptInstanceList]
+              const callers = behaviors.slice(
+                0,
+                behaviors.indexOf(receiver) + 1
+              )
+              return (
+                typeof key === 'string' &&
+                callers.some(caller => getHandler(caller, key))
+              )
+                ? (...args) => callHandlers(callers, key, args)
+                : Reflect.get(target, key, receiver)
+            }
+          }
+        })
+      : behavior
   }
 
   // Sprites are found by their number, or by themselves:
   getSprite(spriteOrChannel) {
     const channel = Number(spriteOrChannel)
-    if (channel < 1 || channel > this.movie.score.channelCount) {
+    // Sprite 0 has nothing in it, but Lingo can ask for it:
+    if (channel < 0 || channel > this.movie.score.channelCount) {
       throw new Error(`Invalid sprite number: ${channel}.`)
     }
     return (this.sprites[channel] ??= new Sprite(this.movie, channel))
   }
 
+  // Run Lingo as `do` does: as a handler of its own, in the movie's
+  // environment, with the globals it declares:
+  // Lingo that fails to compile is reported as handlers' errors are:
+  async doLingo(source) {
+    try {
+      const script = await linkScript(
+        this.compiler.compile({
+          name: 'do',
+          scriptType: 'movie',
+          source: `on runLingo\n${source}\nend`
+        }),
+        this.lingo
+      )
+      this.callHandler(script, 'runLingo')
+    } catch (error) {
+      console.error(`do: ${error.message}`, error)
+    }
+  }
+
   // Call a handler if the target has it; an error is logged and the movie
   // plays on:
   callHandler(target, name, ...args) {
-    const handler = target?.[name]
-    if (typeof handler === 'function') {
+    const handler = target && getHandler(target, name)
+    if (handler) {
       try {
         const result = handler.apply(target, args)
         if (result === pass) {
@@ -335,11 +423,14 @@ export class Player {
     }
   }
 
-  // Every behaviour of the sprite that has the handler gets the event:
+  // Every behaviour of the sprite that has the handler gets the event, but
+  // not through the handlers they take from each other:
   sendToSprite(sprite, name, ...args) {
     let isHandled = false
     for (const behavior of [...sprite.scriptInstanceList]) {
-      isHandled = this.callHandler(behavior, name, ...args) || isHandled
+      if (name in behavior) {
+        isHandled = this.callHandler(behavior, name, ...args) || isHandled
+      }
     }
     return isHandled
   }
@@ -406,26 +497,87 @@ export class Player {
         this.sendToSprite(sprite, 'mouseEnter')
       }
     }
+    // Flash sprites follow the mouse while they're on top, or while they hold
+    // it with a pressed button or a drag:
+    const topSprite = this.getSpriteAt(loc)
+    for (const sprite of this.getFlashSprites()) {
+      const flash = sprite.getFlash()
+      const isTarget = (
+        sprite === topSprite ||
+        flash.pressedButton ||
+        flash.drag
+      )
+      flash.updateMouse(
+        isTarget && sprite.buttonsEnabled ? sprite.getFlashPoint(loc) : null,
+        this.isMouseDown
+      )
+    }
+  }
+
+  getFlashSprites() {
+    return Object.values(this.sprites).filter(
+      sprite => sprite.getMemberData()?.xtraName === 'flash'
+    )
   }
 
   // Keys go to the focused field's sprite, the frame script and the movie
   // scripts, and into the field's text when none of them takes it:
-  keyDown({ key, keyCode, ...modifiers }) {
+  // The key scripts run first, as Director's primary event handlers do, and
+  // pass the event on:
+  async keyDown({ key, keyCode, ...modifiers }) {
     this.keys = { key, keyCode }
     this.modifiers = modifiers
+    if (this.keyDownScript) {
+      await this.doLingo(this.keyDownScript)
+    }
+    if (!this.task) {
+      // Flash buttons take the keys of characters, wherever the focus is:
+      const isPressed = (
+        key.length === 1 &&
+        this.getFlashSprites()
+          .filter(sprite => sprite.buttonsEnabled)
+          .map(sprite => sprite.getFlash().pressKey(key.charCodeAt(0)))
+          .includes(true)
+      )
+      // A focused field of a Flash sprite takes typing the buttons leave, as
+      // Flash has the keys, or else Director's fields and handlers do:
+      const flash = this.getFlashSprites()
+        .map(sprite => sprite.getFlash())
+        .find(flash => flash.focusedField)
+      if (flash) {
+        if (!isPressed) {
+          flash.typeKey(key)
+        }
+      } else {
+        const sprite = this.getFocusedSprite()
+        const isHandled = (
+          sprite && this.sendToSprite(sprite, 'keyDown') ||
+          this.callHandler(this.frameScript, 'keyDown') ||
+          this.callHandler(this.lingo.movie, 'keyDown')
+        )
+        if (sprite && !isHandled) {
+          const { member } = sprite
+          if (key === '\b') {
+            member.text = member.text.slice(0, -1)
+          } else if (key >= ' ' || key === '\r') {
+            member.text += key
+          }
+        }
+      }
+    }
+  }
+
+  async keyUp({ key, keyCode, ...modifiers }) {
+    this.keys = { key, keyCode }
+    this.modifiers = modifiers
+    if (this.keyUpScript) {
+      await this.doLingo(this.keyUpScript)
+    }
     if (!this.task) {
       const sprite = this.getFocusedSprite()
-      const isHandled = (
-        sprite && this.sendToSprite(sprite, 'keyDown') ||
-        this.callHandler(this.frameScript, 'keyDown') ||
-        this.callHandler(this.lingo.movie, 'keyDown')
-      )
-      if (sprite && !isHandled) {
-        const { member } = sprite
-        if (key === '\b') {
-          member.text = member.text.slice(0, -1)
-        } else if (key >= ' ' || key === '\r') {
-          member.text += key
+      if (!(sprite && this.sendToSprite(sprite, 'keyUp'))) {
+        if (!this.callHandler(this.frameScript, 'keyUp')) {
+          this.callHandler(this.lingo.movie, 'keyUp')
         }
       }
     }
@@ -474,15 +626,34 @@ export class Player {
     }
   }
 
+  // Members are found by name without case, the first of a name wins, in all
+  // cast libraries or the given one. Missing ones are Director's member -1:
   getMember(nameOrNumber, castLib) {
-    const member =
-      typeof nameOrNumber === 'string'
-        ? this.membersByName.get(nameOrNumber.toLowerCase())
-        : this.movie.getMember(
-            nameOrNumber % 65536,
-            castLib ?? (Math.floor(nameOrNumber / 65536) + 1)
-          )
-    return member ? Member.get(this.movie, member) : undefined
+    const castLibNumber =
+      castLib instanceof CastLib
+        ? castLib.number
+        : typeof castLib === 'number'
+          ? castLib
+          : castLib !== undefined
+            ? this.getCastLib(castLib).number
+            : undefined
+    let member
+    if (typeof nameOrNumber === 'string') {
+      const key = nameOrNumber.toLowerCase()
+      member = this.movie.members.find(
+        member => (
+          member.slot !== null &&
+          member.name.toLowerCase() === key &&
+          (castLibNumber === undefined || member.castLib === castLibNumber)
+        )
+      )
+    } else {
+      member = this.movie.getMember(
+        nameOrNumber % 65536,
+        castLibNumber ?? Math.floor(nameOrNumber / 65536) + 1
+      )
+    }
+    return Member.get(this.movie, member ?? missingMember)
   }
 
   // The channel of the topmost sprite under the mouse, or whether the mouse is
@@ -504,18 +675,106 @@ export class Player {
   }
 
   createMember(type, castLib = this.castLibs[0]) {
-    if (type === 'vectorShape') {
+    const data =
+      type === 'vectorShape'
+        ? createVectorShape()
+        : type === 'flash'
+          ? createFlash()
+          : null
+    if (data) {
       const member = this.movie.addMember({
         castLib: castLib.number,
         slot: null,
         type: 'xtra',
         name: '',
-        ...createVectorShape()
+        ...data
       })
       return Member.get(this.movie, member)
     } else {
       throw new Error(`Unsupported member type: '${type}'.`)
     }
+  }
+
+  // Fetch a URL and tell the id of the fetch, which netDone(), netError() and
+  // netTextResult() ask about. Errors are Director's codes:
+  fetchNet(url, options, handleResponse) {
+    const task = { isDone: false, error: '', text: '' }
+    this.netTasks.push(task)
+    const load = async () => {
+      try {
+        const response = await fetch(this.getNetURL(url), options)
+        if (response.ok) {
+          await handleResponse(response, task)
+          task.error = 'OK'
+        } else {
+          // Requested object could not be found:
+          task.error = 4165
+        }
+      } catch {
+        // Connection could not be established with the remote host:
+        task.error = 4146
+      }
+      task.isDone = true
+    }
+    load()
+    return this.netTasks.length
+  }
+
+  // Fetch a file into the movie's files:
+  preloadNetThing(url) {
+    return this.fetchNet(url, {}, async response => {
+      this.movie.files.set(url, new Uint8Array(await response.arrayBuffer()))
+    })
+  }
+
+  // getNetText() sends its properties in the URL, postNetText() as a form:
+  getNetText(url, props) {
+    const query = getFormData(props)
+    const separator = url.includes('?') ? '&' : '?'
+    return this.fetchNet(
+      query ? url + separator + query : url,
+      {},
+      async (response, task) => {
+        task.text = await response.text()
+      }
+    )
+  }
+
+  postNetText(url, props) {
+    const options = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: getFormData(props)
+    }
+    return this.fetchNet(url, options, async (response, task) => {
+      task.text = await response.text()
+    })
+  }
+
+  // Without an id, the last fetch:
+  getNetTask(id = this.netTasks.length) {
+    return this.netTasks[id - 1]
+  }
+
+  // URLs on hosts with a server of their own go there instead, relative ones
+  // stay as they are:
+  getNetURL(url) {
+    if (URL.canParse(url)) {
+      const { hostname, pathname, search } = new URL(url)
+      const server = this.hosts[hostname.toLowerCase()]
+      return server ? new URL(pathname + search, server).href : url
+    } else {
+      return url
+    }
+  }
+
+  // The WebSocket of a Multiuser server, at the server of its host when it is
+  // mapped:
+  getSocketURL(host, port) {
+    const server = this.hosts[host.toLowerCase()]
+    return server
+      ? `${server.replace(/^http/, 'ws').replace(/\/?$/, '/')}`
+      : `ws://${host}:${port}/`
   }
 
   getCastLib(nameOrNumber) {
@@ -538,21 +797,38 @@ export class Player {
         label => label.name.toLowerCase() === target.toLowerCase()
       )
       if (label) {
-        this.nextFrame = label.frame
+        this.enterFrame(label.frame)
       } else {
         throw new Error(`Unknown frame label: '${target}'.`)
       }
     } else if (target >= 1 && target <= this.movie.score.frames.length) {
-      this.nextFrame = target
+      this.enterFrame(target)
     } else {
       throw new Error(`Invalid frame number: ${target}.`)
     }
+  }
+
+  // The frame's sprites begin as soon as Lingo goes there, so the handler
+  // that went can use them. Its other events follow with the next tick:
+  enterFrame(frame) {
+    this.frame = frame
+    this.hasGone = true
+    this.enterSpans()
   }
 
   // What compiled scripts take from the runtime, next to the value library:
   createEnvironment() {
     const player = this
     const { stageWidth, stageHeight } = this.movie.config
+    const stage = {
+      drawRect: rect(0, 0, stageWidth, stageHeight),
+      rect: rect(0, 0, stageWidth, stageHeight),
+      // The stage draws into a new image each time Lingo reads it:
+      get image() {
+        const { width, height, rgba } = player.captureStage()
+        return new LingoImage(width, height, 32, rgba)
+      }
+    }
     const properties = {
       get actorList() {
         return player.actorList
@@ -572,10 +848,9 @@ export class Player {
         )
       },
       alertHook: 0,
-      stage: {
-        drawRect: rect(0, 0, stageWidth, stageHeight),
-        rect: rect(0, 0, stageWidth, stageHeight)
-      },
+      stage,
+      // Without movies in windows, the stage is always the active window:
+      activeWindow: stage,
       get floatPrecision() {
         return settings.floatPrecision
       },
@@ -589,9 +864,16 @@ export class Player {
         settings.itemDelimiter = delimiter
       },
       runMode: 'Projector',
+      // Idle events go out as often as Director likes, which changes nothing
+      // here:
+      idleHandlerPeriod: 0,
+      // Lingo on Roman systems, which changes nothing here:
+      romanLingo: true,
       maxInteger: 2 ** 31 - 1,
+      // The screen shows millions of colours:
+      colorDepth: 32,
       // `the number of member aName`, -1 for missing members:
-      number: member => member?.number ?? -1,
+      number: member => member.number,
       get moviePath() {
         return player.moviePath
       },
@@ -632,6 +914,19 @@ export class Player {
       get keyCode() {
         return player.keys.keyCode
       },
+      get keyDownScript() {
+        return player.keyDownScript
+      },
+      set keyDownScript(script) {
+        player.keyDownScript = string(script)
+      },
+      get keyUpScript() {
+        return player.keyUpScript
+      },
+      set keyUpScript(script) {
+        player.keyUpScript = string(script)
+      },
+      soundLevel: 7,
       get keyboardFocusSprite() {
         return player.getFocusedSprite()?.channel ?? -1
       },
@@ -665,9 +960,27 @@ export class Player {
     })
     return {
       the,
-      sprite: channel => this.getSprite(channel),
+      // Within `tell`, sprites are those of the told film loop:
+      sprite: channel =>
+        this.toldSprite
+          ? this.toldSprite
+              .getFilmLoopSprites()
+              .find(sprite => sprite.channel === Number(channel))
+          : this.getSprite(channel),
+      tell: (sprite, statements) => {
+        const { toldSprite } = this
+        this.toldSprite = sprite
+        try {
+          statements()
+        } finally {
+          this.toldSprite = toldSprite
+        }
+      },
       member: (nameOrNumber, castLib) => this.getMember(nameOrNumber, castLib),
       castLib: nameOrNumber => this.getCastLib(nameOrNumber),
+      sound: channel => ({
+        play: member => this.soundsByChannel.set(Number(channel), member.member)
+      }),
       newObject: (target, ...args) => this.createObject(target, ...args),
       erase: member => member.erase(),
       rollOver: channel => this.getRollover(channel),
@@ -679,24 +992,36 @@ export class Player {
       alert: text => this.alert(string(text)),
       nothing: () => {},
       pass,
-      charPosToLoc: (member, position) =>
-        point(
-          ...getCharLoc(member.member, position, name =>
-            this.movie.getFont(name)
-          )
-        ),
+      charPosToLoc: (member, position) => member.charPosToLoc(position),
+      gotoNetPage: (url, target) =>
+        this.openPage(this.getNetURL(string(url)), target && string(target)),
       put: (...values) => console.log(values.map(string).join(' ')),
+      setVariable: (sprite, name, value) => sprite.setVariable(name, value),
+      getVariable: (sprite, name) => sprite.getVariable(name),
+      // Lists call each of their objects, only those with the handler:
+      call: (handler, target, ...args) => {
+        const name = string(handler)
+        const targets = target instanceof LingoList ? [...target] : [target]
+        return targets
+          .filter(object => typeof object?.[name] === 'function')
+          .map(object => object[name](...args))[0]
+      },
       sendSprite: (sprite, event, ...args) =>
-        this.sendToSprite(
-          sprite instanceof Sprite ? sprite : this.getSprite(sprite),
-          string(event),
-          ...args
-        ),
+        (sprite instanceof Sprite ? sprite : this.getSprite(sprite))
+          .callBehaviors(string(event), ...args),
       sendAllSprites: (event, ...args) => {
         for (const sprite of Object.values(this.sprites)) {
           this.sendToSprite(sprite, string(event), ...args)
         }
       },
+      externalParamValue: name =>
+        this.externalParams[string(name).toLowerCase()],
+      preloadNetThing: url => this.preloadNetThing(string(url)),
+      getNetText: (url, props) => this.getNetText(string(url), props),
+      postNetText: (url, props) => this.postNetText(string(url), props),
+      netDone: id => this.getNetTask(id).isDone,
+      netError: id => this.getNetTask(id).error,
+      netTextResult: id => this.getNetTask(id).text,
       xtra: name => {
         const xtra = xtras[string(name).toLowerCase()]
         if (xtra) {
@@ -707,4 +1032,14 @@ export class Player {
       }
     }
   }
+}
+
+// Net Lingo sends property lists as form fields. Director left pluses as they
+// were, which Vectorama writes for the spaces in its dates:
+function getFormData(props) {
+  return new URLSearchParams(
+    (props?.entries ?? []).map(([key, value]) => [string(key), string(value)])
+  )
+    .toString()
+    .replaceAll('%2B', '+')
 }

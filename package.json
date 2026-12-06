@@ -21,6 +21,7 @@
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
+    "fontkit": "^3.0.0",
     "globals": "^17.15.0",
     "prettier": "~3.10.2",
     "prettier-plugin-penere": "^0.6.1"

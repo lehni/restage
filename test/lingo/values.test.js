@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   add,
+  date,
   chunk,
   chunks,
   concat,
@@ -10,8 +11,11 @@ import {
   equals,
   float,
   getAt,
+  ilk,
+  listP,
   getaProp,
   greaterThan,
+  image,
   integer,
   isTrue,
   lessThan,
@@ -58,6 +62,10 @@ test('adds points and lists element-wise', () => {
   assertEquals(multiply(list(1, 2), 3), list(3, 6))
   assertEquals(sum(rect(0, 0, 10, 10), rect(1, 1, 1, 1)), rect(1, 1, 11, 11))
   assert.equal(string(multiply(float(2), 3)), '6.0000')
+})
+
+test('keeps VOID in integer()', () => {
+  assert.equal(integer(undefined), undefined)
 })
 
 test('rounds integer()', () => {
@@ -117,6 +125,7 @@ test('reads chunks', () => {
   assert.equal(chunk('abcdef', 'char', 2, 4), 'bcd')
   assert.equal(chunks('a\rb', 'line').count, 2)
   assert.equal(chunks('', 'item').count, 0)
+  assert.equal(chunks('a,b', 'items').count, 2)
   assert.equal(putInto('abc', 'X', ['char', 2]), 'aXc')
   assert.equal(putInto('a,b', 'c', ['item', 4]), 'a,b,,c')
   assert.equal(putAfter('a', 'b'), 'ab')
@@ -189,4 +198,36 @@ test('sorts objects by their value', () => {
   const items = list(c, a, b)
   sort(items)
   assert.deepEqual([...items], [a, b, c])
+})
+
+test('makes dates of a day, with its seconds to set', () => {
+  const day = date(2001, 8, 11)
+  assert.deepEqual(
+    [day.year, day.month, day.day, day.seconds],
+    [2001, 8, 11, 0]
+  )
+  day.seconds = 3600
+  assert.equal(day.seconds, 3600)
+  assert.equal(ilk(day, symbol('date')), true)
+  assert.equal(listP(day), false)
+})
+
+test('makes white images and reads their pixels', () => {
+  const picture = image(3, 2, 32)
+  assert.deepEqual([picture.width, picture.height], [3, 2])
+  assert.ok(equals(picture.rect, rect(0, 0, 3, 2)))
+  assert.ok(equals(picture.getPixel(2, 1), rgb(255, 255, 255)))
+})
+
+test('copies pixels between images, scaled to the destination', () => {
+  const source = image(2, 2, 32)
+  // The top left pixel is red:
+  source.rgba.set([255, 0, 0, 255], 0)
+  const picture = image(4, 4, 32)
+  picture.copyPixels(source, rect(0, 0, 4, 4), source.rect)
+  assert.ok(equals(picture.getPixel(1, 1), rgb(255, 0, 0)))
+  assert.ok(equals(picture.getPixel(2, 2), rgb(255, 255, 255)))
+  // Rects reaching outside either image copy what overlaps:
+  picture.copyPixels(source, rect(3, 3, 5, 5), rect(0, 0, 2, 2))
+  assert.ok(equals(picture.getPixel(3, 3), rgb(255, 0, 0)))
 })

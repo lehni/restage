@@ -10,20 +10,23 @@ export function readRichText(bytes) {
   const sections = readSections(bytes)
   const fonts = readFontNames(sections.get(0x0008))
   const styles = readStyles(sections.get(0x0006), fonts)
-  const paragraphs = readParagraphs(sections.get(0x0007))
+  const formats = readParagraphs(sections.get(0x0007))
   const text = readText(readTextBytes(sections.get(0x0002)))
   const [top, left, bottom, right] = readNumbers(sections.get(0x0009))
   // The document header holds the background colour at 30, 16 bits each:
   const bgColor = readNumbers(sections.get(0x0000))
     .slice(30, 33)
     .map(value => value >> 8)
+  // Styles and paragraph formats run from their positions. Paige ends their
+  // runs with one at the end of the text:
+  const getRuns = (key, values) =>
+    readRuns(sections.get(key))
+      .filter(({ position }) => position === 0 || position < text.length)
+      .map(({ position, index }) => ({ position, ...values[index] }))
   return {
     text,
-    runs: readRuns(sections.get(0x0004)).map(({ position, index }) => ({
-      position,
-      ...styles[index]
-    })),
-    ...paragraphs[readRuns(sections.get(0x0005))[0]?.index ?? 0],
+    runs: getRuns(0x0004, styles),
+    paragraphs: getRuns(0x0005, formats),
     rect: [left, top, right, bottom],
     bgColor
   }
@@ -31,10 +34,12 @@ export function readRichText(bytes) {
 
 // Lay out text in lines from the top of the box, each with its baseline and
 // the pieces to draw: glyph paths of the font's bitmap strike for its size,
-// or text in the browser's font when there is none. Lines break at returns,
-// and wrap at spaces where glyphs pass the box:
+// a piece of text per outline glyph of embedded fonts at other sizes, or text
+// in the browser's font. Lines break at returns, wrap at spaces where glyphs
+// pass the box, and align in it. Paragraphs have their own formats, and space
+// before and after them:
 export function layoutText(
-  { text, runs, leftIndent, fixedLineSpace, tabs, rect: [left, , right] },
+  { text, runs, paragraphs, rect: [left, , right] },
   getFont
 ) {
   // A font's ascent and descent at a size, or the size for browser fonts:
@@ -50,11 +55,22 @@ export function layoutText(
   let top = 0
   let position = 0
   for (const paragraph of text.split('\r')) {
+    const {
+      alignment,
+      leftIndent,
+      firstIndent,
+      fixedLineSpace,
+      spaceBefore,
+      spaceAfter,
+      tabs
+    } = getRun(paragraphs, position)
     let start = 0
+    top += position > 0 ? spaceBefore : 0
     do {
       // Empty lines take their height from the run where they start:
       let [ascent, descent] = getMetrics(getRun(runs, position + start))
-      let x = leftIndent
+      // Paragraphs start at their first indent, from the left indent:
+      let x = leftIndent + (start === 0 ? firstIndent : 0)
       let pieces = []
       let end = paragraph.length
       // Lines wrap after their last space that fits in the box:
@@ -63,16 +79,21 @@ export function layoutText(
         const char = paragraph[i]
         const run = getRun(runs, position + i)
         const { font: name, size, color } = run
-        const glyphs = getFont(name)?.strikes.get(size)
+        const font = getFont(name)
+        const glyphs = font?.strikes.get(size)
+        const outlines = !glyphs && font?.glyphs.size > 0 ? font.glyphs : null
         const [runAscent, runDescent] = getMetrics(run)
         ascent = Math.max(ascent, runAscent)
         descent = Math.max(descent, runDescent)
         if (char === '\t') {
           // Tab stops count from the box, not from the indent:
           x = tabs.find(tab => tab > x) ?? x
-        } else if (glyphs) {
-          const glyph = glyphs.get(char.charCodeAt(0))
-          const advance = glyph?.advance ?? 0
+        } else if (glyphs || outlines) {
+          const code = char.charCodeAt(0)
+          const glyph = glyphs?.get(code)
+          const advance = glyphs
+            ? glyph?.advance ?? 0
+            : (outlines.get(code)?.width ?? 0) * size / font.unitsPerEm
           if (wrap && char !== ' ' && x + advance > right - left) {
             ;({ end, x } = wrap)
             pieces = pieces.slice(0, wrap.count)
@@ -80,6 +101,8 @@ export function layoutText(
           }
           if (glyph?.path) {
             pieces.push({ x, path: glyph.path, color })
+          } else if (outlines && char !== ' ') {
+            pieces.push({ x, text: char, font: name, size, color })
           }
           x += advance
           if (char === ' ') {
@@ -98,16 +121,25 @@ export function layoutText(
       // line, as Director's screenshots show:
       const height = fixedLineSpace || ascent + descent
       const leading = Math.ceil((height - ascent - descent) / 2)
+      // Centered lines round down to whole pixels:
+      const space = right - left - x
+      const offset =
+        alignment === 'center'
+          ? Math.floor(space / 2)
+          : alignment === 'right'
+            ? space
+            : 0
       lines.push({
         y: top + leading + ascent,
         ascent,
         descent,
-        width: x,
-        pieces
+        width: offset + x,
+        pieces: pieces.map(piece => ({ ...piece, x: offset + piece.x }))
       })
       top += height
       start = end
     } while (start < paragraph.length)
+    top += spaceAfter
     position += paragraph.length + 1
   }
   return { lines, height: top }
@@ -123,7 +155,20 @@ export function getCharLoc(member, position, getFont) {
   return [width, y]
 }
 
-// The run that styles the character at the position:
+// The runs with a style for the text from start to end, in runs of its own:
+export function styleRuns({ text, runs }, start, end, style) {
+  const positions = new Set([0, start, end, ...runs.map(run => run.position)])
+  return [...positions]
+    .filter(position => position === 0 || position < text.length)
+    .sort((position1, position2) => position1 - position2)
+    .map(position => ({
+      ...getRun(runs, position),
+      position,
+      ...(position >= start && position < end ? style : {})
+    }))
+}
+
+// The run that styles or formats the character at the position:
 function getRun(runs, position) {
   return runs.findLast(run => run.position <= position) ?? runs[0]
 }
@@ -294,9 +339,14 @@ function readParagraphs(bytes) {
     const alignment = ['left', 'center', 'right', 'justify'][packer.read()]
     packer.skip(2)
     const leftIndent = packer.read()
-    packer.skip(4)
+    packer.skip(1) // The right indent.
+    const firstIndent = packer.read()
+    packer.skip(2)
     const fixedLineSpace = packer.read()
-    packer.skip(1 + 8 + 1 + 1 + 1 + 8)
+    packer.skip(1)
+    const spaceBefore = packer.read()
+    const spaceAfter = packer.read()
+    packer.skip(6 + 1 + 1 + 1 + 8)
     // Tab stops: type, position, leader and refcon:
     const tabs = Array.from({ length: packer.read() }, () => {
       packer.read()
@@ -305,7 +355,15 @@ function readParagraphs(bytes) {
       return position
     })
     packer.skip(1 + 1 + 4 + 1 + 9 + 1 + 4 + 1 + 1 + 1)
-    paragraphs.push({ alignment, leftIndent, fixedLineSpace, tabs })
+    paragraphs.push({
+      alignment,
+      leftIndent,
+      firstIndent,
+      fixedLineSpace,
+      spaceBefore,
+      spaceAfter,
+      tabs
+    })
   }
   return paragraphs
 }

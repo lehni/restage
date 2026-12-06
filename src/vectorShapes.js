@@ -4,7 +4,8 @@ import { getView, readText } from './bytes.js'
 // name, a length, 'FLSH' and the length again, 39 fields of 4 bytes, then
 // typed values: the four colours and the vertex list. Positions are in vertex
 // space, where the member keeps its origin, the point that sits at the
-// sprite's loc.
+// sprite's loc. The vertex list holds 'newCurve' where a new curve starts, as
+// Lingo's [#newCurve].
 
 const fillModes = ['none', 'solid', 'gradient']
 
@@ -17,9 +18,11 @@ export function readVectorShape(bytes) {
     () => readValue(reader) ?? [0, 0, 0]
   )
   const vertexList = readValue(reader).map(vertex =>
-    Object.fromEntries(
-      Object.entries(vertex).map(([key, value]) => [key, value.map(Number)])
-    )
+    Array.isArray(vertex)
+      ? 'newCurve'
+      : Object.fromEntries(
+          Object.entries(vertex).map(([key, value]) => [key, value.map(Number)])
+        )
   )
   const strokeWidth = view.getFloat32(12 + 31 * 4)
   // The saved registration point is relative to the box around the vertices:
@@ -46,6 +49,7 @@ export function createVectorShape() {
     origin: [0, 0],
     centerRegPoint: true,
     closed: false,
+    regPointVertex: 0,
     strokeWidth: 1,
     fillMode: 'solid',
     strokeColor: [0, 0, 0],
@@ -58,12 +62,14 @@ export function createVectorShape() {
 // The box around the vertices and their handles, a pixel or half the stroke
 // wider on each side, in whole pixels: [left, top, right, bottom].
 export function getShapeBox({ vertexList, strokeWidth }) {
-  const points = vertexList.flatMap(({ vertex, handle1, handle2 }) => [
-    vertex,
-    ...[handle1, handle2]
-      .filter(Boolean)
-      .map(handle => [vertex[0] + handle[0], vertex[1] + handle[1]])
-  ])
+  const points = getVertices(vertexList).flatMap(
+    ({ vertex, handle1, handle2 }) => [
+      vertex,
+      ...[handle1, handle2]
+        .filter(Boolean)
+        .map(handle => [vertex[0] + handle[0], vertex[1] + handle[1]])
+    ]
+  )
   if (points.length) {
     const margin = Math.max(1, strokeWidth / 2)
     const xs = points.map(([x]) => x)
@@ -90,11 +96,16 @@ export function getShapeSize(member) {
   }
 }
 
-// Change the vertices. A centred registration point follows the new box, or
-// else the origin stays where it is in vertex space:
+// Change the vertices. An origin at a vertex (`regPointVertex`, from 1) or a
+// centred registration point follows them, or else the origin stays where it
+// is in vertex space:
 export function setVertexList(member, vertexList) {
   member.vertexList = vertexList
-  if (member.centerRegPoint) {
+  if (member.regPointVertex > 0) {
+    // Lingo empties shapes before it adds their vertices again:
+    const vertex = getVertices(vertexList)[member.regPointVertex - 1]?.vertex
+    member.origin = vertex ? [...vertex] : member.origin
+  } else if (member.centerRegPoint) {
     const [left, top, right, bottom] = getShapeBox(member)
     member.origin = [
       Math.round((left + right) / 2),
@@ -103,27 +114,43 @@ export function setVertexList(member, vertexList) {
   }
 }
 
-// The vertices as an SVG path, in vertex space. Each segment curves from a
-// vertex's `handle1` to the next vertex's `handle2`, both relative to their
-// vertex:
+// The vertices as an SVG path, in vertex space, a subpath per curve. Each
+// segment curves from a vertex's `handle1` to the next vertex's `handle2`,
+// both relative to their vertex:
 export function getShapePath({ vertexList, closed }) {
   const commands = []
-  const count = vertexList.length
-  const segmentCount = closed ? count : count - 1
-  if (count) {
-    commands.push(`M ${vertexList[0].vertex.join(' ')}`)
-  }
-  for (let i = 0; i < segmentCount; i++) {
-    const from = vertexList[i]
-    const to = vertexList[(i + 1) % count]
-    const control1 = addPoints(from.vertex, from.handle1)
-    const control2 = addPoints(to.vertex, to.handle2)
-    commands.push(`C ${[control1, control2, to.vertex].flat().join(' ')}`)
-  }
-  if (closed && count) {
-    commands.push('Z')
+  for (const curve of getCurves(vertexList)) {
+    const count = curve.length
+    commands.push(`M ${curve[0].vertex.join(' ')}`)
+    for (let i = 0; i < (closed ? count : count - 1); i++) {
+      const from = curve[i]
+      const to = curve[(i + 1) % count]
+      const control1 = addPoints(from.vertex, from.handle1)
+      const control2 = addPoints(to.vertex, to.handle2)
+      commands.push(`C ${[control1, control2, to.vertex].flat().join(' ')}`)
+    }
+    if (closed) {
+      commands.push('Z')
+    }
   }
   return commands.join(' ')
+}
+
+// The vertices of each curve, without empty ones:
+export function getCurves(vertexList) {
+  const curves = [[]]
+  for (const vertex of vertexList) {
+    if (vertex === 'newCurve') {
+      curves.push([])
+    } else {
+      curves.at(-1).push(vertex)
+    }
+  }
+  return curves.filter(curve => curve.length > 0)
+}
+
+function getVertices(vertexList) {
+  return vertexList.filter(vertex => vertex !== 'newCurve')
 }
 
 function addPoints(point, offset = [0, 0]) {

@@ -1,8 +1,10 @@
-import { getView, readListItems, readPascalString } from './bytes.js'
+import { concat, getView, readListItems, readPascalString } from './bytes.js'
+import { deflate, inflate } from './inflate.js'
 
 // Director saves movies as RIFX (big-endian, Mac) or XFIR (little-endian,
-// Windows). The container knows the chunks, their owners and the casts, but
-// nothing about what the chunks contain.
+// Windows), and Shockwave movies as afterburned versions of those (codec FGDM).
+// The container knows the chunks, their owners and the casts, but nothing
+// about what the chunks contain.
 export class Container {
   constructor(bytes) {
     const magic = getTag(bytes, 0)
@@ -12,7 +14,8 @@ export class Container {
       this.isLittleEndian = magic === 'XFIR'
       this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
       this.codec = this.getTag(8)
-      this.resources = this.readMemoryMap()
+      this.resources =
+        this.codec === 'FGDM' ? this.readAfterburnerMap() : this.readMemoryMap()
       this.childrenByOwner = this.readKeys()
       this.casts = this.readCasts()
       // The memberRef of each member resource, member(slot, castLib) in Lingo:
@@ -29,9 +32,28 @@ export class Container {
     }
   }
 
-  getTag(offset) {
-    const tag = getTag(this.bytes, offset)
+  getTag(offset, bytes = this.bytes) {
+    const tag = getTag(bytes, offset)
     return this.isLittleEndian ? [...tag].reverse().join('') : tag
+  }
+
+  getTagBytes(tag) {
+    const chars = this.isLittleEndian ? [...tag].reverse() : [...tag]
+    return Uint8Array.from(chars, char => char.charCodeAt(0))
+  }
+
+  // GUIDs store their first three parts as numbers:
+  getGuid(bytes) {
+    const view = getView(bytes)
+    const toHex = (value, length) => value.toString(16).padStart(length, '0')
+    const tail = [...bytes.subarray(8)].map(byte => toHex(byte, 2)).join('')
+    return [
+      toHex(view.getUint32(0, this.isLittleEndian), 8),
+      toHex(view.getUint16(4, this.isLittleEndian), 4),
+      toHex(view.getUint16(6, this.isLittleEndian), 4),
+      tail.slice(0, 4),
+      tail.slice(4)
+    ].join('-')
   }
 
   getUint16(offset) {
@@ -43,8 +65,7 @@ export class Container {
   }
 
   getPayload(index) {
-    const { offset, length } = this.resources[index]
-    return this.bytes.subarray(offset + 8, offset + 8 + length)
+    return this.resources[index].payload
   }
 
   getResources(tag) {
@@ -67,12 +88,19 @@ export class Container {
     return child ? this.getPayload(child.index) : null
   }
 
-  // Write a copy of the movie with new payloads for resources by index, as
-  // Director leaves changed resources when it saves: their new chunks go to
-  // the end of the file, and the memory map points to them instead of the old
-  // ones. Resources in `tagByIndex` also change their tag, in their chunk, the
-  // memory map and KEY*. Everything else stays as it was.
-  replacePayloads(payloadByIndex, tagByIndex = new Map()) {
+  // Write a copy of the movie with new payloads for resources by index.
+  // Resources in `tagByIndex` also change their tag, in the map and KEY*.
+  // Everything else stays as it was.
+  async replacePayloads(payloadByIndex, tagByIndex = new Map()) {
+    return this.codec === 'FGDM'
+      ? this.replaceAfterburnerPayloads(payloadByIndex, tagByIndex)
+      : this.replaceMemoryMapPayloads(payloadByIndex, tagByIndex)
+  }
+
+  // Write changed resources as Director leaves them when it saves: their new
+  // chunks go to the end of the file, and the memory map points to them
+  // instead of the old ones:
+  replaceMemoryMapPayloads(payloadByIndex, tagByIndex) {
     const { bytes, isLittleEndian } = this
     // Chunks start at even offsets, with their tag and length:
     const size = [...payloadByIndex.values()].reduce(
@@ -82,13 +110,7 @@ export class Container {
     const result = new Uint8Array(size)
     result.set(bytes)
     const view = new DataView(result.buffer)
-    const setTag = (offset, tag) => {
-      const chars = isLittleEndian ? [...tag].reverse() : [...tag]
-      result.set(
-        chars.map(char => char.charCodeAt(0)),
-        offset
-      )
-    }
+    const setTag = (offset, tag) => result.set(this.getTagBytes(tag), offset)
     const map = this.getUint32(24) + 8
     const headerLength = this.getUint16(map)
     const entryLength = this.getUint16(map + 2)
@@ -107,14 +129,113 @@ export class Container {
       }
       offset += 8 + payload.length + (payload.length % 2)
     }
-    for (const { index, keyOffset } of [
+    for (const { index, key, entry } of [
       ...this.childrenByOwner.values()
     ].flat()) {
       if (tagByIndex.has(index)) {
-        setTag(keyOffset + 8, tagByIndex.get(index))
+        setTag(
+          this.resources[key].offset + 8 + entry + 8,
+          tagByIndex.get(index)
+        )
       }
     }
     view.setUint32(4, size - 8, isLittleEndian)
+    return result
+  }
+
+  // Shockwave movies keep their resources compressed one after the other, so
+  // we write them again: changed resources compressed anew, the others as they
+  // were, and a new map of where they all are.
+  async replaceAfterburnerPayloads(payloadByIndex, tagByIndex) {
+    const { bytes, isLittleEndian } = this
+    const {
+      mapOffset,
+      mapNumber,
+      tableNumbers,
+      entries,
+      bodyNumber,
+      segmentIds,
+      zlibIndex
+    } = this.afterburner
+    const payloads = new Map(payloadByIndex)
+    // KEY* lists the tags of the children too:
+    for (const { index, key, entry } of [
+      ...this.childrenByOwner.values()
+    ].flat()) {
+      if (tagByIndex.has(index)) {
+        const payload = (payloads.get(key) ?? this.getPayload(key)).slice()
+        payload.set(this.getTagBytes(tagByIndex.get(index)), entry + 8)
+        payloads.set(key, payload)
+      }
+    }
+    // Resources of the initial load segment are stored in it uncompressed,
+    // each after its id, and the segment is compressed as a whole:
+    const getPayload = id => payloads.get(id) ?? this.getPayload(id)
+    const isSegmentChanged = segmentIds.some(id => payloads.has(id))
+    const segment = concat(
+      segmentIds.flatMap(id => [writeNumber(id), getPayload(id)])
+    )
+    const changed = await Promise.all(
+      entries.map(({ id, tag }) =>
+        tag === 'ILS '
+          ? isSegmentChanged && deflate(segment)
+          : !segmentIds.includes(id) &&
+            payloads.has(id) &&
+            deflate(payloads.get(id))
+      )
+    )
+    // The data of the others follows in the order it had:
+    const data = []
+    const mapEntries = entries.map((entry, i) => ({
+      ...entry,
+      data: changed[i] || entry.data,
+      isChanged: !!changed[i]
+    }))
+    let offset = 0
+    for (const entry of [...mapEntries].sort((a, b) => a.offset - b.offset)) {
+      if (segmentIds.includes(entry.id)) {
+        entry.length = entry.compressedLength = getPayload(entry.id).length
+      } else {
+        if (entry.isChanged) {
+          entry.length =
+            entry.tag === 'ILS ' ? segment.length : getPayload(entry.id).length
+          entry.compression = zlibIndex
+        }
+        entry.offset = offset
+        entry.compressedLength = entry.data.length
+        offset += entry.data.length
+        data.push(entry.data)
+      }
+    }
+    const table = concat([
+      ...[...tableNumbers, mapEntries.length].map(writeNumber),
+      ...mapEntries.flatMap(entry => [
+        ...[
+          entry.id,
+          entry.offset,
+          entry.compressedLength,
+          entry.length,
+          entry.compression
+        ].map(writeNumber),
+        this.getTagBytes(tagByIndex.get(entry.id) ?? entry.tag)
+      ])
+    ])
+    const map = concat([
+      writeNumber(mapNumber),
+      writeNumber(table.length),
+      await deflate(table)
+    ])
+    // Fver and Fcdr stay as they were:
+    const result = concat([
+      bytes.subarray(0, mapOffset),
+      this.getTagBytes('ABMP'),
+      writeNumber(map.length),
+      map,
+      this.getTagBytes('FGEI'),
+      writeNumber(bodyNumber),
+      ...data
+    ])
+    new DataView(result.buffer).setUint32(4, result.length - 8, isLittleEndian)
     return result
   }
 
@@ -127,11 +248,109 @@ export class Container {
     const resources = []
     for (let i = 0; i < count; i++) {
       const entry = body + headerLength + i * entryLength
+      const length = this.getUint32(entry + 4)
+      const offset = this.getUint32(entry + 8)
       resources.push({
         tag: this.getTag(entry),
-        length: this.getUint32(entry + 4),
-        offset: this.getUint32(entry + 8)
+        offset,
+        payload: this.bytes.subarray(offset + 8, offset + 8 + length)
       })
+    }
+    return resources
+  }
+
+  readAfterburnerMap() {
+    const { bytes, isLittleEndian } = this
+    // Afterburner sections have a tag and a variable length number, which
+    // stores 7 bits per byte, the highest first:
+    let offset = 12
+    const readNumber = (bytes, position) => {
+      let value = 0
+      let byte
+      do {
+        byte = bytes[position.offset++]
+        value = value * 128 + (byte & 127)
+      } while (byte & 128)
+      return value
+    }
+    const readSection = () => {
+      const tag = this.getTag(offset)
+      const position = { offset: offset + 4 }
+      const length = readNumber(bytes, position)
+      offset = position.offset + length
+      return { tag, start: position.offset, end: offset }
+    }
+    // Fver holds versions, Fcdr the ids of the compressions used, of which
+    // only zlib needs undoing here:
+    readSection()
+    const compressions = readSection()
+    const types = inflate(bytes.subarray(compressions.start, compressions.end))
+    const isZlib = Array.from(
+      { length: getView(types).getUint16(0, isLittleEndian) },
+      (_, i) => (
+        this.getGuid(types.subarray(2 + i * 16, 18 + i * 16)) ===
+        zlibCompression
+      )
+    )
+    // ABMP is the memory map, compressed after a number and its length:
+    const mapOffset = offset
+    const map = readSection()
+    const position = { offset: map.start }
+    const mapNumber = readNumber(bytes, position)
+    readNumber(bytes, position)
+    const table = inflate(bytes.subarray(position.offset, map.end))
+    const entry = { offset: 0 }
+    const tableNumbers = [readNumber(table, entry), readNumber(table, entry)]
+    const entries = Array.from({ length: readNumber(table, entry) }, () => ({
+      id: readNumber(table, entry),
+      offset: readNumber(table, entry),
+      compressedLength: readNumber(table, entry),
+      length: readNumber(table, entry),
+      compression: readNumber(table, entry),
+      tag: this.getTag((entry.offset += 4) - 4, table)
+    }))
+    // FGEI is followed by the data of all resources. The initial load segment
+    // (ILS) comes first and holds those needed to start, each after its id:
+    const body = { offset: offset + 4 }
+    const bodyNumber = readNumber(bytes, body)
+    const getData = ({ offset, compressedLength }) =>
+      bytes.subarray(
+        body.offset + offset,
+        body.offset + offset + compressedLength
+      )
+    const readData = entry =>
+      isZlib[entry.compression] ? inflate(getData(entry)) : getData(entry)
+    const resources = []
+    for (const { id, tag, ...data } of entries) {
+      resources[id] = { tag, payload: null, data }
+    }
+    const segment = readData(entries.find(({ tag }) => tag === 'ILS '))
+    const segmentIds = []
+    const item = { offset: 0 }
+    while (item.offset < segment.length) {
+      const id = readNumber(segment, item)
+      const resource = resources[id]
+      resource.payload = segment.subarray(
+        item.offset,
+        (item.offset += resource.data.length)
+      )
+      segmentIds.push(id)
+    }
+    for (const resource of resources) {
+      if (resource) {
+        resource.payload ??= readData(resource.data)
+        delete resource.data
+      }
+    }
+    // What replaceAfterburnerPayloads() needs to write the movie again:
+    this.afterburner = {
+      mapOffset,
+      mapNumber,
+      tableNumbers,
+      entries: entries.map(entry => ({ ...entry, data: getData(entry) })),
+      bodyNumber,
+      segmentIds,
+      zlibIndex: isZlib.indexOf(true)
     }
     return resources
   }
@@ -140,21 +359,29 @@ export class Container {
     // KEY* lists which resources (bitmap data, text, xtra media…) belong
     // to which cast member:
     const childrenByOwner = new Map()
-    for (const { offset } of this.getResources('KEY*')) {
-      const body = offset + 8
-      const headerLength = this.getUint16(body)
-      const entryLength = this.getUint16(body + 2)
-      const count = this.getUint32(body + 8)
+    for (const { index: key } of this.getResources('KEY*')) {
+      const payload = this.getPayload(key)
+      const view = getView(payload)
+      const getUint32 = offset => view.getUint32(offset, this.isLittleEndian)
+      const headerLength = view.getUint16(0, this.isLittleEndian)
+      const entryLength = view.getUint16(2, this.isLittleEndian)
+      const count = getUint32(8)
       for (let i = 0; i < count; i++) {
-        const entry = body + headerLength + i * entryLength
-        const owner = this.getUint32(entry + 4)
-        const children = childrenByOwner.get(owner) || []
-        children.push({
-          index: this.getUint32(entry),
-          tag: this.getTag(entry + 8),
-          keyOffset: entry
-        })
-        childrenByOwner.set(owner, children)
+        const entry = headerLength + i * entryLength
+        const index = getUint32(entry)
+        // Shockwave movies keep the keys of what they leave out:
+        if (this.resources[index]) {
+          const owner = getUint32(entry + 4)
+          const children = childrenByOwner.get(owner) || []
+          children.push({
+            index,
+            tag: this.getTag(entry + 8, payload),
+            // Where the entry sits in its KEY*, for replacePayloads():
+            key,
+            entry
+          })
+          childrenByOwner.set(owner, children)
+        }
       }
     }
     return childrenByOwner
@@ -205,6 +432,19 @@ export class Container {
     }
     return indexBySlot
   }
+}
+
+// The id of Macromedia's zlib compression, as Fcdr lists it:
+const zlibCompression = 'ac99e904-0070-0b36-0000-080007377a34'
+
+// The variable length numbers of Afterburner, 7 bits per byte, the highest
+// first:
+function writeNumber(value) {
+  const bytes = [value % 128]
+  while ((value = Math.floor(value / 128)) > 0) {
+    bytes.unshift((value % 128) | 128)
+  }
+  return Uint8Array.from(bytes)
 }
 
 function getTag(bytes, offset) {

@@ -1,12 +1,27 @@
-import { getSpriteBox, getSpriteColor, getSpriteImage } from '../sprites.js'
-import { isInsideShapes, readSwf } from '../swf.js'
-import { Color, LingoList, point, rect } from '../lingo/values.js'
+import {
+  getSpriteBox,
+  getSpriteColor,
+  getSpriteImage,
+  hasOwnSize
+} from '../sprites.js'
+import { FlashMovie } from './FlashMovie.js'
+import {
+  Color,
+  LingoList,
+  ScriptObject,
+  point,
+  rect,
+  string,
+  symbolP
+} from '../lingo/values.js'
 import { Member } from './Member.js'
 
 // A sprite channel as Lingo sees it. Its state has the shape of the score's
 // sprite records, so it draws like a score frame. Names the sprite doesn't
 // know go to its behaviours: `sprite(1).pCount` reads a behaviour's property.
 export class Sprite {
+  static ilk = 'sprite'
+
   constructor(movie, channel) {
     this.movie = movie
     this.channel = channel
@@ -14,15 +29,23 @@ export class Sprite {
     this.scriptInstanceList = new LingoList()
     this.image = null
     this.imageKey = null
+    this.flash = null
+    this.flashMember = null
+    this.filmLoopSprites = null
+    this.filmLoopMember = null
+    // Flash sprites draw when they change, and take clicks on their buttons:
+    this.static = false
+    this.buttonsEnabled = true
     this.reset(null)
     return new Proxy(this, {
       get(target, key, receiver) {
         if (typeof key === 'symbol' || key in target) {
           return Reflect.get(target, key, receiver)
         } else {
-          const instance = target.getInstance(key)
-          const value = instance?.[key]
-          return typeof value === 'function' ? value.bind(instance) : value
+          const value = target.getInstance(key)?.[key]
+          return typeof value === 'function'
+            ? (...args) => target.callBehaviors(key, ...args)
+            : value
         }
       },
 
@@ -71,6 +94,11 @@ export class Sprite {
     return this.scriptInstanceList.find(instance => key in instance)
   }
 
+  // Lingo's calls to a sprite's handler run on every behaviour that has it:
+  callBehaviors(name, ...args) {
+    return callHandlers([...this.scriptInstanceList], name, args)
+  }
+
   getMemberData() {
     const { member } = this.state
     return member
@@ -81,7 +109,14 @@ export class Sprite {
   // The drawn image, made again only when what it depends on changes:
   getImage() {
     const { member, ink, foreColor, backColor } = this.state
-    const key = JSON.stringify([member, ink, foreColor, backColor])
+    const { imageVersion } = this.getMemberData()
+    const key = JSON.stringify([
+      member,
+      ink,
+      foreColor,
+      backColor,
+      imageVersion
+    ])
     if (key !== this.imageKey) {
       this.image = getSpriteImage(this.movie, this.state)
       this.imageKey = key
@@ -89,47 +124,134 @@ export class Sprite {
     return this.image
   }
 
+  // The Flash member playing in the sprite, started again when it changes:
+  getFlash() {
+    const member = this.getMemberData()
+    if (member !== this.flashMember) {
+      this.flash = new FlashMovie(member.swf)
+      this.flashMember = member
+    }
+    return this.flash
+  }
+
+  // The sprites of the film loop in the sprite, in channels of their own,
+  // which `tell` reaches. Film loops show their first frame and don't play:
+  getFilmLoopSprites() {
+    const member = this.getMemberData()
+    if (member !== this.filmLoopMember) {
+      this.filmLoopSprites = member.score.frames[0].sprites.map(record => {
+        const sprite = new Sprite(this.movie, record.channel)
+        sprite.reset(record)
+        return sprite
+      })
+      this.filmLoopMember = member
+    }
+    return this.filmLoopSprites
+  }
+
+  // Flash sprites: variables are strings, frames numbers or labels:
+  setVariable(name, value) {
+    this.getFlash().root.setVariable(string(name), string(value))
+  }
+
+  getVariable(name) {
+    return string(this.getFlash().root.getVariable(string(name)))
+  }
+
+  goToFrame(frame) {
+    this.getFlash().goToFrame(typeof frame === 'number' ? frame : string(frame))
+  }
+
+  get frame() {
+    return this.getFlash().root.frame
+  }
+
+  set frame(frame) {
+    this.goToFrame(frame)
+  }
+
+  get playing() {
+    return this.getFlash().root.isPlaying
+  }
+
+  play() {
+    this.getFlash().play()
+  }
+
+  stop() {
+    this.getFlash().stop()
+  }
+
+  // Whether the mouse is over a button of the movie, as windows ask before
+  // they let themselves be dragged:
+  get mouseOverButton() {
+    const { hoveredButton, pressedButton } = this.getFlash()
+    return !!(pressedButton ?? hoveredButton)
+  }
+
+  setFlashProperty(target, property, value) {
+    this.getFlash().setProperty(
+      string(target),
+      symbolP(property) ? property.name : string(property),
+      Number(value)
+    )
+  }
+
   // Whether the sprite takes a click at `loc`: inside its box, turned back by
-  // its rotation and flips, and with matte or background transparent ink on
-  // a pixel the image keeps, or on a Flash movie's shapes:
+  // its rotation and flips, and with matte ink on a pixel the image keeps, or
+  // with matte or background transparent ink on a Flash movie's shapes unless
+  // its member takes clicks on its whole box:
   hitTest(loc) {
     const member = this.getMemberData()
     let isHit = false
     if (this.state.visible && member) {
-      const box = getSpriteBox(this.movie, this.state)
-      const { left, top, width, height, origin, rotation, flipH, flipV } = box
-      const angle = -rotation * Math.PI / 180
-      const dx = loc.locH - left - origin[0]
-      const dy = loc.locV - top - origin[1]
-      const x = (
-        origin[0] +
-        (dx * Math.cos(angle) - dy * Math.sin(angle)) * (flipH ? -1 : 1)
-      )
-      const y = (
-        origin[1] +
-        (dx * Math.sin(angle) + dy * Math.cos(angle)) * (flipV ? -1 : 1)
-      )
+      const { width, height } = getSpriteBox(this.movie, this.state)
+      const [x, y] = this.getBoxPoint(loc)
       if (x >= 0 && x < width && y >= 0 && y < height) {
         const hasTransparentInk = [8, 36].includes(this.state.ink)
-        if (member.type === 'bitmap' && hasTransparentInk) {
+        if (member.type === 'bitmap' && this.state.ink === 8) {
           const image = this.getImage()
           const pixelX = Math.floor(x * image.width / width)
           const pixelY = Math.floor(y * image.height / height)
           isHit = image.rgba[(pixelY * image.width + pixelX) * 4 + 3] > 0
-        } else if (member.xtraName === 'flash' && hasTransparentInk) {
-          const { rect, shapes } = readSwf(member.swf)
-          const [left, top, right, bottom] = rect
-          isHit = isInsideShapes(
-            shapes,
-            left + x * (right - left) / width,
-            top + y * (bottom - top) / height
-          )
+        } else if (
+          member.xtraName === 'flash' &&
+          member.clickMode === 'opaque' &&
+          hasTransparentInk
+        ) {
+          isHit = this.getFlash().hitTest(...this.getFlashPoint(loc))
         } else {
           isHit = true
         }
       }
     }
     return isHit
+  }
+
+  // A stage point in the sprite's box, undoing its rotation and flips:
+  getBoxPoint(loc) {
+    const box = getSpriteBox(this.movie, this.state)
+    const { left, top, origin, rotation, flipH, flipV } = box
+    const angle = -rotation * Math.PI / 180
+    const dx = loc.locH - left - origin[0]
+    const dy = loc.locV - top - origin[1]
+    return [
+      origin[0] +
+      (dx * Math.cos(angle) - dy * Math.sin(angle)) * (flipH ? -1 : 1),
+      origin[1] +
+      (dx * Math.sin(angle) + dy * Math.cos(angle)) * (flipV ? -1 : 1)
+    ]
+  }
+
+  // A stage point in the pixels of the sprite's Flash movie:
+  getFlashPoint(loc) {
+    const { width, height } = getSpriteBox(this.movie, this.state)
+    const [x, y] = this.getBoxPoint(loc)
+    const [left, top, right, bottom] = this.getFlash().movie.rect
+    return [
+      left + x * (right - left) / width,
+      top + y * (bottom - top) / height
+    ]
   }
 
   valueOf() {
@@ -161,11 +283,8 @@ export class Sprite {
   setMemberData(member) {
     const { state } = this
     state.member = member && { castLib: member.castLib, slot: member.slot }
-    // Bitmaps and Flash movies take their member's size unless stretched:
-    if (
-      (member?.type === 'bitmap' || member?.xtraName === 'flash') &&
-      !state.stretch
-    ) {
+    // Members with a size of their own give it unless stretched:
+    if (member && hasOwnSize(member) && !state.stretch) {
       state.width = member.width
       state.height = member.height
     }
@@ -198,25 +317,46 @@ export class Sprite {
     this.state.loc = [this.state.loc[0], toPixel(locV)]
   }
 
+  // Rotated sprites are bounded by their turned box, on whole pixels:
   get rect() {
     if (this.getMemberData()) {
-      const { left, top, width, height } = getSpriteBox(this.movie, this.state)
-      return rect(left, top, left + width, top + height)
+      const box = getSpriteBox(this.movie, this.state)
+      const { left, top, width, height, origin, rotation, flipH, flipV } = box
+      const angle = rotation * Math.PI / 180
+      const [originX, originY] = origin
+      const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(
+        ([x, y]) => {
+          const dx = (x - originX) * (flipH ? -1 : 1)
+          const dy = (y - originY) * (flipV ? -1 : 1)
+          return [
+            left + originX + dx * Math.cos(angle) - dy * Math.sin(angle),
+            top + originY + dx * Math.sin(angle) + dy * Math.cos(angle)
+          ]
+        }
+      )
+      const xs = corners.map(([x]) => x)
+      const ys = corners.map(([, y]) => y)
+      return rect(
+        toPixel(Math.min(...xs)),
+        toPixel(Math.min(...ys)),
+        toPixel(Math.max(...xs)),
+        toPixel(Math.max(...ys))
+      )
     } else {
       const [locH, locV] = this.state.loc
       return rect(locH, locV, locH, locV)
     }
   }
 
-  // Shapes sit at their top left corner, bitmaps stretch around their
-  // registration point:
+  // Shapes sit at their top left corner, members with a size of their own
+  // stretch around their registration point:
   set rect(rect) {
     const { state } = this
     const member = this.getMemberData()
     const [left, top, right, bottom] = rect.getValues().map(toPixel)
     state.width = right - left
     state.height = bottom - top
-    if (member?.type === 'bitmap') {
+    if (member && hasOwnSize(member)) {
       const [regH, regV] = member.regPoint
       state.stretch = true
       state.loc = [
@@ -244,8 +384,11 @@ export class Sprite {
     return this.rect.bottom
   }
 
+  // The sprite's own size, whatever its rotation:
   get width() {
-    return this.rect.width
+    return this.getMemberData()
+      ? getSpriteBox(this.movie, this.state).width
+      : 0
   }
 
   // Bitmaps stretch around their registration point, shapes from their top
@@ -256,7 +399,9 @@ export class Sprite {
   }
 
   get height() {
-    return this.rect.height
+    return this.getMemberData()
+      ? getSpriteBox(this.movie, this.state).height
+      : 0
   }
 
   set height(height) {
@@ -302,7 +447,7 @@ export class Sprite {
   }
 
   set blend(blend) {
-    this.state.blend = blend
+    this.state.blend = Number(blend)
   }
 
   get color() {
@@ -361,15 +506,43 @@ export class Sprite {
     this.state.flipV = !!flipV
   }
 
+  get lineSize() {
+    return this.state.lineSize
+  }
+
+  set lineSize(lineSize) {
+    this.state.lineSize = Number(lineSize)
+  }
+
   get rotation() {
     return this.state.rotation
   }
 
   set rotation(rotation) {
-    this.state.rotation = rotation
+    this.state.rotation = Number(rotation)
   }
 }
 
 function toPixel(value) {
   return Math.round(Number(value))
+}
+
+// Behaviours give the player their own handlers through this key, while
+// Lingo's calls to them go to all the behaviours of their sprite:
+export const ownHandlers = Symbol('ownHandlers')
+
+// Behaviours run their handlers in turn, giving the first one's result:
+export function callHandlers(behaviors, name, args) {
+  return behaviors
+    .map(behavior => [behavior, getHandler(behavior, name)])
+    .filter(([, handler]) => handler)
+    .map(([behavior, handler]) => handler.apply(behavior, args))[0]
+}
+
+// Handlers are what scripts define, not what all their objects have:
+export function getHandler(object, name) {
+  const handler = (object[ownHandlers] ?? object)[name]
+  return typeof handler === 'function' && !(name in ScriptObject.prototype)
+    ? handler
+    : null
 }

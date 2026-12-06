@@ -103,6 +103,11 @@ test('compiles a movie script', async () => {
   assert.deepEqual(Object.keys(define({ movie: {} })), ['distance', 'length'])
 })
 
+test('counts chunks by their plural names too', () => {
+  const code = compile('on countItems s\n  return s.items.count\nend')
+  assert.match(code, /return chunks\(s, 'items'\)\.count$/m)
+})
+
 test('spells names one way', () => {
   const [movieScript, behavior] = compileScripts([
     {

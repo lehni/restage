@@ -1,18 +1,32 @@
 import {
   Color,
+  LingoImage,
   LingoList,
+  PropList,
+  list,
   point,
   propList,
   rect,
   symbol
 } from '../lingo/values.js'
-import { getShapeBox, getShapeSize, setVertexList } from '../vectorShapes.js'
+import {
+  getCurves,
+  getShapeBox,
+  getShapeSize,
+  setVertexList
+} from '../vectorShapes.js'
+import { scaleFlash } from '../members.js'
+import { getCharLoc, styleRuns } from '../texts.js'
+import { readSwf } from '../swf.js'
+import { decodeBitmap } from '../bitmaps.js'
 
 const members = new WeakMap()
 
 // A cast member as Lingo sees it, around the disassembled member. Each member
 // has one, so Lingo can compare them:
 export class Member {
+  static ilk = 'member'
+
   static get(movie, member) {
     if (!members.has(member)) {
       members.set(member, new Member(movie, member))
@@ -27,6 +41,10 @@ export class Member {
 
   get name() {
     return this.member.name
+  }
+
+  set name(name) {
+    this.member.name = name
   }
 
   get number() {
@@ -81,6 +99,28 @@ export class Member {
     return rect(0, 0, this.width, this.height)
   }
 
+  // Bitmaps give their own image, which Lingo may draw into, so sprites draw
+  // it anew. Images that Lingo sets are copied in place of theirs, centred:
+  get image() {
+    const { member } = this
+    member.image ??= decodeBitmap(this.movie, member)
+    member.imageVersion = (member.imageVersion ?? 0) + 1
+    const { width, height, rgba } = member.image
+    return new LingoImage(width, height, member.depth ?? 32, rgba)
+  }
+
+  set image({ width, height, depth, rgba }) {
+    Object.assign(this.member, {
+      image: { width, height, rgba: rgba.slice() },
+      imageVersion: (this.member.imageVersion ?? 0) + 1,
+      width,
+      height,
+      depth,
+      rect: [0, 0, width, height],
+      regPoint: [Math.floor(width / 2), Math.floor(height / 2)]
+    })
+  }
+
   // Sprites draw from the member, so a new registration point moves them.
   // Vector shapes keep it as their origin in vertex space, and stop centring
   // it once it is set:
@@ -99,6 +139,7 @@ export class Member {
       const [left, top] = this.getBox()
       this.member.origin = [left + regPoint.locH, top + regPoint.locV]
       this.member.centerRegPoint = false
+      this.member.regPointVertex = 0
     } else {
       this.member.regPoint = [regPoint.locH, regPoint.locV]
     }
@@ -108,21 +149,28 @@ export class Member {
     return this.member.centerRegPoint
   }
 
+  // Centring the reg point and placing it on a vertex replace each other:
   set centerRegPoint(centerRegPoint) {
     this.member.centerRegPoint = !!centerRegPoint
+    if (centerRegPoint) {
+      this.member.regPointVertex = 0
+    }
     setVertexList(this.member, this.member.vertexList)
   }
 
   // Vertices are property lists of points, `handle1` and `handle2` relative
-  // to their vertex. Points may come in as lists:
+  // to their vertex, and [#newCurve] starts a new curve. Points may come in as
+  // lists:
   get vertexList() {
     return LingoList.from(this.member.vertexList, vertex =>
-      propList(
-        ...Object.entries(vertex).map(([key, [locH, locV]]) => [
-          symbol(key),
-          point(locH, locV)
-        ])
-      )
+      vertex === 'newCurve'
+        ? list(symbol('newCurve'))
+        : propList(
+            ...Object.entries(vertex).map(([key, [locH, locV]]) => [
+              symbol(key),
+              point(locH, locV)
+            ])
+          )
     )
   }
 
@@ -130,14 +178,48 @@ export class Member {
     setVertexList(
       this.member,
       [...vertexList].map(vertex =>
-        Object.fromEntries(
-          vertex.entries.map(([key, value]) => [
-            key.name,
-            Array.from(value.getValues?.() ?? value, Number)
-          ])
-        )
+        vertex instanceof PropList
+          ? Object.fromEntries(
+              vertex.entries.map(([key, value]) => [
+                key.name,
+                getCoordinates(value)
+              ])
+            )
+          : 'newCurve'
       )
     )
+  }
+
+  // Insert a vertex before the one at the index, with its handles if given:
+  addVertex(index, vertex, handle1, handle2) {
+    const vertexList = [...this.member.vertexList]
+    vertexList.splice(index - 1, 0, {
+      vertex: getCoordinates(vertex),
+      ...(handle1 && {
+        handle1: getCoordinates(handle1),
+        handle2: getCoordinates(handle2)
+      })
+    })
+    setVertexList(this.member, vertexList)
+  }
+
+  // `curve[c].vertex[n]` reads and moves the vertices of each curve:
+  get curve() {
+    return LingoList.from(getCurves(this.member.vertexList), vertices => ({
+      vertex: new CurveVertices(this.member, vertices)
+    }))
+  }
+
+  get regPointVertex() {
+    return this.member.regPointVertex ?? 0
+  }
+
+  set regPointVertex(regPointVertex) {
+    this.member.regPointVertex = Number(regPointVertex)
+    if (regPointVertex > 0) {
+      this.member.centerRegPoint = false
+    }
+    setVertexList(this.member, this.member.vertexList)
   }
 
   get fillColor() {
@@ -184,20 +266,60 @@ export class Member {
     return this.member.text
   }
 
-  // New text takes the style of the text's start:
+  // New text takes the style and format of the text's start:
   set text(text) {
+    const { runs, paragraphs } = this.member
     this.member.text = String(text)
-    if (this.member.runs) {
-      this.member.runs = [{ ...this.member.runs[0], position: 0 }]
+    if (runs) {
+      this.member.runs = [{ ...runs[0], position: 0 }]
+      this.member.paragraphs = [{ ...paragraphs[0], position: 0 }]
     }
   }
 
+  get color() {
+    return new Color(...this.member.runs[0].color)
+  }
+
+  set color(color) {
+    this.setChunkProperty(0, this.member.text.length, 'color', color)
+  }
+
+  get bgColor() {
+    return new Color(...this.member.bgColor)
+  }
+
+  set bgColor(color) {
+    this.member.bgColor = [color.red, color.green, color.blue]
+  }
+
+  // Lingo colours chunks of text, as `member.line[2].color = c`, in runs of
+  // their own:
+  setChunkProperty(start, end, name, value) {
+    if (name === 'color') {
+      this.member.runs = styleRuns(this.member, start, end, {
+        color: [value.red, value.green, value.blue]
+      })
+    } else {
+      throw new Error(`Unsupported chunk property: '${name}'.`)
+    }
+  }
+
+  charPosToLoc(position) {
+    return point(
+      ...getCharLoc(this.member, position, name => this.movie.getFont(name))
+    )
+  }
+
+  // Lingo reads paragraph formats from the first, and sets them for all:
   get fixedLineSpace() {
-    return this.member.fixedLineSpace
+    return this.member.paragraphs[0].fixedLineSpace
   }
 
   set fixedLineSpace(fixedLineSpace) {
-    this.member.fixedLineSpace = Number(fixedLineSpace)
+    this.member.paragraphs = this.member.paragraphs.map(paragraph => ({
+      ...paragraph,
+      fixedLineSpace: Number(fixedLineSpace)
+    }))
   }
 
   get editable() {
@@ -216,7 +338,63 @@ export class Member {
     this.member.scrollTop = Number(scrollTop)
   }
 
+  get fileName() {
+    return this.member.fileName ?? ''
+  }
+
+  // Flash members link to files the movie fetched from the net:
+  set fileName(fileName) {
+    const swf = this.movie.files.get(String(fileName))
+    if (swf) {
+      this.member.fileName = String(fileName)
+      this.member.swf = swf
+      this.member.movieRect = readSwf(swf).rect
+      scaleFlash(this.member)
+    } else {
+      throw new Error(`Unable to link to unloaded file: '${fileName}'.`)
+    }
+  }
+
+  get scale() {
+    return this.member.scale
+  }
+
+  set scale(scale) {
+    this.member.scale = Number(scale)
+    scaleFlash(this.member)
+  }
+
+  // Flash members take clicks on their shapes, or anywhere in their box:
+  get clickMode() {
+    return symbol(this.member.clickMode)
+  }
+
+  set clickMode(clickMode) {
+    this.member.clickMode = clickMode.name
+  }
+
   erase() {
     this.movie.removeMember(this.member)
   }
+}
+
+// The vertices of a curve as points, written back to the shape as Lingo sets
+// them:
+class CurveVertices extends LingoList {
+  constructor(member, vertices) {
+    super(...vertices.map(({ vertex }) => point(...vertex)))
+    this.member = member
+    this.vertices = vertices
+  }
+
+  setAt(index, value) {
+    super.setAt(index, value)
+    this.vertices[index - 1].vertex = [Number(value.locH), Number(value.locV)]
+    setVertexList(this.member, this.member.vertexList)
+  }
+}
+
+// Points may come in as lists:
+function getCoordinates(point) {
+  return Array.from(point.getValues?.() ?? point, Number)
 }

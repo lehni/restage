@@ -545,8 +545,18 @@ class Parser {
 
   parseArguments() {
     this.expectOperator('(')
-    const args = this.isOperator(')') ? [] : this.parseExpressions()
-    this.expectOperator(')')
+    const args = []
+    if (!this.acceptOperator(')')) {
+      do {
+        // Director passes empty arguments as void, as in `f(a, )`:
+        args.push(
+          this.isOperator(',') || this.isOperator(')')
+            ? { type: 'Constant', name: 'void', line: this.token.line }
+            : this.parseExpression()
+        )
+      } while (this.acceptOperator(','))
+      this.expectOperator(')')
+    }
     return args
   }
 

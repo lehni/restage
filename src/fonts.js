@@ -1,7 +1,6 @@
 // Director embeds fonts as PFR1 (Bitstream's Portable Font Resource) in the
 // XMED child of font Xtra members. We read the font's bitmap strikes, which
-// Director draws when the text's size matches one. The outline glyphs use a
-// PFR1 encoding we don't decode yet.
+// Director draws when the text's size matches one, and its outline glyphs.
 
 import { getView } from './bytes.js'
 
@@ -38,12 +37,19 @@ export function readFont(bytes) {
       reader.offset = end
     }
   }
-  reader.offset += reader.read(3)
-  reader.offset += reader.read(1) * 2 + 6
-  // 4. The characters' set widths, delta-encoded in PFR1: a flag byte holds
-  // two bits each for the code, width, size and offset fields:
-  const widths = new Map()
+  // NOTE: Read sizes before adding them, as `+=` takes the offset first:
+  const auxSize = reader.read(3)
+  reader.offset += auxSize
+  const blueCount = reader.read(1)
+  reader.offset += blueCount * 2 + 6
+  // 4. The characters' set widths and outline glyphs, delta-encoded in PFR1:
+  // a flag byte holds two bits each for the code, width, size and offset
+  // fields. Offsets continue from the previous glyph unless given:
+  const glyphs = new Map()
+  const gps = bytes.subarray(glyphsOffset)
   let code = -1
+  let size = 0
+  let offset = 0
   for (let count = reader.read(2); count > 0; count--) {
     const flags = reader.read(1)
     const codeMode = flags & 0x03
@@ -57,13 +63,24 @@ export function readFont(bytes) {
           : widthMode === 3
             ? reader.readSigned(2)
             : width
-    reader.offset += ((flags >> 4) & 0x03) === 3 ? 2 : 1
-    reader.offset += flags >> 6
-    widths.set(code, width)
+    const sizeMode = (flags >> 4) & 0x03
+    offset += size
+    size = sizeMode === 3 ? reader.read(2) : reader.read(1) + sizeMode * 256
+    const offsetMode = flags >> 6
+    offset =
+      offsetMode === 1
+        ? offset + reader.read(1)
+        : offsetMode > 1
+          ? reader.read(offsetMode)
+          : offset
+    glyphs.set(code, {
+      width: width * resolution / metricsResolution,
+      commands: size > 1 ? readOutline(gps, offset, size) : []
+    })
   }
   // 5. The bitmap characters of each strike, after the physical font:
-  const getGlyphs = strike => {
-    const glyphs = new Map()
+  const getBitmaps = strike => {
+    const bitmaps = new Map()
     reader.offset = physicalFontOffset + physicalFontSize + strike.offset
     for (let i = 0; i < strike.count; i++) {
       const code = reader.read(strike.codeSize)
@@ -71,17 +88,18 @@ export function readFont(bytes) {
       const offset = reader.read(strike.offsetSize)
       const next = reader.offset
       reader.offset = glyphsOffset + offset
-      const advance = widths.get(code) * strike.size / metricsResolution
-      glyphs.set(code, readGlyph(reader, Math.round(advance)))
+      const advance = glyphs.get(code).width * strike.size / resolution
+      bitmaps.set(code, readGlyph(reader, Math.round(advance)))
       reader.offset = next
     }
-    return glyphs
+    return bitmaps
   }
   return {
     unitsPerEm: resolution,
     ascent: yMax,
     descent: -yMin,
-    strikes: new Map(strikes.map(strike => [strike.size, getGlyphs(strike)]))
+    glyphs,
+    strikes: new Map(strikes.map(strike => [strike.size, getBitmaps(strike)]))
   }
 }
 
@@ -180,6 +198,309 @@ function readPixels(reader, count, format) {
     }
   }
   return pixels
+}
+
+// An outline glyph, in the font's units with y up: a list of contours, each a
+// move followed by lines and cubic curves, closed implicitly. Compound glyphs
+// place other glyph programs, scaled in 1/4096 and offset:
+function readOutline(gps, offset, size) {
+  const reader = createReader(gps.subarray(offset, offset + size))
+  const flags = reader.read(1)
+  if (flags & 0x80) {
+    if (flags & 0x40) {
+      for (let count = reader.read(1); count > 0; count--) {
+        const size = reader.read(1)
+        reader.offset += size + 1
+      }
+    }
+    // Each component's format packs the x and y transforms and how its glyph
+    // program is found, as x + 6 * y + 36 * location. Locations count back
+    // from the compound glyph, moving the base with each sized one:
+    const readTransform = format => {
+      const scale = format === 3 || format === 4 ? reader.read(2) / 4096 : 1
+      const delta =
+        format === 1 || format === 3
+          ? reader.readSigned(1)
+          : format === 2 || format === 4
+            ? reader.readSigned(2)
+            : 0
+      return value => value * scale + delta
+    }
+    const commands = []
+    let base = offset
+    for (let count = flags & 0x3f; count > 0; count--) {
+      const format = reader.read(1)
+      const transformX = readTransform(format % 6)
+      const transformY = readTransform(Math.floor(format / 6) % 6)
+      const location = Math.floor(format / 36)
+      let componentOffset
+      let componentSize
+      if (location < 3) {
+        componentSize =
+          location === 2 ? reader.read(2) : reader.read(1) + location * 256
+        base -= componentSize
+        componentOffset = base
+      } else if (location < 5) {
+        const value = reader.read(3)
+        componentSize = value >> 15
+        componentOffset =
+          location === 3 ? base - (value & 0x7fff) : value & 0x7fff
+      } else {
+        throw new Error(`Unsupported glyph component format: '${format}'.`)
+      }
+      for (const [type, ...values] of readOutline(
+        gps,
+        componentOffset,
+        componentSize
+      )) {
+        commands.push([
+          type,
+          ...values.map((value, i) =>
+            i % 2 ? transformY(value) : transformX(value)
+          )
+        ])
+      }
+    }
+    return commands
+  }
+  return readSimpleOutline(reader, flags)
+}
+
+// Simple glyphs list their control values, the x and y coordinates the
+// outline mostly moves between, delta-coded in 8 or 12 bits. The outline
+// follows as nibble-coded commands, reading the next nibble or byte, which may
+// span two bytes:
+function readSimpleOutline(reader, flags) {
+  const { bytes } = reader
+  let isHalf = false
+  const readNibble = () => {
+    isHalf = !isHalf
+    return isHalf ? bytes[reader.offset] >> 4 : bytes[reader.offset++] & 0x0f
+  }
+  const readByte = () =>
+    isHalf
+      ? ((bytes[reader.offset++] & 0x0f) << 4) | (bytes[reader.offset] >> 4)
+      : bytes[reader.offset++]
+  const readSignedByte = () => toSigned(readByte(), 8)
+  // 1. The control values:
+  const countMode = flags & 0x03
+  let xCount = 0
+  let yCount = 0
+  if (countMode === 1) {
+    const counts = reader.read(1)
+    xCount = counts & 0x0f
+    yCount = counts >> 4
+  } else if (countMode > 1) {
+    xCount = reader.read(1)
+    yCount = reader.read(1)
+  }
+  let longFlags = 0
+  let longFlagCount = 0
+  const readValues = (count, isFirstLong) => {
+    const values = []
+    let value = 0
+    for (let i = 0; i < count; i++) {
+      // Without a flag per value, all but the first are 8 bits:
+      let isLong = isFirstLong
+      if (i > 0) {
+        if (flags & 0x40) {
+          if (!longFlagCount) {
+            longFlags = readNibble()
+            longFlagCount = 4
+          }
+          isLong = longFlags & 1
+          longFlags >>= 1
+          longFlagCount--
+        } else {
+          isLong = false
+        }
+      }
+      value += !isLong
+        ? readByte()
+        : countMode === 3
+          ? readSignedByte() * 256 + readByte()
+          : isHalf
+            ? toSigned(readNibble(), 4) * 256 + readByte()
+            : readSignedByte() * 16 + readNibble()
+      values.push(value)
+    }
+    return values
+  }
+  const xs = readValues(xCount, flags & 0x10)
+  const ys = readValues(yCount, flags & 0x20)
+  if (isHalf) {
+    reader.offset++
+    isHalf = false
+  }
+  if (flags & 0x08) {
+    for (let count = reader.read(1); count > 0; count--) {
+      const size = reader.read(1)
+      reader.offset += size + 1
+    }
+  }
+  // 2. The outline. Coordinates step through the control values, from the
+  // pen in a direction, or towards where the pen last moved:
+  let x = 0
+  let y = 0
+  let previousX = 0
+  let previousY = 0
+  const stepControl = (values, value, previous, direction) => {
+    direction ||= Math.sign(value - previous)
+    if (values.length && direction) {
+      if (direction > 0) {
+        const index = values.findIndex(control => control > value)
+        if (index >= 0) {
+          value = values[Math.min(index + direction - 1, values.length - 1)]
+        }
+      } else {
+        const index = values.findLastIndex(control => control < value)
+        if (index >= 0) {
+          value = values[Math.max(index + direction + 1, 0)]
+        }
+      }
+    }
+    return value
+  }
+  // Each coordinate is unchanged, a nibble delta, a byte that steps through
+  // the control values or moves, or a 12 or 16 bit delta:
+  const readCoordinate = (mode, values, value, previous) => {
+    if (mode === 1) {
+      return value + readNibble() - 8
+    } else if (mode === 2) {
+      const delta = readSignedByte()
+      return delta >= -8 && delta < 8
+        ? stepControl(values, value, previous, delta >= 0 ? delta + 1 : delta)
+        : value + delta
+    } else {
+      return value + readLongDelta()
+    }
+  }
+  const readLongDelta = () => {
+    const delta = readSignedByte() * 16 + readNibble()
+    return delta >= -128 && delta < 128 ? delta * 256 + readByte() : delta
+  }
+  // Read a point in two bits each for x and y, from the pen, moving it:
+  const readPoint = (mode, point) => {
+    if (mode & 0x03) {
+      point[0] = readCoordinate(mode & 0x03, xs, x, previousX)
+    }
+    previousX = x
+    x = point[0]
+    if (mode & 0x0c) {
+      point[1] = readCoordinate(mode >> 2, ys, y, previousY)
+    }
+    previousY = y
+    y = point[1]
+    return point
+  }
+  const lineTo = (toX, toY) => {
+    previousX = x
+    previousY = y
+    x = toX
+    y = toY
+    commands.push(['L', x, y])
+  }
+  const commands = []
+  const end = bytes.length - 1
+  while (reader.offset < end || (reader.offset === end && !isHalf)) {
+    // The outline starts with a move without its command:
+    const command = commands.length > 0 ? readNibble() : 6
+    if (command === 0) {
+      // A step through the control values, in y with bit 8:
+      const step = readNibble()
+      const direction = step & 0x04 ? (step & 0x07) - 8 : (step & 0x07) + 1
+      if (step & 0x08) {
+        lineTo(x, stepControl(ys, y, previousY, direction))
+      } else {
+        lineTo(stepControl(xs, x, previousX, direction), y)
+      }
+    } else if (command < 5) {
+      // Horizontal and vertical lines, by a byte or a long delta:
+      const delta = command < 3 ? readSignedByte() : readLongDelta()
+      if (command % 2) {
+        lineTo(x + delta, y)
+      } else {
+        lineTo(x, y + delta)
+      }
+    } else if (command < 7) {
+      readPoint(readNibble(), [x, y])
+      commands.push([command === 6 ? 'M' : 'L', x, y])
+    } else {
+      commands.push(['C', ...readCurve(command)])
+    }
+  }
+  // Curves give the modes of their three points in a nibble each, from tables
+  // or bytes. Their points start at the pen, horizontal then vertical, the
+  // other way round, or continuing the last move smoothly:
+  function readCurve(command) {
+    const modes = [
+      () => 0x8a2,
+      () => 0x2a8,
+      () => horizontalCurveModes[readNibble()],
+      () => verticalCurveModes[readNibble()],
+      () => expandHorizontalCurveModes(readByte()),
+      () => readByte() * 4,
+      () => curveModes[readNibble()],
+      () => expandCurveModes(readByte()),
+      () => (readNibble() << 8) + readByte()
+    ][command - 7]()
+    const isHorizontal = command === 7 || command === 9 || command === 11
+    const isVertical = command === 8 || command === 10 || command === 12
+    const point1 = readPoint(
+      modes & 0x0f,
+      isHorizontal || isVertical
+        ? [x, y]
+        : [2 * x - previousX, 2 * y - previousY]
+    )
+    const point2 = readPoint(
+      (modes >> 4) & 0x0f,
+      isHorizontal
+        ? [stepControl(xs, x, previousX), y]
+        : isVertical
+          ? [x, stepControl(ys, y, previousY)]
+          : [x, y]
+    )
+    const point3 = readPoint(
+      modes >> 8,
+      isHorizontal
+        ? [x, stepControl(ys, y, previousY)]
+        : isVertical
+          ? [stepControl(xs, x, previousX), y]
+          : [x, y]
+    )
+    return [...point1, ...point2, ...point3]
+  }
+  return commands
+}
+
+// The point modes of curves, by the nibble that follows their command:
+const horizontalCurveModes = [
+  0x451, 0x452, 0x461, 0x462, 0x491, 0x492, 0x4a1, 0x4a2, 0x851, 0x852, 0x861,
+  0x862, 0x891, 0x892, 0x8a1, 0x8a2
+]
+const verticalCurveModes = [
+  0x154, 0x158, 0x164, 0x168, 0x194, 0x198, 0x1a4, 0x1a8, 0x254, 0x258, 0x264,
+  0x268, 0x294, 0x298, 0x2a4, 0x2a8
+]
+const curveModes = [
+  0xfff, 0x3aa, 0xcaa, 0xaa3, 0xaac, 0xaaa, 0x2aa, 0x8aa, 0xaa2, 0xaa8, 0x0aa,
+  0x555, 0x155, 0x455, 0x551, 0x554
+]
+const pointModes = [1, 2, 4, 5, 6, 8, 9, 10]
+const lineModes = [5, 6, 9, 10]
+
+// A byte holds a horizontal curve's modes in 2, 4 and 2 bits:
+function expandHorizontalCurveModes(byte) {
+  return (byte & 0x03) + 4 * (byte & 0x3c) + 16 * (byte & 0xc0)
+}
+
+// A byte picks a curve's three modes from tables, in 3, 2 and 3 bits:
+function expandCurveModes(byte) {
+  return (
+    pointModes[byte & 0x07] +
+    16 * lineModes[(byte >> 3) & 0x03] +
+    256 * pointModes[byte >> 5]
+  )
 }
 
 function createReader(bytes) {

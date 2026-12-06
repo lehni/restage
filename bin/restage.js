@@ -22,13 +22,13 @@ if (command === 'export' && file) {
   // Write a copy of the movie with the named members of another one:
   const [from, out, ...names] = options
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
-  writeFileSync(out, copyMembers(readMovie(file), readMovie(from), names))
+  writeFileSync(out, await copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
 } else if (command === 'replace-text' && options.length === 4) {
   // Write a copy of the movie with text replaced in a script's source:
   const [out, name, text, replacement] = options
   const movie = new Movie(new Uint8Array(readFileSync(file)))
-  writeFileSync(out, replaceText(movie, name, text, replacement))
+  writeFileSync(out, await replaceText(movie, name, text, replacement))
   console.log(`Replaced '${text}' in ${name} into ${out}`)
 } else if (
   command === 'replace-asset' &&
@@ -40,7 +40,7 @@ if (command === 'export' && file) {
   let bytes = new Uint8Array(readFileSync(file))
   for (let i = 0; i < pairs.length; i += 2) {
     const asset = new Uint8Array(readFileSync(pairs[i + 1]))
-    bytes = replaceAsset(new Movie(bytes), pairs[i], asset)
+    bytes = await replaceAsset(new Movie(bytes), pairs[i], asset)
   }
   writeFileSync(out, bytes)
   console.log(`Replaced ${pairs.length / 2} members into ${out}`)
@@ -50,23 +50,35 @@ if (command === 'export' && file) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const contentTypes = { '.html': 'text/html', '.js': 'text/javascript' }
   const port = +(getOption('-p') ?? 8080)
+  // The page's settings, which go into its URL: the zoom, and the servers
+  // of hosts the movie names, as -n <host>=<server>:
+  const settings = new URLSearchParams([
+    ...(getOption('-z') ? [['zoom', getOption('-z')]] : []),
+    ...options
+      .filter((option, index) => options[index - 1] === '-n')
+      .map(host => ['host', host])
+  ])
   const server = createServer((request, response) => {
     try {
-      const path = normalize(
-        decodeURIComponent(new URL(request.url, 'http://localhost').pathname)
-      )
-      const target =
-        path === '/'
-          ? join(root, 'player/index.html')
-          : path === '/movie.dir'
-            ? file
-            : /^\/(src|player)\//.test(path)
-              ? join(root, path)
-              : null
-      const data = readFileSync(target)
-      const type = contentTypes[extname(target)] ?? 'application/octet-stream'
-      response.writeHead(200, { 'Content-Type': type })
-      response.end(data)
+      const url = new URL(request.url, 'http://localhost')
+      const path = normalize(decodeURIComponent(url.pathname))
+      if (path === '/' && settings.size > 0 && !url.search) {
+        response.writeHead(302, { Location: `/?${settings}` })
+        response.end()
+      } else {
+        const target =
+          path === '/'
+            ? join(root, 'player/index.html')
+            : path === '/movie.dir'
+              ? file
+              : /^\/(src|player)\//.test(path)
+                ? join(root, path)
+                : null
+        const data = readFileSync(target)
+        const type = contentTypes[extname(target)] ?? 'application/octet-stream'
+        response.writeHead(200, { 'Content-Type': type })
+        response.end(data)
+      }
     } catch {
       response.writeHead(404)
       response.end()
@@ -78,7 +90,7 @@ if (command === 'export' && file) {
 } else {
   console.error(
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
-    '       restage play <movie.dir> [-p <port>]\n' +
+    '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
     '       restage replace-text <movie.dir> <out.dir> <member> <text> <replacement>\n' +
     '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…'

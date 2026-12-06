@@ -65,31 +65,45 @@ const builtInSpellings = new Map(
 // Compile a movie's scripts together, as spellings and handlers span the
 // movie: `setPos` and `SetPos` call the same handler.
 export function compileScripts(scripts) {
-  const parsed = scripts.map(script => ({
-    ...script,
-    ast: parseScript(script.source)
-  }))
-  const names = new Names()
-  const movieHandlers = new Set()
-  for (const { scriptType, ast } of parsed) {
-    for (const handler of ast.handlers) {
-      names.spell(handler.name)
-      if (scriptType === 'movie') {
-        movieHandlers.add(handler.name.toLowerCase())
+  const compiler = new MovieCompiler(scripts)
+  return compiler.scripts.map(script => compiler.compile(script))
+}
+
+// What a movie's scripts know of each other, kept to compile Lingo that comes
+// later, as `do` runs it:
+export class MovieCompiler {
+  constructor(scripts) {
+    this.scripts = scripts.map(script => ({
+      ...script,
+      ast: parseScript(script.source)
+    }))
+    this.names = new Names()
+    this.movieHandlers = new Set()
+    for (const { scriptType, ast } of this.scripts) {
+      for (const handler of ast.handlers) {
+        this.names.spell(handler.name)
+        if (scriptType === 'movie') {
+          this.movieHandlers.add(handler.name.toLowerCase())
+        }
+      }
+      for (const name of [...ast.properties, ...ast.globals]) {
+        this.names.spell(name)
       }
     }
-    for (const name of [...ast.properties, ...ast.globals]) {
-      names.spell(name)
-    }
+    this.pausing = findPausingHandlers(this.scripts)
   }
-  const pausing = findPausingHandlers(parsed)
-  return parsed.map(script => {
-    // The first pass finds the environment names the module uses, which the
-    // second keeps apart from its locals:
+
+  // The first pass finds the environment names the module uses, which the
+  // second keeps apart from its locals:
+  compile(script) {
+    const { names, movieHandlers, pausing } = this
+    const parsed = script.ast
+      ? script
+      : { ...script, ast: parseScript(script.source) }
     const options = { names, movieHandlers, pausing }
-    const { uses } = new ScriptCompiler(script, options, []).compile()
-    return new ScriptCompiler(script, options, uses).compile()
-  })
+    const { uses } = new ScriptCompiler(parsed, options, []).compile()
+    return new ScriptCompiler(parsed, options, uses).compile()
+  }
 }
 
 // Input a loop can wait for: Director keeps drawing and reading the mouse
@@ -477,6 +491,14 @@ class ScriptCompiler {
       }, ${this.compileExpression(target.index)}, ${value})`
     } else if (type === 'Chunk') {
       return this.compileChunkUpdate('putInto', target, value)
+    } else if (type === 'Property' && target.object.type === 'Chunk') {
+      // `member.line[2].color = c` styles a chunk of the member's text:
+      const { object } = target.object
+      return `${this.use('setChunkProperty')}(${
+        this.compileExpression(object)
+      }, ${
+        this.compileChunkRange(target.object)
+      }, '${this.names.spell(target.name)}', ${value})`
     } else if (
       type === 'Identifier' ||
       type === 'Property' ||
@@ -499,18 +521,20 @@ class ScriptCompiler {
       args.push(value)
     }
     if (isChunk) {
-      const { kind, index, end } = target
-      args.push(
-        `['${kind}', ${
-          [index, end]
-            .filter(Boolean)
-            .map(node => this.compileExpression(node))
-            .join(', ')
-        }]`
-      )
+      args.push(this.compileChunkRange(target))
     }
     const call = `${this.use(name)}(${args.join(', ')})`
     return isAssignable(object) ? `${base} = ${call}` : call
+  }
+
+  // A chunk's kind and range, as `['line', 2]`:
+  compileChunkRange({ kind, index, end }) {
+    return `['${kind}', ${
+      [index, end]
+        .filter(Boolean)
+        .map(node => this.compileExpression(node))
+        .join(', ')
+    }]`
   }
 
   compilePut({ value, position, target }) {
@@ -637,8 +661,9 @@ class ScriptCompiler {
       return this.compileUnary(node)
     } else if (type === 'Property') {
       const object = this.compileExpression(node.object)
+      // Lingo counts chunks by their plural names too, as in `s.items.count`:
       const kind = node.name.toLowerCase()
-      return chunkKinds.includes(kind) && !isTarget
+      return chunkKinds.includes(kind.replace(/s$/, '')) && !isTarget
         ? `${this.use('chunks')}(${object}, '${kind}')`
         : `${object}.${this.names.spell(node.name)}`
     } else if (type === 'Index') {

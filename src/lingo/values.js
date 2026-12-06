@@ -268,6 +268,18 @@ export class Point {
   }
 }
 
+// Dates are days, with the seconds since midnight to set:
+export class LingoDate {
+  static ilk = 'date'
+
+  constructor(year, month, day) {
+    this.year = year
+    this.month = month
+    this.day = day
+    this.seconds = 0
+  }
+}
+
 export class Rect {
   static ilk = 'rect'
 
@@ -368,6 +380,69 @@ export class Color {
   }
 }
 
+// Images hold RGBA pixels. copyPixels() scales with the nearest pixels and
+// copies only where both rects overlap their images:
+export class LingoImage {
+  static ilk = 'image'
+
+  constructor(width, height, depth, rgba) {
+    this.width = width
+    this.height = height
+    this.depth = depth
+    this.rgba = rgba ?? new Uint8ClampedArray(width * height * 4).fill(255)
+  }
+
+  get rect() {
+    return new Rect(0, 0, this.width, this.height)
+  }
+
+  getPixel(x, y) {
+    const offset = (y * this.width + x) * 4
+    const [red, green, blue] = this.rgba.subarray(offset, offset + 3)
+    return new Color(red, green, blue)
+  }
+
+  copyPixels(source, destRect, sourceRect) {
+    const scaleX = sourceRect.width / destRect.width
+    const scaleY = sourceRect.height / destRect.height
+    const left = Math.max(destRect.left, 0)
+    const top = Math.max(destRect.top, 0)
+    const right = Math.min(destRect.right, this.width)
+    const bottom = Math.min(destRect.bottom, this.height)
+    for (let y = top; y < bottom; y++) {
+      const sourceY = Math.floor(
+        sourceRect.top + (y - destRect.top + 0.5) * scaleY
+      )
+      for (let x = left; x < right; x++) {
+        const sourceX = Math.floor(
+          sourceRect.left + (x - destRect.left + 0.5) * scaleX
+        )
+        if (
+          sourceX >= 0 &&
+          sourceX < source.width &&
+          sourceY >= 0 &&
+          sourceY < source.height
+        ) {
+          const offset = (sourceY * source.width + sourceX) * 4
+          this.rgba.set(
+            source.rgba.subarray(offset, offset + 4),
+            (y * this.width + x) * 4
+          )
+        }
+      }
+    }
+  }
+
+  duplicate() {
+    return new LingoImage(
+      this.width,
+      this.height,
+      this.depth,
+      this.rgba.slice()
+    )
+  }
+}
+
 // Constructors
 
 export function list(...items) {
@@ -384,6 +459,15 @@ export function propList(...entries) {
 
 export function point(locH, locV) {
   return new Point(locH, locV)
+}
+
+export function date(year, month, day) {
+  return new LingoDate(year, month, day)
+}
+
+// New images are white:
+export function image(width, height, depth = 32) {
+  return new LingoImage(width, height, depth)
 }
 
 export function rect(...values) {
@@ -416,9 +500,9 @@ export function float(value) {
   return new LingoFloat(toNumber(value))
 }
 
-// Lingo rounds to the nearest integer, halves away from zero:
+// Lingo rounds to the nearest integer, halves away from zero, and keeps VOID:
 export function integer(value) {
-  const number = toNumber(value)
+  const number = value === undefined ? NaN : toNumber(value)
   return Number.isNaN(number)
     ? undefined
     : Math.sign(number) * Math.round(Math.abs(number))
@@ -669,7 +753,7 @@ export function chunk(value, kind, index, end = index) {
 export function chunks(value, kind) {
   return value instanceof PropList
     ? value.getaProp(symbol(kind))
-    : { count: getSpans(getText(value), kind).length }
+    : { count: getSpans(getText(value), kind.replace(/s$/, '')).length }
 }
 
 export function putInto(target, value, [kind, index, end] = []) {
@@ -688,6 +772,18 @@ export function putBefore(target, value, [kind, index, end] = []) {
   return kind
     ? replaceChunk(target, kind, index, end, text => string(value) + text)
     : setText(target, string(value) + getText(target))
+}
+
+export function setChunkProperty(
+  member,
+  [kind, index, end = index],
+  name,
+  value
+) {
+  const [first, last] = getSpanRange(getSpans(member.text, kind), index, end)
+  if (first && last) {
+    member.setChunkProperty(first.start, last.end, name, value)
+  }
 }
 
 // Deleting an item or a line takes its delimiter along:

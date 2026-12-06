@@ -73,6 +73,100 @@ test('takes vertices as lists', () => {
   assert.deepEqual(member.vertexList[0].getProp(symbol('vertex')), point(1, 2))
 })
 
+test('adds vertices', () => {
+  // As Vectorama's pen draws:
+  const { member } = createShape()
+  member.vertexList = getSquare(0, 10)
+  member.addVertex(2, point(5, 0))
+  member.addVertex(6, point(0, 5), point(1, 0), point(-1, 0))
+  assert.deepEqual(
+    [...member.vertexList].map(vertex => vertex.getProp(symbol('vertex'))),
+    [
+      point(0, 0),
+      point(5, 0),
+      point(10, 0),
+      point(10, 10),
+      point(0, 10),
+      point(0, 5)
+    ]
+  )
+  assert.deepEqual(
+    member.vertexList[5].getProp(symbol('handle2')),
+    point(-1, 0)
+  )
+})
+
+test('places the origin on the reg point vertex once it is there', () => {
+  // Vectorama's pen empties its shape, then adds the vertices it draws:
+  const { member } = createShape()
+  member.vertexList = getSquare(0, 10)
+  member.regPointVertex = 1
+  member.vertexList = list()
+  member.addVertex(1, point(5, 6))
+  assert.deepEqual(member.member.origin, [5, 6])
+})
+
+test('switches between the reg point vertex and the centre', () => {
+  // As Vectorama moves the reg point of drawings to add curves:
+  const { member } = createShape()
+  member.vertexList = getSquare(0, 10)
+  member.regPointVertex = 2
+  assert.deepEqual(member.member.origin, [10, 0])
+  member.centerRegPoint = true
+  assert.deepEqual(
+    [member.member.origin, member.regPointVertex],
+    [[5, 5], 0]
+  )
+  member.regPointVertex = 2
+  assert.deepEqual(
+    [member.member.origin, member.centerRegPoint],
+    [[10, 0], false]
+  )
+  member.regPoint = point(1, 1)
+  assert.equal(member.regPointVertex, 0)
+})
+
+test('takes curves apart at newCurve', () => {
+  const { member } = createShape()
+  const newCurve = list(symbol('newCurve'))
+  member.vertexList = list(...getSquare(0, 10), newCurve, ...getSquare(20, 30))
+  assert.equal(member.vertexList.length, 9)
+  assert.deepEqual(member.vertexList[4], newCurve)
+  member.closed = true
+  assert.equal(
+    getShapePath(member.member),
+    'M 0 0 C 0 0 10 0 10 0 C 10 0 10 10 10 10 C 10 10 0 10 0 10 ' +
+    'C 0 10 0 0 0 0 Z ' +
+    'M 20 20 C 20 20 30 20 30 20 C 30 20 30 30 30 30 C 30 30 20 30 20 30 ' +
+    'C 20 30 20 20 20 20 Z'
+  )
+  assert.equal(member.width, 32)
+})
+
+test('moves the vertices of curves', () => {
+  const { member } = createShape()
+  const newCurve = list(symbol('newCurve'))
+  member.vertexList = list(...getSquare(0, 10), newCurve, ...getSquare(20, 30))
+  const vertices = member.curve.getAt(2).vertex
+  assert.deepEqual(vertices.getAt(2), point(30, 20))
+  vertices.setAt(2, point(50, 20))
+  assert.deepEqual(
+    member.vertexList.getAt(7).getProp(symbol('vertex')),
+    point(50, 20)
+  )
+  assert.equal(member.width, 52)
+})
+
+test('places the origin at a vertex', () => {
+  const { member } = createShape()
+  member.vertexList = getSquare(0, 10)
+  member.regPointVertex = 2
+  assert.equal(member.regPointVertex, 2)
+  member.curve.getAt(1).vertex.setAt(2, point(20, 0))
+  // The box grows by a pixel around the vertices:
+  assert.deepEqual(member.regPoint, point(21, 1))
+})
+
 test('draws curves from handles', () => {
   const vertexList = [
     { vertex: [0, 0], handle1: [10, 0] },

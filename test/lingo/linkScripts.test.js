@@ -104,6 +104,10 @@ function linkShapes() {
         '',
         'on getSelf me',
         '  return me',
+        'end',
+        '',
+        'on describeArea me',
+        '  return pName && me.area()',
         'end'
       ]
     ],
@@ -135,10 +139,12 @@ test('calls inherited handlers', async () => {
   assert.ok('describe' in square)
 })
 
-test('runs inherited handlers on the ancestor', async () => {
+test('runs inherited handlers with the child as me', async () => {
   const { lingo, scripts } = await linkShapes()
   const square = lingo.newObject(scripts.square)
-  assert.equal(square.getSelf(), square.ancestor)
+  assert.equal(square.getSelf(), square)
+  // So the ancestor reaches the child's handlers, and its own properties:
+  assert.equal(square.describeArea(), 'square 4')
 })
 
 test('writes undeclared properties to the ancestor', async () => {

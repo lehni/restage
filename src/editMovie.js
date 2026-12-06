@@ -10,7 +10,7 @@ const flashXtraId = new Uint8Array([
 
 // Copy cast members by name from one movie into another. Slots, owners and
 // everything else stay as they were.
-export function copyMembers(target, source, names) {
+export async function copyMembers(target, source, names) {
   const { container } = target
   if (container.isLittleEndian === source.container.isLittleEndian) {
     // Each member's CASt, and its children (bitmap data, thumbnail, text…)
@@ -44,7 +44,7 @@ export function copyMembers(target, source, names) {
 // Replace text in the source of a script member. The player compiles scripts
 // from their source, but Director runs their compiled code, which stays as
 // it was.
-export function replaceText(movie, name, text, replacement) {
+export async function replaceText(movie, name, text, replacement) {
   const { container } = movie
   const { index } = getMember(movie, name)
   const payload = container.getPayload(index)
@@ -62,7 +62,7 @@ export function replaceText(movie, name, text, replacement) {
 
 // Replace the media of a bitmap or Flash member with a Flash movie, keeping
 // its name, slot and registration point. A bitmap becomes a Flash member.
-export function replaceAsset(movie, name, asset) {
+export async function replaceAsset(movie, name, asset) {
   const { container } = movie
   const { index, regPoint } = getMember(movie, name)
   const media = container

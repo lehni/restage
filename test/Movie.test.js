@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
-import { corpus, readMovie } from './corpus.js'
+import { parseScript } from '../src/lingo/parse.js'
+import {
+  corpus,
+  historyShockwave,
+  playgroundShockwave,
+  readMovie
+} from './corpus.js'
 
 const movies = {}
 
@@ -119,11 +126,13 @@ test('RIFX matches XFIR', () => {
     movie.members.map(({ index, raw, swf, ...member }) =>
       member.xtraName === 'text' ? { name: member.name } : member
     )
+  // The re-saves record the version of Director that saved them:
+  const getConfig = ({ config: { directorVersion, ...config } }) => config
   for (const [rifx, xfir] of [
     ['legoMx2004', 'legoProjector'],
     ['rubikMx2004', 'rubik']
   ]) {
-    assert.deepEqual(getMovie(rifx).config, getMovie(xfir).config)
+    assert.deepEqual(getConfig(getMovie(rifx)), getConfig(getMovie(xfir)))
     assert.deepEqual(getMembers(getMovie(rifx)), getMembers(getMovie(xfir)))
   }
 })
@@ -145,6 +154,20 @@ test('decodes every member', () => {
   }
 })
 
+test('decodes sounds as their samples', () => {
+  const movie = new Movie(readMovie('playground'))
+  const sound = movie.members.find(member => member.name === 'sound delete')
+  const { sampleRate, sampleSize, channelCount, samples } = sound
+  assert.deepEqual([sampleRate, sampleSize, channelCount], [44100, 16, 1])
+  assert.equal(samples.length, 1)
+  assert.equal(samples[0].length, 1411)
+  // 16-bit big-endian, 0x7444 and 0x6ad6 first:
+  assert.deepEqual(
+    [...samples[0].slice(0, 2)],
+    [0x7444 / 32768, 0x6ad6 / 32768]
+  )
+})
+
 test('reads text as MacRoman', () => {
   const getSources = key =>
     getMovie(key)
@@ -164,4 +187,47 @@ test('reads text as MacRoman', () => {
 test('reads the frame rate', () => {
   assert.equal(new Movie(readMovie('legoProjector')).config.frameRate, 100)
   assert.equal(new Movie(readMovie('playground')).config.frameRate, 60)
+})
+
+test('leaves out what Shockwave movies drop, as thumbnails', () => {
+  const { container } = new Movie(
+    new Uint8Array(readFileSync(playgroundShockwave))
+  )
+  for (const children of container.childrenByOwner.values()) {
+    for (const { index } of children) {
+      assert.ok(container.resources[index], index)
+    }
+  }
+})
+
+test('decompiles the scripts of Shockwave movies', () => {
+  // The published history is older than its source, which added to some
+  // handlers since, so they only share their names:
+  const getHandlerNames = ({ source }) =>
+    parseScript(source).handlers.map(({ name }) => name.toLowerCase())
+  const movie = new Movie(new Uint8Array(readFileSync(historyShockwave)))
+  const scripts = getMovie('history').members.filter(
+    ({ type }) => type === 'script'
+  )
+  for (const script of scripts) {
+    const member = movie.members.find(({ name }) => name === script.name)
+    assert.deepEqual(getHandlerNames(member), getHandlerNames(script))
+  }
+})
+
+test('reads Shockwave movies', () => {
+  const movie = new Movie(new Uint8Array(readFileSync(historyShockwave)))
+  const getNames = ({ members }) =>
+    members.map(({ name, type }) => [name, type])
+  assert.deepEqual(getNames(movie), getNames(getMovie('history')))
+})
+
+test('reads the compressed sounds of Shockwave movies', () => {
+  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const sounds = movie.members.filter(({ type }) => type === 'sound')
+  assert.equal(sounds.length, 4)
+  for (const { mp3 } of sounds) {
+    // Each starts with an MPEG-1 Layer III frame:
+    assert.deepEqual([...mp3.subarray(0, 2)], [0xff, 0xfb])
+  }
 })

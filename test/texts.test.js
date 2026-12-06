@@ -1,12 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getCharLoc, layoutText } from '../src/texts.js'
+import { Movie } from '../src/Movie.js'
+import { readMovie } from './corpus.js'
 
-// A font with a 9 pixel strike whose glyphs are as wide as their code says:
+// A font with a 9 pixel strike whose glyphs are as wide as their code says,
+// and outline glyphs for other sizes, 8, 12 and 4 pixels wide at 16:
 const font = {
   unitsPerEm: 2048,
   ascent: 2048,
   descent: 512,
+  glyphs: new Map([
+    [97, { width: 1024, commands: [] }],
+    [98, { width: 1536, commands: [] }],
+    [32, { width: 512, commands: [] }]
+  ]),
   strikes: new Map([
     [
       9,
@@ -25,15 +33,26 @@ const style = { font: 'Mono *', size: 9, color: [0, 0, 0] }
 
 const getFont = name => (name === 'Mono *' ? font : null)
 
-function createMember(text, format = {}) {
+// Members with one paragraph format, unless they give their own:
+function createMember(text, { runs, paragraphs, rect, ...format } = {}) {
   return {
     text,
-    runs: [{ position: 0, ...style }],
+    runs: runs ?? [{ position: 0, ...style }],
+    paragraphs: paragraphs ?? [createParagraph(0, format)],
+    rect: rect ?? [0, 0, 100, 100]
+  }
+}
+
+function createParagraph(position, format = {}) {
+  return {
+    position,
     alignment: 'left',
     leftIndent: 0,
+    firstIndent: 0,
     fixedLineSpace: 0,
+    spaceBefore: 0,
+    spaceAfter: 0,
     tabs: [],
-    rect: [0, 0, 100, 100],
     ...format
   }
 }
@@ -70,7 +89,49 @@ test('indents lines and stops at tabs', () => {
   )
 })
 
-test('draws fonts without a matching strike as text', () => {
+test('starts paragraphs at their first indent', () => {
+  // As Vectorama's messages hang their sender left of the indent:
+  const { lines } = layout('»\ta\r»', {
+    leftIndent: 15,
+    firstIndent: -15,
+    tabs: [15]
+  })
+  assert.deepEqual(
+    lines.map(({ pieces }) => pieces.map(({ x }) => x)),
+    [[0, 15], [0]]
+  )
+  const { paragraphs } = new Movie(readMovie('playground')).members.find(
+    member => member.name === 'messages text'
+  )
+  assert.equal(paragraphs[0].firstIndent, -30)
+})
+
+test('lays out paragraphs in their own formats, spaced before and after', () => {
+  const { lines, height } = layout('a\ra\ra', {
+    paragraphs: [
+      // The text starts at the top, whatever space the first has before it,
+      // as Vectorama's menus with -3 before and 3 after show:
+      createParagraph(0, { spaceBefore: -3, spaceAfter: 2 }),
+      createParagraph(2, { spaceBefore: 7, leftIndent: 4 }),
+      createParagraph(4)
+    ]
+  })
+  assert.deepEqual(
+    lines.map(({ y, pieces }) => [y, pieces[0].x]),
+    [[9, 0], [29, 4], [40, 0]]
+  )
+  assert.equal(height, 42)
+  // As Vectorama's login window puts its instructions below its title:
+  const { text, paragraphs } = new Movie(readMovie('playground')).members.find(
+    member => member.name === 'login title'
+  )
+  assert.deepEqual(
+    paragraphs.map(({ position, spaceBefore }) => [position, spaceBefore]),
+    [[0, 0], [text.indexOf('please'), 7]]
+  )
+})
+
+test('draws fonts that are not embedded as text', () => {
   const { lines } = layout('ab', {
     runs: [{ position: 0, ...style, font: 'Arial' }]
   })
@@ -121,4 +182,31 @@ test('wraps lines at spaces', () => {
       [0, 4]
     ]
   )
+})
+
+test('lays out outline glyphs at sizes without a strike', () => {
+  const { lines } = layout('ab a', {
+    runs: [{ position: 0, ...style, size: 16 }]
+  })
+  assert.deepEqual(
+    lines[0].pieces.map(({ x, text, font, size }) => [x, text, font, size]),
+    [
+      [0, 'a', 'Mono *', 16],
+      [8, 'b', 'Mono *', 16],
+      [24, 'a', 'Mono *', 16]
+    ]
+  )
+  assert.equal(lines[0].width, 32)
+})
+
+test('aligns lines in the box', () => {
+  // The glyphs are 4 and 5 pixels wide, in a box 100 wide:
+  const getXs = alignment =>
+    layout('ab', { alignment }).lines.map(({ width, pieces }) => [
+      width,
+      pieces.map(({ x }) => x)
+    ])
+  assert.deepEqual(getXs('left'), [[9, [0, 4]]])
+  assert.deepEqual(getXs('center'), [[54, [45, 49]]])
+  assert.deepEqual(getXs('right'), [[100, [91, 95]]])
 })

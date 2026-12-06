@@ -1,12 +1,17 @@
 import { getPalette } from './palettes.js'
 
+// Lingo may give bitmaps images of their own, which replace their pixels:
 export function decodeBitmap(movie, member) {
-  const { width, height } = member
-  const rgba = new Uint8ClampedArray(width * height * 4)
-  if (rgba.length) {
-    decodePixels(movie, member, rgba)
+  const { width, height, image } = member
+  if (image) {
+    return { width, height, rgba: image.rgba.slice() }
+  } else {
+    const rgba = new Uint8ClampedArray(width * height * 4)
+    if (rgba.length) {
+      decodePixels(movie, member, rgba)
+    }
+    return { width, height, rgba }
   }
-  return { width, height, rgba }
 }
 
 function decodePixels(movie, member, rgba) {
@@ -72,12 +77,23 @@ function decodePixels(movie, member, rgba) {
   } else {
     throw new Error(`Unsupported bitmap depth: '${depth}'.`)
   }
-  // An ALFA child carries a separate 8-bit alpha channel:
+  // An ALFA child carries a separate 8-bit alpha channel, its rows padded to
+  // even widths:
   const alfa = container.getChild(member.index, 'ALFA')
   if (alfa) {
-    const alpha = unpack(alfa, width * height)
-    for (let i = 0; i < width * height; i++) {
-      rgba[i * 4 + 3] = alpha[i]
+    const rowLength = width + (width % 2)
+    const alpha = unpack(alfa, rowLength * height)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        rgba[(y * width + x) * 4 + 3] = alpha[y * rowLength + x]
+      }
+    }
+  }
+  // Director ignores alpha channels that are all transparent, as the
+  // playground's library colour has:
+  if (depth === 32 && rgba.every((value, index) => index % 4 < 3 || !value)) {
+    for (let i = 3; i < rgba.length; i += 4) {
+      rgba[i] = 255
     }
   }
 }

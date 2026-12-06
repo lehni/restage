@@ -17,8 +17,7 @@ export async function linkScripts(compiled, environment = {}) {
   }
   const missing = {}
   for (const { name, scriptType, code, map, uses } of compiled) {
-    const define = await importModule(code, map)
-    const script = define(lingo)
+    const script = await linkScript({ code, map }, lingo)
     if (scriptType === 'movie') {
       // The first movie handler of a name wins, as Director finds it first:
       for (const [key, handler] of Object.entries(script)) {
@@ -35,6 +34,12 @@ export async function linkScripts(compiled, environment = {}) {
   return { lingo, scripts, missing }
 }
 
+// Import one compiled script into a movie's Lingo environment:
+export async function linkScript({ code, map }, lingo) {
+  const define = await importModule(code, map)
+  return define(lingo)
+}
+
 // Pausing handlers return generators, others their result:
 export function* runHandler(result) {
   return typeof result?.next === 'function' ? yield* result : result
@@ -48,8 +53,8 @@ export function newObject(Script, ...args) {
 }
 
 // An instance of a script. One that declares `ancestor` hands what it doesn't
-// have to its ancestor, as Lingo does: inherited handlers run on the ancestor,
-// and properties the script doesn't declare are the ancestor's:
+// have to its ancestor, as Lingo does: inherited handlers run with the child
+// as `me`, and properties the script doesn't declare are the ancestor's:
 export function createInstance(Script) {
   const instance = new Script()
   return 'ancestor' in instance
@@ -59,8 +64,8 @@ export function createInstance(Script) {
           if (typeof key === 'symbol' || key in target || !ancestor) {
             return Reflect.get(target, key, receiver)
           } else {
-            const value = ancestor[key]
-            return typeof value === 'function' ? value.bind(ancestor) : value
+            const value = Reflect.get(ancestor, key, receiver)
+            return typeof value === 'function' ? value.bind(receiver) : value
           }
         },
 

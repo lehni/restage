@@ -186,6 +186,16 @@ test('commands without parens', () => {
   assert.equal(body[4].args[0].value, 'hello')
 })
 
+test('passes empty arguments as void', () => {
+  // Vectorama's colour chooser sends Lingo whose last argument Flash left
+  // empty, which Director ran:
+  const [statement] = parseBody('gColorChooser.setObjectColor(color, )')
+  assert.deepEqual(statement.expression.args, [
+    identifier('color'),
+    { type: 'Constant', name: 'void' }
+  ])
+})
+
 test('assignment of a comparison', () => {
   const [statement] = parseBody('isDone = count = 0 and index = 0')
   assert.equal(statement.type, 'Assign')

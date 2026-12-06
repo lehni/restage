@@ -6,7 +6,7 @@ import { Movie } from '../src/Movie.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { getPalette } from '../src/palettes.js'
 import { encodePng } from '../src/png.js'
-import { readMovie, pythonBitmaps } from './corpus.js'
+import { playgroundShockwave, pythonBitmaps, readMovie } from './corpus.js'
 import { readPng } from './helpers/readPng.js'
 
 // The manifest still lists cursor bitmaps whose PNGs were deleted as
@@ -32,8 +32,12 @@ function assertSameImage(movie, entry) {
 test('matches the Python bitmaps', () => {
   const entries = manifest.filter(entry => [1, 32].includes(entry.depth))
   assert.equal(entries.length, 14)
+  // The Python tools read the padded alpha rows of odd widths unpadded:
+  const misread = ['mask_top.png', 'mask_bottom.png']
   for (const entry of entries) {
-    assertSameImage(playground, entry)
+    if (!misread.includes(entry.file)) {
+      assertSameImage(playground, entry)
+    }
   }
 })
 
@@ -103,6 +107,23 @@ test('empty bitmaps', () => {
     height: 0,
     rgba: new Uint8ClampedArray(0)
   })
+})
+
+test('reads alpha channels with their rows padded to even widths', () => {
+  const member = playground.members.find(({ name }) => name === 'mask top')
+  assert.equal(member.width, 535)
+  const { rgba } = decodeBitmap(playground, member)
+  // The mask starts to fade at the left of its fifth row:
+  assert.equal(rgba[(4 * 535 + 0) * 4 + 3], 127)
+})
+
+test('draws 32-bit bitmaps whose alpha is all transparent opaque', () => {
+  // The library's pale blue, which Shockwave saved without its alpha:
+  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const member = movie.members.find(
+    ({ name }) => name === 'library background color'
+  )
+  assert.deepEqual([...decodeBitmap(movie, member).rgba], [124, 194, 233, 255])
 })
 
 test('png round trip', async () => {

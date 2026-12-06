@@ -1,4 +1,6 @@
-// Use the web's own CompressionStream, so this runs in browsers and in Node:
+import { concat } from './bytes.js'
+import { deflate } from './inflate.js'
+
 export async function encodePng({ width, height, rgba }) {
   // Each row starts with its filter type, 0 for none:
   const raw = new Uint8Array((width * 4 + 1) * height)
@@ -13,20 +15,13 @@ export async function encodePng({ width, height, rgba }) {
   view.setUint32(0, width)
   view.setUint32(4, height)
   header.set([8, 6, 0, 0, 0], 8) // 8-bit RGBA, no interlacing.
-  const compressed = await compress(raw)
+  const compressed = await deflate(raw)
   return concat([
     Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
     createChunk('IHDR', header),
     createChunk('IDAT', compressed),
     createChunk('IEND', new Uint8Array(0))
   ])
-}
-
-async function compress(bytes) {
-  const stream = new Blob([bytes]).stream().pipeThrough(
-    new CompressionStream('deflate')
-  )
-  return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
 function createChunk(type, data) {
@@ -39,18 +34,6 @@ function createChunk(type, data) {
   chunk.set(data, 8)
   view.setUint32(data.length + 8, getCrc32(chunk.subarray(4, data.length + 8)))
   return chunk
-}
-
-function concat(arrays) {
-  const result = new Uint8Array(
-    arrays.reduce((length, array) => length + array.length, 0)
-  )
-  let offset = 0
-  for (const array of arrays) {
-    result.set(array, offset)
-    offset += array.length
-  }
-  return result
 }
 
 let crcTable = null

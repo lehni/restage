@@ -4,9 +4,9 @@ import { Movie } from '../src/Movie.js'
 import {
   getSpriteBox,
   getSpriteColor,
-  getSpriteFlash,
   getSpriteImage,
-  getSpriteShape
+  getSpriteShape,
+  getSpriteTint
 } from '../src/sprites.js'
 import { replaceAsset } from '../src/editMovie.js'
 import { getPaletteId } from '../src/palettes.js'
@@ -188,8 +188,10 @@ test('places text sprites at their loc with their member size', () => {
   assert.deepEqual(getBounds(getSpriteBox(movie, sprite)), [10, 20, 916, 620])
 })
 
-test('colours and places Flash sprites like deep bitmaps', () => {
-  const flashMovie = new Movie(replaceAsset(movie, 'am black 1', rectangleSwf))
+test('colours and places Flash sprites', async () => {
+  const flashMovie = new Movie(
+    await replaceAsset(movie, 'am black 1', rectangleSwf)
+  )
   const sprite = createRecord('am black 1', {
     ink: 8,
     loc: [100, 100],
@@ -197,19 +199,20 @@ test('colours and places Flash sprites like deep bitmaps', () => {
     flipH: false,
     flipV: false
   })
-  const getColors = sprite => {
-    const [{ fills, lines }] = getSpriteFlash(flashMovie, sprite).shapes
-    return [...fills, ...lines].map(({ color }) => color)
-  }
-  assert.deepEqual(getColors(sprite), [[255, 0, 0], [0, 0, 0]])
-  // Red takes blue from the fore colour, the black outline turns blue:
+  // A black fore colour leaves the colours as they are:
+  const colors = [[255, 255, 255], [255, 0, 255], [0, 0, 0]]
+  assert.deepEqual(colors.map(getSpriteTint(flashMovie, sprite)), colors)
+  // Others multiply them, so white turns blue, as Vectorama's white items
+  // take the colour they are given:
   assert.deepEqual(
-    getColors({
-      ...sprite,
-      foreColor: [0, 0, 255],
-      backColor: [255, 255, 255]
-    }),
-    [[255, 0, 255], [0, 0, 255]]
+    colors.map(
+      getSpriteTint(flashMovie, {
+        ...sprite,
+        foreColor: [0, 0, 255],
+        backColor: [255, 255, 255]
+      })
+    ),
+    [[0, 0, 255], [0, 0, 255], [0, 0, 0]]
   )
   const [regX, regY] = getMember(sprite).regPoint
   assert.deepEqual(

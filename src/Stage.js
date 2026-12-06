@@ -1,25 +1,25 @@
 import { decodeBitmap } from './bitmaps.js'
+import { paintStage } from './paintStage.js'
 import {
   getSpriteBox,
   getSpriteColor,
-  getSpriteFlash,
-  getSpriteShape
+  getSpriteShape,
+  getSpriteTint
 } from './sprites.js'
+import { writeFont } from './opentype.js'
 import { getSegmentsPath } from './swf.js'
 import { layoutText } from './texts.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
-const zoom = 1.5
-
 // The stage in the browser: one element per drawn sprite, laid out in the
-// movie's own pixels and shown at one and a half times their size, as are its
-// cursors.
+// movie's own pixels and shown zoomed, as are its cursors.
 // Elements are made again only when what their pixels depend on changes, and
 // only moved otherwise.
 export class Stage {
-  constructor(player, element) {
+  constructor(player, element, { zoom = 1.5 } = {}) {
     this.player = player
     this.element = element
+    this.zoom = zoom
     this.nodes = new Map()
     const { stageWidth, stageHeight, stageColor } = player.movie.config
     Object.assign(element.style, {
@@ -27,6 +27,8 @@ export class Stage {
       // Sprites layer among themselves, negative locZ above the background:
       isolation: 'isolate',
       overflow: 'hidden',
+      // Dragging on the stage moves sprites, not a text selection:
+      userSelect: 'none',
       width: `${stageWidth}px`,
       height: `${stageHeight}px`,
       background: getCssColor(getSpriteColor(player.movie, stageColor)),
@@ -34,6 +36,13 @@ export class Stage {
     })
     this.skippedTypes = new Set()
     this.cursorsByImage = new WeakMap()
+    // Embedded fonts draw at sizes without a strike in their outlines, under
+    // their member names. Text drawn before they load redraws once they do:
+    for (const { name, font } of player.movie.members) {
+      if (font?.glyphs.size > 0) {
+        document.fonts.add(new FontFace(name, writeFont(font, name)))
+      }
+    }
   }
 
   render() {
@@ -42,60 +51,13 @@ export class Stage {
     const drawnChannels = new Set()
     const focusedSprite = player.getFocusedSprite()
     for (const sprite of Object.values(player.sprites)) {
-      const member = sprite.getMemberData()
-      if (sprite.visible && member) {
+      if (sprite.visible && sprite.getMemberData()) {
         const { state, channel } = sprite
-        const isVectorShape = member.xtraName === 'vectorShape'
-        const isFlash = member.xtraName === 'flash'
-        const isText = member.xtraName === 'text'
-        const key = JSON.stringify([
-          state.member,
-          state.ink,
-          state.foreColor,
-          state.backColor,
-          state.width,
-          state.height,
-          state.lineSize,
-          // Lingo changes vector shapes in place:
-          isVectorShape && [
-            getShapePath(member),
-            member.fillMode,
-            member.fillColor,
-            member.strokeColor,
-            member.strokeWidth
-          ],
-          isText && [
-            member.text,
-            member.runs,
-            member.rect,
-            member.fixedLineSpace,
-            member.scrollTop,
-            sprite === focusedSprite
-          ]
-        ])
+        const isFocused = sprite === focusedSprite
+        const key = getSpriteKey(sprite, isFocused)
         let entry = nodes.get(channel)
         if (entry?.key !== key) {
-          const node =
-            member.type === 'bitmap'
-              ? createBitmap(sprite.getImage())
-              : member.type === 'shape'
-                ? createShape(movie, state, member)
-                : isVectorShape
-                  ? createVectorShape(member)
-                  : isFlash
-                    ? createFlash(movie, state)
-                    : isText
-                      ? createText(
-                          movie,
-                          state,
-                          member,
-                          sprite === focusedSprite
-                        )
-                      : null
-          if (!node && !this.skippedTypes.has(member.type)) {
-            this.skippedTypes.add(member.type)
-            console.warn(`Unsupported sprite member type: '${member.type}'.`)
-          }
+          const node = this.createNode(sprite, isFocused)
           entry?.node?.remove()
           if (node) {
             element.append(node)
@@ -104,25 +66,13 @@ export class Stage {
           nodes.set(channel, entry)
         }
         if (entry.node) {
-          const box = getSpriteBox(movie, state)
-          const { left, top, width, height, origin } = box
-          const { rotation, flipH, flipV } = box
-          Object.assign(entry.node.style, {
-            position: 'absolute',
-            left: `${left}px`,
-            top: `${top}px`,
-            width: `${width}px`,
-            height: `${height}px`,
-            transformOrigin: `${origin[0]}px ${origin[1]}px`,
-            transform: `rotate(${rotation}deg) scale(${
-              flipH ? -1 : 1
-            }, ${
-              flipV ? -1 : 1
-            })`,
-            // Higher locZ draws on top, the channel decides between equals:
-            zIndex: state.locZ * 1024 + channel,
-            opacity: state.blend / 100
-          })
+          // Higher locZ draws on top, the channel decides between equals:
+          placeNode(
+            entry.node,
+            getSpriteBox(movie, state),
+            state.locZ * 1024 + channel,
+            state.blend
+          )
           drawnChannels.add(channel)
         }
       }
@@ -138,20 +88,125 @@ export class Stage {
       typeof cursor === 'string' ? cursor : this.getBitmapCursor(cursor)
   }
 
+  createNode(sprite, isFocused) {
+    const { movie } = this.player
+    const { state } = sprite
+    const member = sprite.getMemberData()
+    const node =
+      member.type === 'bitmap'
+        ? createBitmap(sprite.getImage())
+        : member.type === 'shape'
+          ? createShape(movie, state, member)
+          : member.type === 'filmLoop'
+            ? this.createFilmLoop(sprite)
+            : member.xtraName === 'vectorShape'
+              ? createVectorShape(member, getSpriteTint(movie, state))
+              : member.xtraName === 'flash'
+                ? createFlash(
+                    sprite.getFlash(),
+                    state.ink,
+                    getSpriteTint(movie, state)
+                  )
+                : member.xtraName === 'text'
+                  ? createText(movie, state, member, isFocused)
+                  : null
+    if (!node && !this.skippedTypes.has(member.type)) {
+      this.skippedTypes.add(member.type)
+      console.warn(`Unsupported sprite member type: '${member.type}'.`)
+    }
+    return node
+  }
+
+  // The stage as Lingo reads it, as last rendered, at its own size:
+  capture() {
+    const { stageWidth, stageHeight, stageColor } = this.player.movie.config
+    const canvas = document.createElement('canvas')
+    canvas.width = stageWidth
+    canvas.height = stageHeight
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.fillStyle = getCssColor(
+      getSpriteColor(this.player.movie, stageColor)
+    )
+    context.fillRect(0, 0, stageWidth, stageHeight)
+    paintStage(
+      context,
+      [...this.nodes.values()].map(({ node }) => node).filter(Boolean)
+    )
+    const { data } = context.getImageData(0, 0, stageWidth, stageHeight)
+    return { width: stageWidth, height: stageHeight, rgba: data }
+  }
+
+  // Film loops draw their sprites within their rect, in their channels' order:
+  createFilmLoop(sprite) {
+    const { movie } = this.player
+    const [left, top] = sprite.getMemberData().rect
+    const element = document.createElement('div')
+    for (const child of sprite.getFilmLoopSprites()) {
+      const node =
+        child.visible && child.getMemberData()
+          ? this.createNode(child, false)
+          : null
+      if (node) {
+        const box = getSpriteBox(movie, child.state)
+        placeNode(
+          node,
+          { ...box, left: box.left - left, top: box.top - top },
+          child.channel,
+          child.state.blend
+        )
+        element.append(node)
+      }
+    }
+    return element
+  }
+
   // Bitmap cursors become CSS image cursors, made once per image and mask:
   getBitmapCursor({ image, mask }) {
     let entry = this.cursorsByImage.get(image)
     if (entry?.mask !== mask) {
-      entry = { mask, css: createCursor(this.player.movie, image, mask) }
+      entry = {
+        mask,
+        css: createCursor(this.player.movie, image, mask, this.zoom)
+      }
       this.cursorsByImage.set(image, entry)
     }
     return entry.css
   }
 }
 
+// A Flash movie on its own, as the Flash plugin showed it in a page, with the
+// hand over its buttons. It's drawn again whenever it changes:
+export class FlashStage {
+  constructor(flash, element, { zoom = 1 } = {}) {
+    this.flash = flash
+    this.element = element
+    this.version = null
+    const [left, top, right, bottom] = flash.movie.rect
+    Object.assign(element.style, {
+      position: 'relative',
+      overflow: 'hidden',
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+      zoom
+    })
+  }
+
+  render() {
+    const { flash, element } = this
+    if (flash.version !== this.version) {
+      this.version = flash.version
+      const svg = createFlash(flash, 0, color => color)
+      Object.assign(svg.style, { width: '100%', height: '100%' })
+      element.replaceChildren(svg)
+    }
+    element.style.cursor =
+      flash.hoveredButton || flash.pressedButton ? 'pointer' : 'default'
+  }
+}
+
 // Black mask pixels show the cursor's own, white ones the stage. Without a
 // mask, the cursor's black pixels mask it:
-function createCursor(movie, image, mask) {
+function createCursor(movie, image, mask, zoom) {
   const { width, height, rgba } = decodeBitmap(movie, image)
   const { rgba: maskRgba } = mask ? decodeBitmap(movie, mask) : { rgba }
   for (let i = 0; i < rgba.length; i += 4) {
@@ -210,8 +265,74 @@ function createShape(movie, sprite, { isFilled }) {
   return svg
 }
 
-// Vector shapes draw in vertex space, the box around them as the view box:
-function createVectorShape(member) {
+// What a sprite's node depends on, other than where it is:
+function getSpriteKey(sprite, isFocused) {
+  const { state } = sprite
+  const member = sprite.getMemberData()
+  return JSON.stringify([
+    state.member,
+    state.ink,
+    state.foreColor,
+    state.backColor,
+    state.width,
+    state.height,
+    state.lineSize,
+    // Lingo gives bitmaps new images:
+    member.imageVersion,
+    // Lingo changes vector shapes in place:
+    member.xtraName === 'vectorShape' && [
+      getShapePath(member),
+      member.fillMode,
+      member.fillColor,
+      member.strokeColor,
+      member.strokeWidth
+    ],
+    // Flash movies play and change on their own:
+    member.xtraName === 'flash' && sprite.getFlash().version,
+    member.xtraName === 'text' && [
+      member.text,
+      member.runs,
+      member.bgColor,
+      member.rect,
+      member.paragraphs,
+      member.scrollTop,
+      isFocused
+    ],
+    // Lingo tells film loops' sprites to change:
+    member.type === 'filmLoop' &&
+    sprite.getFilmLoopSprites().map(child => [
+      child.visible && child.getMemberData() && getSpriteKey(child, false),
+      child.state.loc
+    ])
+  ])
+}
+
+// Place a sprite's node in its box, turned by its rotation and flips:
+function placeNode(node, box, zIndex, blend) {
+  const { left, top, width, height, origin, rotation, flipH, flipV } = box
+  // Painting the stage into a canvas places the node the same way:
+  node.placement = { box, zIndex, blend }
+  Object.assign(node.style, {
+    position: 'absolute',
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+    transformOrigin: `${origin[0]}px ${origin[1]}px`,
+    transform: `rotate(${rotation}deg) scale(${
+      flipH ? -1 : 1
+    }, ${
+      flipV ? -1 : 1
+    })`,
+    zIndex,
+    opacity: blend / 100
+  })
+}
+
+// Vector shapes draw in vertex space, the box around them as the view box.
+// Like Flash, they draw thinner strokes a pixel wide, as Vectorama's 0.1
+// pixel connector lines show, and take the sprite's tint:
+function createVectorShape(member, tint) {
   const { fillMode, fillColor, strokeColor, strokeWidth } = member
   const [left, top, right, bottom] = getShapeBox(member)
   const svg = createSvgElement('svg', {
@@ -221,53 +342,369 @@ function createVectorShape(member) {
   svg.append(
     createSvgElement('path', {
       'd': getShapePath(member),
-      'fill': fillMode === 'none' ? 'none' : getCssColor(fillColor),
-      'stroke': strokeWidth ? getCssColor(strokeColor) : 'none',
-      'stroke-width': strokeWidth
+      'fill': fillMode === 'none' ? 'none' : getCssColor(tint(fillColor)),
+      'stroke': strokeWidth ? getCssColor(tint(strokeColor)) : 'none',
+      'stroke-width': Math.max(strokeWidth, 1)
     })
   )
   return svg
 }
 
-// Flash movies draw their shapes over the member's rect, stretched to the box:
-function createFlash(movie, sprite) {
-  const { rect, shapes } = getSpriteFlash(movie, sprite)
+// Flash movies draw their display lists over the movie's rect, stretched to
+// the box, on their background with copy ink. Colours go through the clips'
+// colour transforms, then the tint:
+function createFlash(flash, ink, tint) {
+  const { rect, background } = flash.movie
   const [left, top, right, bottom] = rect
   const svg = createSvgElement('svg', {
     viewBox: `${left} ${top} ${right - left} ${bottom - top}`,
     preserveAspectRatio: 'none'
   })
-  for (const { fills, lines } of shapes) {
-    for (const { color, segments } of fills) {
-      svg.append(
-        createSvgElement('path', {
-          'd': getSegmentsPath(segments),
-          'fill': getCssColor(color),
-          'fill-opacity': color[3] ?? 1,
-          'fill-rule': 'evenodd'
-        })
-      )
-    }
-    for (const { color, width, segments } of lines) {
-      svg.append(
-        createSvgElement('path', {
-          'd': getSegmentsPath(segments),
-          'fill': 'none',
-          'stroke': getCssColor(color),
-          'stroke-opacity': color[3] ?? 1,
-          'stroke-width': width,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round'
-        })
-      )
-    }
+  if (ink === 0 && background) {
+    svg.append(
+      createSvgElement('rect', {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+        fill: getCssColor(tint(background))
+      })
+    )
   }
+  // Each draws at the scale its clips put it at, for Flash's strokes, with the
+  // characters of its clip's movie:
+  const drawCharacter = (character, clip, getColor, scale, isFocused) => {
+    const type = character?.type
+    const { characters } = clip.movie
+    return type === 'shape'
+      ? drawFlashShape(character, characters, getColor, scale)
+      : type === 'sprite'
+        ? drawClip(clip, getColor, scale)
+        : type === 'text'
+          ? drawFlashText(character, characters, getColor)
+          : type === 'editText'
+            ? drawFlashField(character, clip, characters, getColor, isFocused)
+            : []
+  }
+  const drawItem = (node, { matrix, colorTransform }, getColor, scale) => {
+    const [a, b, c, d] = matrix
+    const group = createSvgElement('g', {
+      transform: `matrix(${matrix.join(' ')})`
+    })
+    group.append(
+      ...node(
+        colorTransform
+          ? color => getColor(transformColor(color, colorTransform))
+          : getColor,
+        scale * Math.sqrt(Math.abs(a * d - b * c))
+      )
+    )
+    return group
+  }
+  // Sprites draw their own clips, everything else is drawn in its clip.
+  // Masks draw in white as SVG masks of the items above them, up to their clip
+  // depth:
+  const drawClip = (clip, getColor, scale) => {
+    const nodes = []
+    let mask = null
+    const items = [...clip.items]
+      .filter(([, item]) => item.isVisible)
+      .sort(([depth1], [depth2]) => depth1 - depth2)
+    for (const [depth, item] of items) {
+      const draw = getColor =>
+        drawItem(
+          (getColor, scale) =>
+            item.character?.type === 'button'
+              ? drawButton(item, clip, getColor, scale)
+              : drawCharacter(
+                  item.character,
+                  item.clip ?? clip,
+                  getColor,
+                  scale,
+                  item === flash.focusedField?.item
+                ),
+          item,
+          getColor,
+          scale
+        )
+      if (depth > mask?.clipDepth) {
+        mask = null
+      }
+      if (item.clipDepth) {
+        const id = `flash-mask-${++idCount}`
+        const element = createSvgElement('mask', {
+          id,
+          maskUnits: 'userSpaceOnUse',
+          x: -8192,
+          y: -8192,
+          width: 16384,
+          height: 16384
+        })
+        element.append(draw(() => [255, 255, 255, 1]))
+        mask = {
+          clipDepth: item.clipDepth,
+          group: createSvgElement('g', { mask: `url(#${id})` })
+        }
+        nodes.push(element, mask.group)
+      } else if (mask) {
+        mask.group.append(draw(getColor))
+      } else {
+        nodes.push(draw(getColor))
+      }
+    }
+    return nodes
+  }
+  // Buttons show the records of their state, with that state's sprites:
+  const drawButton = ({ stateRecords, stateClips }, clip, getColor, scale) =>
+    stateRecords
+      .toSorted((record1, record2) => record1.depth - record2.depth)
+      .map(record =>
+        drawItem(
+          (getColor, scale) =>
+            drawCharacter(
+              clip.movie.characters.get(record.id),
+              stateClips.get(record) ?? clip,
+              getColor,
+              scale
+            ),
+          record,
+          getColor,
+          scale
+        )
+      )
+  svg.append(...drawClip(flash.root, tint, 1))
   return svg
 }
 
+// Flash draws strokes at least a pixel wide, however far they are scaled down
+// or squashed, so thinner ones become pixel-wide lines that don't scale:
+function drawFlashShape({ fills, lines }, characters, getColor, scale) {
+  return [
+    ...fills.flatMap(({ color, gradient, bitmap, segments }) => {
+      const d = getSegmentsPath(segments)
+      const paint = gradient
+        ? createGradient(gradient, getColor)
+        : bitmap
+          ? createBitmapPattern(bitmap, characters.get(bitmap.id))
+          : null
+      if (paint) {
+        return [
+          paint,
+          createSvgElement('path', {
+            d,
+            'fill': `url(#${paint.id})`,
+            'fill-rule': 'evenodd'
+          })
+        ]
+      } else {
+        const fill = getColor(color)
+        return [
+          createSvgElement('path', {
+            d,
+            'fill': getCssColor(fill),
+            'fill-opacity': fill[3],
+            'fill-rule': 'evenodd'
+          })
+        ]
+      }
+    }),
+    ...lines.map(({ color, width, segments }) => {
+      const stroke = getColor(color)
+      return createSvgElement('path', {
+        'd': getSegmentsPath(segments),
+        'fill': 'none',
+        'stroke': getCssColor(stroke),
+        'stroke-opacity': stroke[3],
+        ...(
+          width * scale < 1
+            ? { 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }
+            : { 'stroke-width': width }
+        ),
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      })
+    })
+  ]
+}
+
+// Gradients span Flash's square from -819.2 to 819.2 pixels, placed by their
+// matrix. SVG refers to them by ids, which each gets anew:
+// Gradients and masks need ids, unique in the page:
+let idCount = 0
+
+function createGradient({ type, matrix, stops }, getColor) {
+  const gradient = createSvgElement(
+    type === 'linear' ? 'linearGradient' : 'radialGradient',
+    {
+      id: `flash-gradient-${++idCount}`,
+      gradientUnits: 'userSpaceOnUse',
+      gradientTransform: `matrix(${matrix.join(' ')})`,
+      ...(
+        type === 'linear'
+          ? { x1: -819.2, y1: 0, x2: 819.2, y2: 0 }
+          : { cx: 0, cy: 0, r: 819.2 }
+      )
+    }
+  )
+  gradient.append(
+    ...stops.map(({ ratio, color }) => {
+      const stop = getColor(color)
+      return createSvgElement('stop', {
+        'offset': ratio,
+        'stop-color': getCssColor(stop),
+        'stop-opacity': stop[3]
+      })
+    })
+  )
+  return gradient
+}
+
+// Bitmap fills repeat their bitmap, which their matrix places from its pixels
+// into the shape's twips. Each bitmap becomes an image once, which keeps its
+// canvas for painting the stage:
+const bitmapImages = new WeakMap()
+
+function createBitmapPattern({ matrix: [a, b, c, d, x, y] }, bitmap) {
+  const { width, height } = bitmap
+  if (!bitmapImages.has(bitmap)) {
+    const canvas = createBitmap(bitmap)
+    bitmapImages.set(bitmap, { canvas, url: canvas.toDataURL() })
+  }
+  const { canvas, url } = bitmapImages.get(bitmap)
+  const pattern = createSvgElement('pattern', {
+    id: `flash-bitmap-${++idCount}`,
+    patternUnits: 'userSpaceOnUse',
+    width,
+    height,
+    patternTransform: `matrix(${
+      [a / 20, b / 20, c / 20, d / 20, x, y].join(' ')
+    })`
+  })
+  const image = createSvgElement('image', { href: url, width, height })
+  image.source = canvas
+  pattern.append(image)
+  return pattern
+}
+
+// Static text places glyphs by their recorded advances:
+function drawFlashText({ matrix, records }, characters, getColor) {
+  const group = createSvgElement('g', {
+    transform: `matrix(${matrix.join(' ')})`
+  })
+  for (const { fontId, color, height, x, y, glyphs } of records) {
+    const font = characters.get(fontId)
+    let left = x
+    for (const { index, advance } of glyphs) {
+      group.append(drawGlyph(font, index, left, y, height, getColor(color)))
+      left += advance
+    }
+  }
+  return [group]
+}
+
+// Text fields show their variable, laid out with the font's advances in lines
+// that wrap at the field's width, inside a gutter of 2 pixels:
+function drawFlashField(field, clip, characters, getColor, isFocused) {
+  const font = characters.get(field.fontId)
+  const { rect, height, color, align, leftMargin, rightMargin } = field
+  const [left, top, right] = rect
+  const scale = height / emSize
+  const width = right - left - 4 - leftMargin - rightMargin
+  const text = String(clip.getVariable(field.variable) ?? '')
+  const indexByCode = getGlyphIndexByCode(font)
+  const getWidth = string =>
+    [...string].reduce(
+      (sum, char) => (
+        sum +
+        (font.advances?.[indexByCode.get(char.charCodeAt(0))] ?? 0) * scale
+      ),
+      0
+    )
+  const lines = text.split(/\r\n|\r|\n/).flatMap(line => {
+    if (field.isWordWrap) {
+      const wrapped = []
+      let current = ''
+      for (const word of line.split(/(?<= )/)) {
+        if (current && getWidth(current + word.trimEnd()) > width) {
+          wrapped.push(current)
+          current = word
+        } else {
+          current += word
+        }
+      }
+      return [...wrapped, current]
+    } else {
+      return [line]
+    }
+  })
+  const lineHeight = (font.ascent + font.descent) * scale + field.leading
+  const nodes = []
+  let end = null
+  lines.forEach((line, row) => {
+    const lineWidth = getWidth(line)
+    let x = (
+      left +
+      2 +
+      leftMargin + (
+        align === 'right'
+          ? width - lineWidth
+          : align === 'center'
+            ? (width - lineWidth) / 2
+            : 0
+      )
+    )
+    const y = top + 2 + font.ascent * scale + row * lineHeight
+    for (const char of line) {
+      const index = indexByCode.get(char.charCodeAt(0))
+      if (index !== undefined) {
+        nodes.push(drawGlyph(font, index, x, y, height, getColor(color)))
+        x += font.advances[index] * scale
+      }
+    }
+    end = { x, y }
+  })
+  // The focused field blinks its caret after the text:
+  if (isFocused) {
+    nodes.push(
+      createCaret(
+        end.x,
+        end.y - font.ascent * scale,
+        (font.ascent + font.descent) * scale,
+        getColor(color)
+      )
+    )
+  }
+  return nodes
+}
+
+// Glyphs are drawn on an em square of 1024 twips:
+const emSize = 1024 / 20
+
+function drawGlyph(font, index, x, y, height, color) {
+  return createSvgElement('path', {
+    'd': getSegmentsPath(font.glyphs[index]),
+    'transform': `translate(${x} ${y}) scale(${height / emSize})`,
+    'fill': getCssColor(color),
+    'fill-opacity': color[3] ?? 1
+  })
+}
+
+function getGlyphIndexByCode(font) {
+  font.indexByCode ??= new Map(font.codes.map((code, index) => [code, index]))
+  return font.indexByCode
+}
+
+function transformColor(color, { multiply, add }) {
+  return color.map((value, i) =>
+    i < 3
+      ? Math.max(0, Math.min(255, value * multiply[i] + add[i]))
+      : Math.max(0, Math.min(1, value * multiply[3] + add[3] / 255))
+  )
+}
+
 // Text draws in its box, scrolled by `scrollTop`: glyphs of embedded fonts
-// as pixel paths, other fonts as the browser has them, without the asterisk
-// Director gives embedded fonts:
+// as pixel paths or in their outlines, other fonts as the browser has them,
+// without the asterisk Director gives embedded fonts:
 function createText(movie, sprite, member, isFocused) {
   const [left, top, right, bottom] = member.rect
   const scrollTop = member.scrollTop ?? 0
@@ -299,7 +736,9 @@ function createText(movie, sprite, member, isFocused) {
               createSvgElement('text', {
                 x,
                 y,
-                'font-family': font.replace(/ \*$/, ''),
+                'font-family': movie.getFont(font)
+                  ? `"${font}"`
+                  : font.replace(/ \*$/, ''),
                 'font-size': size,
                 'fill': getCssColor(color)
               }),
@@ -308,29 +747,38 @@ function createText(movie, sprite, member, isFocused) {
       )
     }
   }
-  // The focused field blinks its caret after the text:
+  // The focused field blinks its caret after the text, as tall as the font,
+  // not the line space:
   if (isFocused) {
-    // As tall as the font, not the line space:
     const { y, ascent, descent, width } = lines.at(-1)
-    const caret = createSvgElement('rect', {
-      x: width,
-      y: y - ascent,
-      width: 1,
-      height: ascent + descent,
-      fill: getCssColor(member.runs[0].color)
-    })
-    caret.append(
-      createSvgElement('animate', {
-        attributeName: 'visibility',
-        values: 'visible;hidden',
-        dur: '1s',
-        calcMode: 'discrete',
-        repeatCount: 'indefinite'
-      })
+    svg.append(
+      createCaret(width, y - ascent, ascent + descent, member.runs[0].color)
     )
-    svg.append(caret)
   }
   return svg
+}
+
+function createCaret(x, y, height, color) {
+  const caret = createSvgElement('rect', {
+    x,
+    y,
+    width: 1,
+    height,
+    fill: getCssColor(color)
+  })
+  // Blink on the page's clock, as fields that redraw while they play would
+  // start their blinks anew:
+  const blink = caret.animate(
+    [
+      { opacity: 1, offset: 0 },
+      { opacity: 1, offset: 0.5 },
+      { opacity: 0, offset: 0.5 },
+      { opacity: 0, offset: 1 }
+    ],
+    { duration: 1000, iterations: Infinity }
+  )
+  blink.startTime = 0
+  return caret
 }
 
 function createSvgElement(tag, attributes) {

@@ -4,17 +4,16 @@ import { getView, readText } from './bytes.js'
 // by 48 bytes per sprite channel:
 const mainChannelsLength = 288
 
+// A movie's score, or a film loop's, from its frames' and labels' data:
 export class Score {
-  constructor(movie) {
+  constructor(bytes, labels) {
     this.channelCount = 0
     this.labels = []
     this.spans = []
     this.frames = []
-    const bytes = movie.container.getFirst('VWSC')
     if (bytes) {
       this.readFrames(bytes)
     }
-    const labels = movie.container.getFirst('VWLB')
     if (labels) {
       this.readLabels(labels)
     }

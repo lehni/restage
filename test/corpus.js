@@ -7,6 +7,7 @@ const vectorama = join(home, 'Projects/Vectorama/vectorama_pres/Director')
 const lego = join(home, 'Work/2000/Lego Font Creator')
 const rubik = join(home, 'Work/2000/Rubik Maker')
 const reference = join(home, 'Projects/Vectorama/vectoram_2026')
+const site = join(home, 'Projects/Vectorama/Jetty/www')
 
 // The works Restage is built against. Private files, local to this machine.
 export const corpus = {
@@ -25,6 +26,18 @@ export const corpus = {
   // The version in the screenshot below, with its "save as eps" button:
   legoEps: join(lego, 'lego_projector_eps.dir')
 }
+
+// The site's own help, a Flash 4 movie with bitmaps:
+export const help = join(site, 'help.swf')
+
+// The admin's library editor, a Flash 4 movie that loads an item into a clip,
+// and one of the items it loads:
+export const libraryEditor = join(site, 'admin/edit.swf')
+export const libraryItem = join(site, 'items/466.swf')
+
+// The history as the site published it, saved as Shockwave:
+export const historyShockwave = join(site, 'history.dcr')
+export const playgroundShockwave = join(site, 'playground.dcr')
 
 // Lego Font Creator running, 640 × 480:
 export const specimen = join(lego, 'specimen.gif')

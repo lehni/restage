@@ -12,6 +12,9 @@ export function readConfig(payload) {
     stageWidth: right - left,
     stageHeight: bottom - top,
     frameRate: view.getInt16(54),
+    // The version of Director that saved the movie, as `the fileVersion`
+    // counts them: 1224 and up for Director 7, 1700 and up for 8.5:
+    directorVersion: view.getInt16(36),
     // An RGB colour with its red at 27 and green and blue at 18 and 19, or a
     // palette index:
     stageColor:

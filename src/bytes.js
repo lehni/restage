@@ -52,3 +52,15 @@ export function getView(bytes) {
 
 // The characters of MacRoman, by their codes:
 const macRoman = readText(Uint8Array.from({ length: 256 }, (_, code) => code))
+
+export function concat(arrays) {
+  const result = new Uint8Array(
+    arrays.reduce((length, array) => length + array.length, 0)
+  )
+  let offset = 0
+  for (const array of arrays) {
+    result.set(array, offset)
+    offset += array.length
+  }
+  return result
+}

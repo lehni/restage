@@ -2,6 +2,8 @@ import { Container } from './Container.js'
 import { decodeMember } from './members.js'
 import { readConfig } from './config.js'
 import { Score } from './Score.js'
+import { readCompiledScripts } from './lingo/bytecode.js'
+import { decompileScript } from './lingo/decompile.js'
 
 export class Movie {
   constructor(bytes) {
@@ -17,12 +19,28 @@ export class Movie {
       .getResources('CASt')
       .map(({ index }) => decodeMember(this.container, index))
       .sort((a, b) => getOrder(a) - getOrder(b))
+    // Shockwave movies only keep the compiled scripts:
+    const sourceless = this.members.filter(
+      member => member.type === 'script' && !member.source
+    )
+    if (sourceless.length) {
+      const compiledScripts = readCompiledScripts(this)
+      for (const member of sourceless) {
+        member.source = decompileScript(compiledScripts.get(member))
+      }
+    }
     this.membersByKey = new Map(
       this.members
         .filter(member => member.slot !== null)
         .map(member => [getMemberKey(member.slot, member.castLib), member])
     )
-    this.score = new Score(this)
+    this.score = new Score(
+      this.container.getFirst('VWSC'),
+      this.container.getFirst('VWLB')
+    )
+    // The files fetched from the net while the movie plays, by URL, as
+    // Director's cache keeps them for members to link to:
+    this.files = new Map()
   }
 
   getMember(slot, castLib = 1) {

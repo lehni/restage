@@ -13,6 +13,7 @@ import { readFont } from './fonts.js'
 import { getPaletteId } from './palettes.js'
 import { readRichText } from './texts.js'
 import { readVectorShape } from './vectorShapes.js'
+import { Score } from './Score.js'
 
 const typeNames = {
   1: 'bitmap',
@@ -59,16 +60,19 @@ export function decodeMember(container, index) {
     name: readPascalString(items[1]),
     ...(
       decode
-        ? decode({ container, index, spec, items })
+        ? decode({ container, index, info, spec, items, castLib })
         : { raw: getHex(spec) }
     )
   }
 }
 
 const decoders = {
-  script({ spec, items }) {
+  // The info block's header holds the number of the compiled script in its
+  // cast's script context:
+  script({ info, spec, items }) {
     return {
       scriptType: getName(scriptTypes, getView(spec).getUint16(0), 'script'),
+      scriptNumber: getView(info).getUint32(16),
       source: readText(items[0]).replaceAll('\r', '\n')
     }
   },
@@ -85,6 +89,67 @@ const decoders = {
       // Stored plus one, as in the score:
       lineSize: Math.max(spec[15] - 1, 0),
       lineDirection: spec[16]
+    }
+  },
+
+  // Sounds keep their format in sndH and their samples in sndS, as
+  // big-endian PCM with interleaved channels:
+  sound({ container, index }) {
+    const header = container.getChild(index, 'sndH')
+    // Shockwave movies only keep them compressed to MP3, after an 82-byte
+    // header:
+    const compressed = container.getChild(index, 'snd ')
+    if (header) {
+      const view = getView(header)
+      const sampleCount = view.getUint32(0x28)
+      const sampleRate = view.getUint32(0x2c)
+      const sampleSize = view.getUint32(0x44)
+      const channelCount = view.getUint32(0x4c)
+      if (sampleSize !== 16) {
+        throw new Error(`Unsupported sound sample size: '${sampleSize}'.`)
+      }
+      const data = getView(container.getChild(index, 'sndS'))
+      const samples = Array.from(
+        { length: channelCount },
+        () => new Float32Array(sampleCount)
+      )
+      for (let i = 0; i < sampleCount; i++) {
+        for (let channel = 0; channel < channelCount; channel++) {
+          samples[channel][i] = (
+            data.getInt16((i * channelCount + channel) * 2) / 32768
+          )
+        }
+      }
+      return { sampleRate, sampleSize, channelCount, samples }
+    } else if (compressed) {
+      return { mp3: compressed.subarray(82) }
+    } else {
+      return {}
+    }
+  },
+
+  // Film loops are scores of their own, their rect around their sprites with
+  // the registration point in its centre. Their sprites name members of the
+  // loop's own cast library as -1:
+  filmLoop({ container, index, spec, castLib }) {
+    const rect = readRect(getView(spec), 0)
+    const [left, top, right, bottom] = rect
+    const width = right - left
+    const height = bottom - top
+    const score = new Score(container.getChild(index, 'SCVW'))
+    for (const { sprites } of score.frames) {
+      for (const { member } of sprites) {
+        if (member.castLib === -1) {
+          member.castLib = castLib
+        }
+      }
+    }
+    return {
+      rect,
+      width,
+      height,
+      regPoint: [Math.floor(width / 2), Math.floor(height / 2)],
+      score
     }
   },
 
@@ -156,6 +221,32 @@ function getName(names, number, kind) {
   }
 }
 
+// What `new(#flash)` makes, until it links to a file:
+export function createFlash() {
+  return {
+    xtraName: 'flash',
+    fileName: '',
+    swf: null,
+    rect: [0, 0, 0, 0],
+    movieRect: [0, 0, 0, 0],
+    width: 0,
+    height: 0,
+    regPoint: [0, 0],
+    scale: 100,
+    clickMode: 'opaque'
+  }
+}
+
+// Flash members scale their movie's rect in percent:
+export function scaleFlash(member) {
+  const [left, top, right, bottom] = member.movieRect.map(
+    value => Math.round(value * member.scale / 100)
+  )
+  member.rect = [left, top, right, bottom]
+  member.width = right - left
+  member.height = bottom - top
+}
+
 function readFlashSpec(data) {
   // u32 length, 'FLSH', u32 length, then the member's properties as i32s,
   // with the registration point at 40 and the rect at 48:
@@ -165,6 +256,9 @@ function readFlashSpec(data) {
   )
   return {
     rect: [left, top, right, bottom],
+    movieRect: [left, top, right, bottom],
+    scale: 100,
+    clickMode: 'opaque',
     width: right - left,
     height: bottom - top,
     regPoint: [view.getInt32(44), view.getInt32(40)]
