@@ -14,21 +14,28 @@ import {
 // end:
 export function assembleScript(source, { names, compilerVersion }) {
   const script = parseScript(source)
+  const lineStarts = [0]
+  for (const match of source.matchAll(/\r\n|\r|\n/g)) {
+    lineStarts.push(match.index + match[0].length)
+  }
   const literals = []
   const handlerNames = script.handlers.map(({ name }) => name.toLowerCase())
   // Until Director 8.5, variables and literals are numbered in steps of 8:
   const step = compilerVersion >= 8.5 ? 1 : 8
   const context = {
     script,
+    source,
+    lineStarts,
     names,
     compilerVersion,
     step,
     literals,
     handlerNames
   }
+  const getSpelling = name => names[getNameIndex(names, name)]
   return {
-    properties: script.properties,
-    globals: script.globals,
+    properties: script.properties.map(getSpelling),
+    globals: script.globals.map(getSpelling),
     handlers: script.handlers.map(handler =>
       new HandlerAssembler(handler, context).assemble()
     ),
@@ -51,6 +58,7 @@ class HandlerAssembler {
     this.handler = handler
     this.context = context
     this.instructions = []
+    this.line = handler.line
     this.locals = []
     const { script } = context
     const lowerCase = list => list.map(name => name.toLowerCase())
@@ -60,17 +68,43 @@ class HandlerAssembler {
   }
 
   assemble() {
-    const { name, params, globals, body } = this.handler
+    const { name, params, globals, body, line, endLine } = this.handler
+    const { source, lineStarts } = this.context
     this.assembleBlock(body)
-    this.emit('ret')
     this.resolveJumps()
+    // The line table holds the length of each line's bytecode, from the
+    // line after `on` to the one before `end`:
+    const lengths = new Array(endLine - line - 1).fill(0)
+    for (const instruction of this.instructions) {
+      lengths[instruction.line - line - 1] += 1 + instruction.size
+    }
+    // Lengths from 128 take two bytes, the first with its top bit set:
+    const lineTable = Uint8Array.from(
+      lengths.flatMap(length =>
+        length < 0x80 ? [length] : [0x80 | (length >> 8), length & 0xff]
+      )
+    )
+    this.emit('ret')
+    // The record points behind the handler's name in its `on` line:
+    const lineStart = lineStarts[line - 1]
+    const prefix = /^\s*on\s+/i.exec(source.slice(lineStart))[0]
     const getSpelling = name => this.getSpelling(name)
     return {
       name: getSpelling(name),
+      vectorPosition: eventVectorPositions[name.toLowerCase()] ?? -1,
+      sourceOffset: lineStart + prefix.length + name.length,
+      sourceLine: line,
+      lineTable,
+      stackHeight:
+        this.context.step === 1
+          ? getStackHeight(this.instructions, this.context.compilerVersion)
+          : null,
       params: params.map(getSpelling),
       locals: this.locals,
       globals: globals.map(getSpelling),
-      instructions: this.instructions
+      instructions: this.instructions.map(
+        ({ line, ...instruction }) => instruction
+      )
     }
   }
 
@@ -80,7 +114,8 @@ class HandlerAssembler {
     this.instructions.push({
       name,
       argument,
-      size: size ?? (argument === null ? 0 : this.getSize(argument))
+      size: size ?? (argument === null ? 0 : this.getSize(argument)),
+      line: this.line
     })
   }
 
@@ -125,7 +160,13 @@ class HandlerAssembler {
   // Forward jumps take two bytes, as the compiler doesn't know how far they
   // go when it writes them. endRepeat jumps back by as many bytes:
   emitJump(name, label) {
-    this.instructions.push({ name, argument: null, size: 2, label })
+    this.instructions.push({
+      name,
+      argument: null,
+      size: 2,
+      label,
+      line: this.line
+    })
   }
 
   getOffset() {
@@ -241,6 +282,7 @@ class HandlerAssembler {
   }
 
   assembleStatement(statement) {
+    this.line = statement.line
     switch (statement.type) {
       case 'Global':
       case 'Comment':
@@ -327,13 +369,16 @@ class HandlerAssembler {
     }
   }
 
-  assembleIf({ condition, then, else: otherwise }) {
+  assembleIf({ condition, then, else: otherwise, elseLine }) {
     const elseLabel = this.createLabel()
     this.assembleExpression(condition)
     this.emitJump('jmpIfZ', elseLabel)
     this.assembleBlock(then)
     if (otherwise?.length) {
       const endLabel = this.createLabel()
+      // Jumps that end a block belong to the line before the one that ends
+      // it:
+      this.line = elseLine - 1
       this.emitJump('jmp', endLabel)
       this.placeLabel(elseLabel)
       this.assembleBlock(otherwise)
@@ -358,6 +403,8 @@ class HandlerAssembler {
       this.assembleExpression(statement.condition)
       this.emitJump('jmpIfZ', loop.exit)
       this.assembleBlock(statement.body)
+      // What follows the body belongs to `end repeat`:
+      this.line = statement.endLine
       this.placeLabel(loop.next)
       this.emitEndRepeat(start)
       this.placeLabel(loop.exit)
@@ -370,6 +417,8 @@ class HandlerAssembler {
       this.emit(statement.down ? 'gtEq' : 'ltEq')
       this.emitJump('jmpIfZ', loop.exit)
       this.assembleBlock(statement.body)
+      // What follows the body belongs to `end repeat`:
+      this.line = statement.endLine
       this.placeLabel(loop.next)
       this.emitInteger(statement.down ? -1 : 1)
       this.emitVariable('get', variable)
@@ -394,6 +443,8 @@ class HandlerAssembler {
       this.emit('extCall', this.getName('getAt'))
       this.emitVariable('set', variable)
       this.assembleBlock(statement.body)
+      // What follows the body belongs to `end repeat`:
+      this.line = statement.endLine
       this.placeLabel(loop.next)
       this.emit('pushInt8', 1, 1)
       this.emit('add')
@@ -408,13 +459,14 @@ class HandlerAssembler {
   // compare. Labels that share a branch compare with <> and jump into it, the
   // last one with = and past it. Branches end in a jump to the `pop` that
   // drops the subject, before which an otherwise branch may come:
-  assembleCase({ subject, branches, otherwise }) {
+  assembleCase({ subject, branches, otherwise, otherwiseLine, endLine }) {
     const end = this.createLabel()
     this.assembleExpression(subject)
     this.stackDepth = (this.stackDepth ?? 0) + 1
-    branches.forEach(({ labels, body }, index) => {
+    branches.forEach(({ labels, body, line }, index) => {
       const bodyLabel = this.createLabel()
       const next = this.createLabel()
+      this.line = line
       labels.forEach((label, labelIndex) => {
         const isLast = labelIndex === labels.length - 1
         this.emit('peek', 0)
@@ -425,6 +477,7 @@ class HandlerAssembler {
       this.placeLabel(bodyLabel)
       this.assembleBlock(body)
       if (otherwise || index < branches.length - 1) {
+        this.line = (branches[index + 1]?.line ?? otherwiseLine) - 1
         this.emitJump('jmp', end)
       }
       this.placeLabel(next)
@@ -434,6 +487,7 @@ class HandlerAssembler {
     }
     this.placeLabel(end)
     this.stackDepth--
+    this.line = endLine
     this.emit('pop', 1)
   }
 
@@ -921,3 +975,90 @@ const putMethods = {
 }
 
 const referenceKinds = { Global: 1, Prop: 3, Param: 4, Local: 5 }
+
+// Event handlers take fixed places in the script's handler vector. These are
+// the ones our movies show, Director's other events are unknown:
+const eventVectorPositions = {
+  mousedown: 0,
+  mouseup: 1,
+  keydown: 2,
+  prepareframe: 5,
+  mouseenter: 7,
+  mouseleave: 8,
+  mousewithin: 9,
+  startmovie: 11,
+  stopmovie: 12,
+  enterframe: 14,
+  exitframe: 15
+}
+
+// From 8.5, handlers record how deep their stack goes, counted along the
+// bytecode. Argument lists stay on the stack under their count, which calls
+// and lists take with them. 8.5 counts nothing taken by method calls, `set`
+// and `pop`, which MX 2004 corrects:
+function getStackHeight(instructions, compilerVersion) {
+  const isCorrected = compilerVersion >= 10
+  const argLists = []
+  let depth = 0
+  let height = 0
+  // Variable references take the member's number and cast for fields:
+  const getReferenceSize = kind => (kind === 6 ? 2 : 1)
+  for (const { name, argument } of instructions) {
+    if (name in stackChanges) {
+      depth += stackChanges[name]
+    } else if (name === 'pushArgList' || name === 'pushArgListNoRet') {
+      argLists.push({ count: argument, hasResult: name === 'pushArgList' })
+      depth += 1
+    } else if (name === 'pushList' || name === 'pushPropList') {
+      depth -= argLists.pop().count
+    } else if (name === 'objCall' && !isCorrected) {
+      argLists.pop()
+    } else if (['extCall', 'objCall', 'localCall', 'tellCall'].includes(name)) {
+      const { count, hasResult } = argLists.pop()
+      depth += (hasResult ? 1 : 0) - count - 1
+    } else if (name === 'set') {
+      depth -= isCorrected ? 2 : 0
+    } else if (name === 'pop') {
+      depth -= isCorrected ? argument : 0
+    } else if (name === 'pushChunkVarRef') {
+      depth += 1 - getReferenceSize(argument)
+    } else if (name === 'put') {
+      depth -= 1 + getReferenceSize(argument & 15)
+    } else if (name === 'putChunk') {
+      depth -= 9 + getReferenceSize(argument & 15)
+    } else if (name === 'deleteChunk') {
+      depth -= 8 + getReferenceSize(argument)
+    } else {
+      throw new Error(`Unsupported Lingo opcode: '${name}'.`)
+    }
+    height = Math.max(height, depth)
+  }
+  return height
+}
+
+const stackChanges = {
+  ...Object.fromEntries(
+    [
+      'pushZero', 'pushInt8', 'pushInt16', 'pushInt32', 'pushFloat32',
+      'pushCons', 'pushSymb', 'pushVarRef', 'getLocal', 'getParam',
+      'getGlobal', 'getProp', 'getMovieProp', 'peek'
+    ].map(name => [name, 1])
+  ),
+  ...Object.fromEntries(
+    [
+      'add', 'sub', 'mul', 'div', 'mod', 'eq', 'ntEq', 'lt', 'ltEq', 'gt',
+      'gtEq', 'and', 'or', 'joinStr', 'joinPadStr', 'containsStr',
+      'contains0Str', 'setLocal', 'setGlobal', 'setProp', 'setParam',
+      'setMovieProp', 'jmpIfZ', 'startTell', 'getField'
+    ].map(name => [name, -1])
+  ),
+  ...Object.fromEntries(
+    [
+      'inv', 'not', 'getObjProp', 'getChainedProp', 'theBuiltin', 'get',
+      'swap', 'jmp', 'endRepeat', 'ret', 'endTell'
+    ].map(name => [name, 0])
+  ),
+  setObjProp: -2,
+  getChunk: -8,
+  hiliteChunk: -10
+}

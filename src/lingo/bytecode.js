@@ -299,7 +299,7 @@ function readLiteral(payload, record, dataOffset) {
 }
 
 // Strings are stored with a zero byte, padded to an even length:
-function writeLiteral({ type, value, length }) {
+function writeLiteral({ type, value, length = 8 }) {
   const bytes =
     type === 'string' ? writeText(value + '\0') : writeFloat(value, length)
   const data = new Uint8Array(4 + bytes.length + (bytes.length % 2))

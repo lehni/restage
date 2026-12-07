@@ -14,6 +14,7 @@ const ignoredKeys = [
   'line',
   'endLine',
   'elseLine',
+  'otherwiseLine',
   'trailingComment',
   'comments',
   'globals'

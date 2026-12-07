@@ -431,7 +431,8 @@ class Parser {
       this.parseLine()
     }
     while (!this.isWord('end')) {
-      if (this.acceptWord('otherwise')) {
+      if (this.isWord('otherwise')) {
+        statement.otherwiseLine = this.next().line
         this.acceptOperator(':')
         statement.otherwise = this.parseCaseBody()
       } else {
@@ -441,7 +442,7 @@ class Parser {
         statement.branches.push({ labels, body: this.parseCaseBody(), line })
       }
     }
-    this.next()
+    statement.endLine = this.next().line
     this.expectWord('case')
     this.endLine()
     return statement
@@ -503,7 +504,7 @@ class Parser {
     statement.line = line
     statement.trailingComment = this.endLine()
     statement.body = this.parseBlock(['end'])
-    this.next()
+    statement.endLine = this.next().line
     this.expectWord('repeat')
     this.endLine()
     return statement

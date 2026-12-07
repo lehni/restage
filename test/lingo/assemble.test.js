@@ -1,0 +1,50 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Movie } from '../../src/Movie.js'
+import { readCompiledScripts, writeScript } from '../../src/lingo/bytecode.js'
+import { assembleScript } from '../../src/lingo/assemble.js'
+import { corpus, readMovie } from '../corpus.js'
+
+test('compiles every corpus script to the bytes Director wrote', () => {
+  for (const key of Object.keys(corpus)) {
+    const movie = new Movie(readMovie(key))
+    for (const [member, compiled] of readCompiledScripts(movie)) {
+      const { header, names, compilerVersion } = compiled
+      const script = assembleScript(member.source, {
+        names: [...names],
+        compilerVersion
+      })
+      assert.deepEqual(
+        Buffer.from(writeScript({ ...script, header })),
+        Buffer.from(writeScript(shareLiterals(compiled))),
+        `${key}: ${member.name}`
+      )
+    }
+  }
+})
+
+// MX 2004 shares literals, but now and then stores one again that it already
+// has, in a way its source doesn't decide. We always share them, so we
+// compare with its scripts with their literals shared:
+function shareLiterals(script) {
+  if (script.compilerVersion >= 10) {
+    const literals = []
+    const indexes = script.literals.map(literal => {
+      const index = literals.findIndex(
+        other => other.type === literal.type && other.value === literal.value
+      )
+      return index >= 0 ? index : literals.push(literal) - 1
+    })
+    const handlers = script.handlers.map(handler => ({
+      ...handler,
+      instructions: handler.instructions.map(instruction =>
+        instruction.name === 'pushCons'
+          ? { ...instruction, argument: indexes[instruction.argument] }
+          : instruction
+      )
+    }))
+    return { ...script, literals, handlers }
+  } else {
+    return script
+  }
+}
