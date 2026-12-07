@@ -836,9 +836,9 @@ class Parser {
     } else {
       const first = this.parseExpression()
       if (this.acceptOperator(':')) {
-        const entries = [[first, this.parseExpression()]]
+        const entries = [[getKey(first), this.parseExpression()]]
         while (this.acceptOperator(',')) {
-          const key = this.parseExpression()
+          const key = getKey(this.parseExpression())
           this.expectOperator(':')
           entries.push([key, this.parseExpression()])
         }
@@ -854,4 +854,11 @@ class Parser {
       }
     }
   }
+}
+
+// Bare words as property list keys are symbols, as in `[loc: p]`:
+function getKey(node) {
+  return node.type === 'Identifier'
+    ? { type: 'Symbol', name: node.name, line: node.line }
+    : node
 }

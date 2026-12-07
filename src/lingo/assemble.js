@@ -600,11 +600,12 @@ class HandlerAssembler {
     } else if (target.type === 'Index' || target.type === 'Chunk') {
       // `list[i] = x` sets an item, `object.prop[i] = x` and
       // `s.char[i] = x` one of the property:
-      // setProp returns, even as a statement:
+      // setProp returns, even as a statement, until MX 2004:
       const args = this.assembleIndexArgs(target)
       const isSetProp = args > 2 || target.type === 'Chunk'
+      const hasResult = isSetProp && this.context.compilerVersion < 10
       this.assembleExpression(value)
-      this.emit(isSetProp ? 'pushArgList' : 'pushArgListNoRet', args + 1)
+      this.emit(hasResult ? 'pushArgList' : 'pushArgListNoRet', args + 1)
       this.emit('objCall', this.getName(isSetProp ? 'setProp' : 'setAt'))
     } else if (target.type === 'Property') {
       this.assembleObject(target.object)
@@ -709,6 +710,12 @@ class HandlerAssembler {
     } else if (word === 'numberofmembers') {
       this.assembleExpression(of.args[0])
       emitProperty(0x08, 0x02)
+    } else if (
+      word === 'number' &&
+      of.type === 'Identifier' &&
+      of.name.toLowerCase() === 'castlibs'
+    ) {
+      emitProperty(0x08, 0x04)
     } else if (word === 'number' && of.type === 'Identifier') {
       // `the number of castMembers`, in any cast:
       this.emitInteger(0)

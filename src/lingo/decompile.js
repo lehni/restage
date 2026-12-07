@@ -678,6 +678,12 @@ class HandlerDecompiler {
       return this.getThe(spriteProperties[id], 'sprite', [this.pop()])
     } else if (type === 0x07) {
       return { type: 'The', name: animationProperties[id], of: null }
+    } else if (type === 0x08 && id === 0x04) {
+      return {
+        type: 'The',
+        name: 'number',
+        of: { type: 'Identifier', name: 'castLibs' }
+      }
     } else if (type === 0x08 && id === 0x02) {
       const castLib = this.pop()
       return castLib.type === 'Number' && castLib.value === 0

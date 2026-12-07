@@ -385,6 +385,13 @@ test('members of cast libraries', () => {
   )
 })
 
+test('property lists with bare words as keys', () => {
+  assert.deepEqual(
+    strip(parseExpression('[loc: 1, "a": 2]')),
+    strip(parseExpression('[#loc: 1, "a": 2]'))
+  )
+})
+
 test('the properties of sounds', () => {
   assert.deepEqual(
     strip(parseExpression('the volume of sound 1')),
@@ -437,7 +444,7 @@ test('lists and property lists', () => {
     entries: [
       [{ type: 'Symbol', name: 'a' }, number(1)],
       [{ type: 'String', value: 'b' }, { type: 'List', items: [] }],
-      [identifier('c'), { type: 'PropList', entries: [] }]
+      [{ type: 'Symbol', name: 'c' }, { type: 'PropList', entries: [] }]
     ]
   })
 })

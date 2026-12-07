@@ -73,6 +73,24 @@ test('puts jumps on the line where the statement before them starts', () => {
   assert.equal(lineTable[2], 0)
 })
 
+test('counts cast libraries', () => {
+  const source = 'on test\n  x = the number of castLibs\nend\n'
+  const script = assembleScript(source, { names: [], compilerVersion: 10 })
+  assert.equal(decompileScript(script), source)
+})
+
+test('sets the items of properties without a result in MX 2004', () => {
+  const getArgList = compilerVersion =>
+    assembleScript('on test\n  a.b[1] = 2\nend', { names: [], compilerVersion })
+      .handlers[0].instructions.find(({ name }) =>
+        name.startsWith('pushArgList')
+      ).name
+  assert.deepEqual(
+    [getArgList(8), getArgList(10)],
+    ['pushArgList', 'pushArgListNoRet']
+  )
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',
