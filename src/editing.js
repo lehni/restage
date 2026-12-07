@@ -96,6 +96,21 @@ function getLinePosition(line, x) {
   return start + index
 }
 
+// Double clicks select the word at a position, or the run of what isn't one
+// there, by the character after it or before it at the end:
+export function getWordRange(text, position) {
+  const isWord = isWordChar(text[position] ?? text[position - 1] ?? '')
+  let start = position
+  let end = position
+  while (start > 0 && isWordChar(text[start - 1]) === isWord) {
+    start--
+  }
+  while (end < text.length && isWordChar(text[end]) === isWord) {
+    end++
+  }
+  return [start, end]
+}
+
 // Words start after what isn't one, skipping that first:
 function getWordStart(text, position) {
   while (position > 0 && !isWordChar(text[position - 1])) {

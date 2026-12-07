@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { editText } from '../src/editing.js'
+import { editText, getWordRange } from '../src/editing.js'
 
 // Two lines of 'hello world' wrapped after the space, 10 pixels a character:
 const text = 'hello world'
@@ -70,6 +70,12 @@ test('selects all with Command-A', () => {
     text,
     selection: [0, 11]
   })
+})
+
+test('finds the word at a position, or what lies between words', () => {
+  assert.deepEqual(getWordRange(text, 2), [0, 5])
+  assert.deepEqual(getWordRange(text, 5), [5, 6])
+  assert.deepEqual(getWordRange(text, 11), [6, 11])
 })
 
 test('leaves other keys alone', () => {

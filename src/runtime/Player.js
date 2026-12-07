@@ -26,7 +26,7 @@ import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
 import { Multiuser } from './Multiuser.js'
 import { Member } from './Member.js'
-import { editText, getRange } from '../editing.js'
+import { editText, getRange, getWordRange } from '../editing.js'
 import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
 
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
@@ -563,7 +563,9 @@ export class Player {
       if (sprite && isEditable(sprite)) {
         const position = sprite.getTextPosition(loc)
         this.focusedChannel = sprite.channel
-        sprite.member.selection = [position, position]
+        sprite.member.selection = this.isDoubleClick
+          ? getWordRange(sprite.member.text, position)
+          : [position, position]
       }
       this.sendMouseEvent(this.clickedSprite, 'mouseDown')
     }
@@ -595,7 +597,7 @@ export class Player {
     this.mouseLoc = [loc.locH, loc.locV]
     // Dragging from a click in a field selects its text:
     const { clickedSprite } = this
-    if (clickedSprite && isEditable(clickedSprite)) {
+    if (this.isMouseDown && clickedSprite && isEditable(clickedSprite)) {
       const { member } = clickedSprite
       member.selection = [
         member.selection[0],

@@ -668,6 +668,21 @@ test('edits Director fields at the caret, which clicks place', async () => {
   assert.equal(member.text, 'yabo')
 })
 
+test('selects the word double-clicked in a Director field', async () => {
+  const movie = new Movie(readMovie('rubik2005'))
+  const player = await Player.load(movie)
+  player.tick()
+  const sprite = player.getSprite(1)
+  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  sprite.member.text = 'hello world'
+  const { left, top } = sprite.rect
+  for (let i = 0; i < 2; i++) {
+    player.mouseDown(point(left + 1, top + 5))
+    player.mouseUp(point(left + 1, top + 5))
+  }
+  assert.equal(player.getSelectedText(), 'hello')
+})
+
 test('sends keys to the buttons of Flash sprites', async () => {
   // Enter sends the message window's message:
   const { player, flash } = await loadFlashSprite('message window')
