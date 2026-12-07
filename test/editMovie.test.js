@@ -12,6 +12,7 @@ import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
 import { rectangleSwf } from './helpers/swf.js'
 import { readFileSync } from 'node:fs'
+import { getView } from '../src/bytes.js'
 import { historyShockwave, playgroundShockwave, readMovie } from './corpus.js'
 
 // A bitmap of the same name but another size in both movies:
@@ -110,6 +111,11 @@ test('adds handlers with names new to the cast', async () => {
     movie.members.find(member => member.type === 'script')
   )
   assert.ok(names.includes('gClickLoc'))
+  // The script's header marks the events it handles, by their vector slot:
+  const { header } = readCompiledScripts(movie).get(
+    movie.members.find(member => member.type === 'script')
+  )
+  assert.equal(getView(header).getUint32(56) & (1 << 1), 1 << 1)
   const player = await Player.load(movie)
   player.tick()
   player.mouseDown(point(20, 30))

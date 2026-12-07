@@ -127,6 +127,15 @@ export function writeScript(script) {
   view.setUint32(12, result.length)
   view.setUint16(50, vector.length / 2)
   view.setUint32(52, vectorOffset)
+  // The events the script handles, as bits by their vector position:
+  view.setUint32(
+    56,
+    handlers.reduce(
+      (events, { vectorPosition }) =>
+        vectorPosition >= 0 ? events | (1 << vectorPosition) : events,
+      0
+    )
+  )
   view.setUint16(60, properties.length)
   view.setUint32(62, propertiesOffset)
   view.setUint16(66, globals.length)
