@@ -72,7 +72,7 @@ export function createScreen() {
       }
       popup.opener = opener
       if (url) {
-        popup.iframe.src = new URL(url, opener.location.href).href
+        popup.load(new URL(url, opener.location.href))
       }
       popup.focus()
       return popup.iframe.contentWindow
@@ -102,11 +102,15 @@ export function createScreen() {
       this.iframe.height = features.height
       this.iframe.scrolling = features.scrollbars ? 'auto' : 'no'
       this.iframe.addEventListener('load', () => {
-        const { document, location } = this.iframe.contentWindow
-        this.frame.querySelector('.restage-name').textContent = (
-          document.title ||
-          location.href
-        )
+        // Pages of other sites keep their titles to themselves:
+        let title
+        try {
+          const { document, location } = this.iframe.contentWindow
+          title = document.title || location.href
+        } catch {
+          title = this.url
+        }
+        this.frame.querySelector('.restage-name').textContent = title
       })
       this.frame.append(this.iframe)
       document.body.append(this.frame)
@@ -121,6 +125,28 @@ export function createScreen() {
       )
       this.moveTo(left, top)
       this.setupTitle()
+    }
+
+    // Load pages of other sites once their server answers, and say so if it
+    // doesn't. A screen served with https can't show http pages, so those
+    // ask for https, which most sites serve now:
+    async load(url) {
+      const isOtherSite = url.origin !== location.origin
+      if (isOtherSite && location.protocol === 'https:') {
+        url.protocol = 'https:'
+      }
+      this.url = url.href
+      if (!isOtherSite || (await isReachable(url))) {
+        this.iframe.removeAttribute('srcdoc')
+        this.iframe.src = url.href
+      } else {
+        this.iframe.srcdoc = (
+          `<title>${url.href}</title>` +
+          '<body style="font: 12px Geneva, Helvetica, sans-serif">' +
+          `<p>Unable to reach the server ${url.host}.</p>` +
+          '</body>'
+        )
+      }
     }
 
     setupTitle() {
@@ -210,17 +236,10 @@ export function joinScreen() {
   const screen = window !== top && getScreen()
   if (screen) {
     const { open } = window
-    window.open = (url, name, features) => {
-      // Other sites open in the browser's own windows, as frames can't show
-      // most of them:
-      const isBrowserWindow = (
-        /^_(self|parent|top)$/i.test(name) ||
-        url && new URL(url, location.href).origin !== location.origin
-      )
-      return isBrowserWindow
+    window.open = (url, name, features) =>
+      /^_(self|parent|top)$/i.test(name)
         ? open.call(window, url, name, features)
         : screen.open(window, url, name, features)
-    }
     // Pages place their windows on the screen they measure, which is the
     // screen page now:
     for (const [name, size] of [
@@ -366,3 +385,11 @@ html, body {
   background: ${getImage('collapse-pressed')};
 }
 `
+
+// Whether a server answers, though its page can't be read from here:
+function isReachable(url) {
+  return fetch(url, { mode: 'no-cors' }).then(
+    () => true,
+    () => false
+  )
+}
