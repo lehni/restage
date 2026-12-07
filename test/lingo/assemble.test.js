@@ -111,6 +111,42 @@ test('counts the subject of a case after returns from inside it', () => {
   assert.equal(stackHeight, 4)
 })
 
+test('reads fields with getField', () => {
+  assert.deepEqual(
+    getInstructionNames('on test\n  x = field "a"\nend'),
+    ['pushCons', 'pushZero', 'getField', 'setLocal', 'ret']
+  )
+})
+
+test('calls handlers of the script itself inside tells', () => {
+  const names = getInstructionNames(
+    'on test\n  tell x\n    y = other()\n  end tell\nend\non other\nend'
+  )
+  assert.ok(names.includes('localCall') && !names.includes('tellCall'))
+})
+
+test('plays done without arguments', () => {
+  assert.deepEqual(getInstructionNames('on test\n  play done\nend'), [
+    'pushArgListNoRet',
+    'extCall',
+    'ret'
+  ])
+})
+
+test('gets the stage edges, the time and the mouse buttons from built-ins', () => {
+  for (const name of [
+    'stageLeft', 'stageTop', 'stageRight', 'stageBottom', 'time', 'stillDown',
+    'mouseUp'
+  ]) {
+    assert.deepEqual(getInstructionNames(`on test\n  x = the ${name}\nend`), [
+      'pushArgList',
+      'theBuiltin',
+      'setLocal',
+      'ret'
+    ])
+  }
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',
@@ -152,4 +188,9 @@ function shareLiterals(script) {
   } else {
     return script
   }
+}
+
+function getInstructionNames(source, compilerVersion = 10) {
+  return assembleScript(source, { names: [], compilerVersion })
+    .handlers[0].instructions.map(({ name }) => name)
 }

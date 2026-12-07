@@ -648,10 +648,11 @@ class HandlerAssembler {
         callee.toLowerCase() === 'new'
           ? -1
           : this.context.handlerNames.indexOf(callee.toLowerCase())
-      if (this.isInTell) {
-        this.emit('tellCall', this.getName(callee))
-      } else if (handlerIndex >= 0) {
+      // Tells call the script's own handlers too, and others in the target:
+      if (handlerIndex >= 0) {
         this.emit('localCall', handlerIndex)
+      } else if (this.isInTell) {
+        this.emit('tellCall', this.getName(callee))
       } else {
         this.emit('extCall', this.getName(callee))
       }
@@ -939,6 +940,13 @@ class HandlerAssembler {
         }
         break
       case 'CallExpression':
+        if (node.callee.toLowerCase() === 'field') {
+          this.assembleMember(node)
+          this.emit('getField')
+        } else {
+          this.assembleCall(node, false)
+        }
+        break
       case 'MethodCall':
         this.assembleCall(node, false)
         break
@@ -979,8 +987,9 @@ const constantStrings = {
 const theBuiltins = [
   'clickloc', 'clickon', 'commanddown', 'controldown', 'doubleclick', 'frame',
   'key', 'keycode', 'labellist', 'machinetype', 'maxinteger', 'mousedown',
-  'mouseh', 'mousemember', 'mousev', 'optiondown', 'shiftdown', 'systemdate',
-  'ticks'
+  'mouseh', 'mousemember', 'mouseup', 'mousev', 'optiondown', 'shiftdown',
+  'stagebottom', 'stageleft', 'stageright', 'stagetop', 'stilldown',
+  'systemdate', 'ticks', 'time'
 ]
 
 function isPropertyIndex(node) {

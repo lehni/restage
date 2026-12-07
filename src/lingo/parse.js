@@ -341,6 +341,10 @@ class Parser {
         ...(movie ? [movie] : [])
       ]
       return { type: 'Command', name: 'play', args, line }
+    } else if (this.isWord('play') && this.isNextWord('done')) {
+      // `play done` returns from the last `play`:
+      this.index += 2
+      return { type: 'Command', name: 'play', args: [], line }
     } else if (this.acceptWord('tell')) {
       const target = this.parseExpression()
       this.expectWord('to')
