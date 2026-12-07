@@ -955,15 +955,17 @@ function printStatement(statement, indent, lines) {
       return line('exit repeat')
     case 'NextRepeat':
       return line('next repeat')
-    case 'Tell':
-      if (statement.body.length === 1) {
-        const [only] = statement.body
-        const tellLines = []
-        printStatement(only, '', tellLines)
+    case 'Tell': {
+      const tellLines = []
+      printStatements(statement.body, '', tellLines)
+      if (tellLines.length === 1) {
         return line(`tell ${print(statement.target)} to ${tellLines[0]}`)
       } else {
-        throw new Error('Unsupported Lingo: a tell of several statements.')
+        line(`tell ${print(statement.target)}`)
+        printStatements(statement.body, inner, lines)
+        return line('end tell')
       }
+    }
     case 'If':
       line(`if ${print(statement.condition)} then`)
       printStatements(statement.then, inner, lines)

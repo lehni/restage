@@ -24,6 +24,15 @@ const referenceFunctions = [
   'script', 'xtra', 'castlib', 'member', 'sprite', 'field'
 ]
 
+// The formats of `the time` and `the date`, by the words that name them:
+const timeFormats = {
+  short: 'short',
+  long: 'long',
+  abbr: 'abbr',
+  abbrev: 'abbr',
+  abbreviated: 'abbr'
+}
+
 // Words that end an expression, so they are never a reference's argument:
 const keywords = [
   'and', 'or', 'not', 'mod', 'contains', 'starts', 'of', 'to', 'into',
@@ -157,10 +166,14 @@ class Parser {
     return token.value
   }
 
+  // Director lets a list of names end in a comma, or be empty:
   parseNames() {
-    const names = [this.parseName()]
-    while (this.acceptOperator(',')) {
+    const names = []
+    while (!this.isLineEnd()) {
       names.push(this.parseName())
+      if (!this.acceptOperator(',')) {
+        break
+      }
     }
     return names
   }
@@ -208,14 +221,17 @@ class Parser {
     }
     const trailingComment = this.endLine()
     this.globals = []
-    const body = this.parseBlock(['end'])
-    const endLine = this.next().line
-    // `end` may repeat the handler's name, and Director ignores what
-    // follows it, as in `end beginSprite me`:
-    while (!this.isLineEnd()) {
-      this.next()
+    // Old scripts may leave out `end` before the next handler:
+    const body = this.parseBlock(['end', 'on'])
+    const endLine = this.token.line
+    if (this.acceptWord('end')) {
+      // `end` may repeat the handler's name, and Director ignores what
+      // follows it, as in `end beginSprite me`:
+      while (!this.isLineEnd()) {
+        this.next()
+      }
+      this.endLine()
     }
-    this.endLine()
     return {
       type: 'Handler',
       name,
@@ -261,6 +277,8 @@ class Parser {
       return this.parseCase()
     } else if (this.isWord('repeat')) {
       return this.parseRepeat()
+    } else if (this.isWord('tell') && this.isTellBlock()) {
+      return this.parseTellBlock()
     } else if (this.acceptWord('global')) {
       const names = this.parseNames()
       this.globals.push(...names)
@@ -309,24 +327,20 @@ class Parser {
         ? { type: 'Delete', target, line }
         : { type: 'Command', name: 'delete', args: [target], line }
     } else if (this.acceptWord('go')) {
-      // `go to frame f of movie m`, with the frame or the movie left out:
       this.acceptWord('to')
-      let target = null
-      let movie = null
-      if (goSymbols.some(word => this.isWord(word))) {
-        // `go next` is `go #next`:
-        target = { type: 'Symbol', name: this.next().value.toLowerCase(), line }
-      } else if (!this.isWord('movie')) {
-        this.acceptWord('frame')
-        target = this.parseExpression()
-        if (this.isWord('of') && this.isNextWord('movie')) {
-          this.next()
-        }
-      }
-      if (this.acceptWord('movie')) {
-        movie = this.parseExpression()
-      }
-      return { type: 'Go', target, movie, line }
+      return { type: 'Go', ...this.parseFrameAndMovie(line), line }
+    } else if (
+      this.isWord('play') &&
+      (this.isNextWord('frame') || this.isNextWord('movie'))
+    ) {
+      // `play movie m` plays its first frame, as `go` goes to it:
+      this.next()
+      const { target, movie } = this.parseFrameAndMovie(line)
+      const args = [
+        target ?? { type: 'Number', value: 1, isFloat: false, line },
+        ...(movie ? [movie] : [])
+      ]
+      return { type: 'Command', name: 'play', args, line }
     } else if (this.acceptWord('tell')) {
       const target = this.parseExpression()
       this.expectWord('to')
@@ -666,12 +680,17 @@ class Parser {
         referenceFunctions.includes(word) &&
         this.isReferenceArgument()
       ) {
-        return {
-          type: 'CallExpression',
-          callee: value,
-          args: [this.parsePrimary()],
-          line
+        const args = [this.parsePrimary()]
+        // `member x of castLib "c"` passes the cast library on to member():
+        if (
+          word === 'member' &&
+          this.isWord('of') &&
+          this.isNextWord('castlib')
+        ) {
+          this.index += 2
+          args.push(this.parsePrimary())
         }
+        return { type: 'CallExpression', callee: value, args, line }
       } else if (chunkKinds.includes(word) && this.isReferenceArgument()) {
         return this.parseChunk(word, line)
       } else {
@@ -716,6 +735,47 @@ class Parser {
     return index
   }
 
+  // A tell without `to` takes the lines up to `end tell`:
+  isTellBlock() {
+    const { index } = this
+    this.next()
+    this.parseExpression()
+    const isLineEnd = this.isLineEnd()
+    this.index = index
+    return isLineEnd
+  }
+
+  parseTellBlock() {
+    const { line } = this.next()
+    const statement = { type: 'Tell', target: this.parseExpression(), line }
+    statement.trailingComment = this.endLine()
+    statement.body = this.parseBlock(['end'])
+    statement.endLine = this.next().line
+    this.expectWord('tell')
+    this.endLine()
+    return statement
+  }
+
+  // `frame f of movie m`, with the frame or the movie left out:
+  parseFrameAndMovie(line) {
+    let target = null
+    let movie = null
+    if (goSymbols.some(word => this.isWord(word))) {
+      // `go next` is `go #next`:
+      target = { type: 'Symbol', name: this.next().value.toLowerCase(), line }
+    } else if (!this.isWord('movie')) {
+      this.acceptWord('frame')
+      target = this.parseExpression()
+      if (this.isWord('of') && this.isNextWord('movie')) {
+        this.next()
+      }
+    }
+    if (this.acceptWord('movie')) {
+      movie = this.parseExpression()
+    }
+    return { target, movie }
+  }
+
   parseThe(line) {
     // `the last word of s`, as `s.word[s.word.count]` before dot syntax:
     if (this.isWord('last') && chunkKinds.some(kind => this.isNextWord(kind))) {
@@ -726,6 +786,11 @@ class Parser {
     }
     let name = this.parseName()
     let of = null
+    // `the long time`, `the abbrev date`:
+    const format = timeFormats[name.toLowerCase()]
+    if (format && (this.isWord('time') || this.isWord('date'))) {
+      name = `${format} ${this.next().value.toLowerCase()}`
+    }
     // `case the keyCode of` ends with an `of` of its own:
     const following = this.tokens[this.index + 1]
     if (
@@ -747,7 +812,17 @@ class Parser {
         this.next()
         return getChunkCount(this.parsePostfix(), kind, line)
       }
-      of = this.parsePostfix()
+      // `the volume of sound 1`, which takes its channel without parens only
+      // here, as `sound playFile 1, "x"` is a command:
+      of =
+        this.isWord('sound') && this.tokens[this.index + 1].type === 'number'
+          ? {
+              type: 'CallExpression',
+              callee: this.next().value,
+              args: [this.parsePrimary()],
+              line
+            }
+          : this.parsePostfix()
     }
     return { type: 'The', name, of, line }
   }

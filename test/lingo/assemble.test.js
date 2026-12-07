@@ -48,6 +48,12 @@ test('recompiles decompiled scripts as Director compiled them', () => {
   }
 })
 
+test('decompiles tells of several statements', () => {
+  const source = 'on test\n  tell x\n    a()\n    b()\n  end tell\nend\n'
+  const script = assembleScript(source, { names: [], compilerVersion: 10 })
+  assert.equal(decompileScript(script), source)
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',

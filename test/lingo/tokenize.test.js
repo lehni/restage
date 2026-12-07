@@ -72,6 +72,26 @@ test('reads literals', () => {
   ])
 })
 
+test('reads numbers without leading digits, and with exponents', () => {
+  const tokens = tokenize('.25 7.5e-1 2E2 a[1..5]')
+  assert.deepEqual(
+    tokens.slice(0, 3).map(({ value, isFloat }) => [value, isFloat]),
+    [
+      [0.25, true],
+      [0.75, true],
+      [200, true]
+    ]
+  )
+  assert.deepEqual(
+    tokens.slice(4, 8).map(({ value }) => value),
+    ['[', 1, '..', 5]
+  )
+})
+
+test('reads symbols with a space after their #', () => {
+  assert.deepEqual(getValues('# rgb')[0], ['symbol', 'rgb'])
+})
+
 test('numbers tokens by line', () => {
   const tokens = tokenize('a\n\nb = [\u{ac}\n  c]')
   const getLine = value => tokens.find(token => token.value === value).line

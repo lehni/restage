@@ -231,6 +231,37 @@ test('go to frames and movies', () => {
   ])
 })
 
+test('plays frames and movies, as go does', () => {
+  assert.deepEqual(
+    parseBody('play movie "m"\nplay frame 5 of movie "m"\nplay frame 5'),
+    parseBody('play 1, "m"\nplay 5, "m"\nplay 5')
+  )
+})
+
+test('handlers without end, ending at the next handler', () => {
+  const { handlers } = parseScript('on a\n  x()\non b\n  y()\nend')
+  assert.deepEqual(
+    handlers.map(({ name, body }) => [name, body.length]),
+    [
+      ['a', 1],
+      ['b', 1]
+    ]
+  )
+})
+
+test('names lists ending in a comma, or empty', () => {
+  const { properties, globals } = parseScript('property a, b,\n\nglobal\n')
+  assert.deepEqual([properties, globals], [['a', 'b'], []])
+})
+
+test('tells several statements', () => {
+  const [tell] = parseBody('tell x\n  a()\n  b()\nend tell')
+  assert.deepEqual(
+    [tell.type, tell.target.name, tell.body.map(({ type }) => type)],
+    ['Tell', 'x', ['Call', 'Call']]
+  )
+})
+
 test('deletes chunks, and calls a delete handler with anything else', () => {
   assert.equal(parseBody('delete char 1 of x')[0].type, 'Delete')
   assert.deepEqual(parseBody('delete me'), parseBody('delete(me)'))
@@ -344,6 +375,30 @@ test('the forms', () => {
     strip(parseExpression('the number of member aName <> -1')).operator,
     '<>'
   )
+})
+
+test('members of cast libraries', () => {
+  // Director passes the cast library's name or number on to member():
+  assert.deepEqual(
+    strip(parseExpression('the number of member x of castLib "c"')),
+    strip(parseExpression('the number of member(x, "c")'))
+  )
+})
+
+test('the properties of sounds', () => {
+  assert.deepEqual(
+    strip(parseExpression('the volume of sound 1')),
+    strip(parseExpression('the volume of sound(1)'))
+  )
+})
+
+test('times and dates', () => {
+  assert.deepEqual(strip(parseExpression('the long time & the abbrev date')), {
+    type: 'Binary',
+    operator: '&',
+    left: { type: 'The', name: 'long time', of: null },
+    right: { type: 'The', name: 'abbr date', of: null }
+  })
 })
 
 test('script references', () => {

@@ -7,10 +7,11 @@ const patterns = [
   ['newline', /\r\n|\r|\n/y],
   ['space', /[ \t]+/y],
   ['comment', /--(.*)/y],
-  ['number', /\d+(\.\d+)?/y],
+  // Numbers may start with their point and end in an exponent:
+  ['number', /(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?/iy],
   // Strings continue on the next line the same way:
   ['string', /"((?:[^"\r\n]|[¬\\][ \t]*(?:\r\n|\r|\n))*)"/y],
-  ['symbol', /#([\p{L}\p{N}_]+)/uy],
+  ['symbol', /#[ \t]*([\p{L}\p{N}_]+)/uy],
   ['identifier', /[\p{L}_][\p{L}\p{N}_]*/uy],
   ['operator', /\.\.|&&|<>|<=|>=|[-+*/&=<>()[\],:.]/y]
 ]
@@ -33,7 +34,7 @@ export function tokenize(source) {
         value: getValue(type, match),
         line,
         column: index - lineStart + 1,
-        ...(type === 'number' && { isFloat: match[1] !== undefined })
+        ...(type === 'number' && { isFloat: /[.e]/i.test(match[0]) })
       })
     }
     const start = index
