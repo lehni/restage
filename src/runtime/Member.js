@@ -416,6 +416,14 @@ export class Member {
     this.member.editable = !!editable
   }
 
+  get autoTab() {
+    return this.member.autoTab
+  }
+
+  set autoTab(autoTab) {
+    this.member.autoTab = !!autoTab
+  }
+
   get scrollTop() {
     return this.member.scrollTop ?? 0
   }

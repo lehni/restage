@@ -673,16 +673,35 @@ export class Player {
         )
         if (sprite && !isHandled) {
           const { member } = sprite
-          const { length } = member.text
-          const { text, selection } = editText(
-            member.text,
-            member.selection ?? [length, length],
-            key,
-            modifiers,
-            member.layoutText().lines
-          )
-          member.text = text
-          member.selection = selection
+          if (key === '\t') {
+            // Fields that auto tab pass the focus on to the next editable
+            // sprite, with the selection it had, or round to the first with
+            // all its text selected. Shift doesn't go back:
+            if (member.autoTab) {
+              const sprites = Object.values(this.sprites).filter(isEditable)
+              const next = sprites.find(
+                ({ channel }) => channel > sprite.channel
+              )
+              if (next) {
+                this.focusedChannel = next.channel
+              } else {
+                const [first] = sprites
+                this.focusedChannel = first.channel
+                first.member.selection = [0, first.member.text.length]
+              }
+            }
+          } else {
+            const { length } = member.text
+            const { text, selection } = editText(
+              member.text,
+              member.selection ?? [length, length],
+              key,
+              modifiers,
+              member.layoutText().lines
+            )
+            member.text = text
+            member.selection = selection
+          }
         }
       }
     }

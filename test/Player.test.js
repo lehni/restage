@@ -683,6 +683,38 @@ test('selects the word double-clicked in a Director field', async () => {
   assert.equal(player.getSelectedText(), 'hello')
 })
 
+test('moves the focus on with Tab from fields that auto tab', async () => {
+  const movie = new Movie(readMovie('rubik2005'))
+  const player = await Player.load(movie)
+  player.tick()
+  const [first, second] = [1, 2].map(channel => player.getSprite(channel))
+  first.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  second.setMemberData(
+    movie.members.find(({ name }) => name?.startsWith('Monaco'))
+  )
+  second.editable = true
+  first.member.text = 'abc'
+  second.member.text = 'def'
+  second.member.selection = [1, 1]
+  first.member.autoTab = true
+  const focus = () => player.lingo.the.keyboardFocusSprite
+  const tab = () => player.keyDown({ key: '\t', keyCode: 48 })
+  // Tab goes to the next editable sprite, with the selection it had there,
+  // but does nothing in fields that don't auto tab:
+  player.lingo.the.keyboardFocusSprite = 1
+  await tab()
+  assert.equal(focus(), 2)
+  assert.deepEqual(second.member.selection, [1, 1])
+  await tab()
+  assert.equal(focus(), 2)
+  assert.equal(second.member.text, 'def')
+  // From the last one it goes round to the first, selecting all its text:
+  second.member.autoTab = true
+  await tab()
+  assert.equal(focus(), 1)
+  assert.deepEqual(first.member.selection, [0, 3])
+})
+
 test('sends keys to the buttons of Flash sprites', async () => {
   // Enter sends the message window's message:
   const { player, flash } = await loadFlashSprite('message window')

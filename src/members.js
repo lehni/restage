@@ -209,8 +209,10 @@ const decoders = {
       margin: spec[1],
       boxDropShadow: spec[2],
       boxType: getName(boxTypes, spec[3], 'box'),
-      // The flags hold editable in bit 0 and don't wrap in bit 2:
+      // The flags hold editable in bit 0, auto tab in bit 1 and don't wrap in
+      // bit 2:
       editable: !!(spec[25] & 1),
+      autoTab: !!(spec[25] & 2),
       wordWrap: !(spec[25] & 4),
       scrollTop: 0
     }
@@ -250,7 +252,8 @@ const decoders = {
       ...(xtraName === 'text' && {
         ...readRichText(container.getChild(index, 'XMED')),
         // The text xtra's own data follows its length:
-        editable: !!view.getUint32(8 + length)
+        editable: !!view.getUint32(8 + length),
+        autoTab: !!view.getUint32(20 + length)
       }),
       ...(xtraName === 'font' && {
         font: readFont(container.getChild(index, 'XMED'))
