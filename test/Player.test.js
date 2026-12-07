@@ -708,10 +708,15 @@ test('moves the focus on with Tab from fields that auto tab', async () => {
   await tab()
   assert.equal(focus(), 2)
   assert.equal(second.member.text, 'def')
-  // From the last one it goes round to the first, selecting all its text:
+  // From the last one it goes round to the first, selecting all its text, as
+  // focusing fields that auto tab does:
   second.member.autoTab = true
   await tab()
   assert.equal(focus(), 1)
+  assert.deepEqual(first.member.selection, [0, 3])
+  first.member.selection = [1, 1]
+  player.lingo.the.keyboardFocusSprite = 2
+  player.lingo.the.keyboardFocusSprite = 1
   assert.deepEqual(first.member.selection, [0, 3])
 })
 

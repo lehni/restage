@@ -26,7 +26,12 @@ import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
 import { Multiuser } from './Multiuser.js'
 import { Member } from './Member.js'
-import { editText, getRange, getWordRange } from '../editing.js'
+import {
+  editText,
+  getFieldSelection,
+  getRange,
+  getWordRange
+} from '../editing.js'
 import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
 
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
@@ -675,26 +680,18 @@ export class Player {
           const { member } = sprite
           if (key === '\t') {
             // Fields that auto tab pass the focus on to the next editable
-            // sprite, with the selection it had, or round to the first with
-            // all its text selected. Shift doesn't go back:
+            // sprite, or round to the first. Shift doesn't go back:
             if (member.autoTab) {
               const sprites = Object.values(this.sprites).filter(isEditable)
               const next = sprites.find(
                 ({ channel }) => channel > sprite.channel
               )
-              if (next) {
-                this.focusedChannel = next.channel
-              } else {
-                const [first] = sprites
-                this.focusedChannel = first.channel
-                first.member.selection = [0, first.member.text.length]
-              }
+              this.focusSprite(next ?? sprites[0])
             }
           } else {
-            const { length } = member.text
             const { text, selection } = editText(
               member.text,
-              member.selection ?? [length, length],
+              getFieldSelection(member),
               key,
               modifiers,
               member.layoutText().lines
@@ -744,8 +741,7 @@ export class Player {
     if (flash) {
       flash.pasteText(text)
     } else if (member) {
-      const { length } = member.text
-      const [start, end] = getRange(member.selection ?? [length, length])
+      const [start, end] = getRange(getFieldSelection(member))
       member.text = member.text.slice(0, start) + text + member.text.slice(end)
       member.selection = [start + text.length, start + text.length]
     }
@@ -755,6 +751,16 @@ export class Player {
     return this.getFlashSprites()
       .map(sprite => sprite.getFlash())
       .find(flash => flash.focusedField)
+  }
+
+  // Focusing fields that auto tab selects all their text, others keep their
+  // selection:
+  focusSprite(sprite) {
+    const { member } = sprite
+    this.focusedChannel = sprite.channel
+    if (member.autoTab) {
+      member.selection = [0, member.text.length]
+    }
   }
 
   // The editable sprite that takes typing: the one Lingo chose, or the first:
@@ -1166,7 +1172,12 @@ export class Player {
         return player.getFocusedSprite()?.channel ?? -1
       },
       set keyboardFocusSprite(channel) {
-        player.focusedChannel = Number(channel)
+        const sprite = player.sprites[channel]
+        if (sprite) {
+          player.focusSprite(sprite)
+        } else {
+          player.focusedChannel = Number(channel)
+        }
       },
       get milliseconds() {
         return Date.now() - player.startTime

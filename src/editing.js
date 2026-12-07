@@ -68,6 +68,12 @@ export function editText(text, selection, key, modifiers, lines) {
   }
 }
 
+// Fields start with the caret before their text, or with all of it selected
+// when they auto tab, until a click or a key sets their selection:
+export function getFieldSelection({ text, selection, autoTab }) {
+  return selection ?? (autoTab ? [0, text.length] : [0, 0])
+}
+
 // The start and end of a selection, whichever way it was made:
 export function getRange([anchor, caret]) {
   return [Math.min(anchor, caret), Math.max(anchor, caret)]

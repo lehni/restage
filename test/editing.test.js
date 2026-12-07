@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   editText,
+  getFieldSelection,
   getSelectionRects,
   getWordRange
 } from '../src/editing.js'
@@ -104,4 +105,13 @@ test('selects to the edge of lines a selection continues past', () => {
   assert.deepEqual(getSelectionRects(placed, [8, 11], box, true), [
     rect(20, 80)
   ])
+})
+
+test('starts fields with the caret before their text, or all of it selected', () => {
+  assert.deepEqual(getFieldSelection({ text, selection: null }), [0, 0])
+  assert.deepEqual(
+    getFieldSelection({ text, selection: null, autoTab: true }),
+    [0, 11]
+  )
+  assert.deepEqual(getFieldSelection({ text, selection: [2, 4] }), [2, 4])
 })

@@ -13,7 +13,12 @@ import {
 import { writeFont } from './opentype.js'
 import { getSegmentsPath } from './swf.js'
 import { emSize, layoutFlashField, layoutText } from './texts.js'
-import { getLine, getRange, getSelectionRects } from './editing.js'
+import {
+  getFieldSelection,
+  getLine,
+  getRange,
+  getSelectionRects
+} from './editing.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
@@ -771,10 +776,12 @@ function createText(movie, sprite, member, isFocused) {
       )
     }
   }
-  // Hilited text inverts, and the focused field blinks its caret, after the
-  // text until a click or a key places it:
-  const { length } = member.text
-  const [start, end] = selection ?? [length, length]
+  // Hilited text inverts, and the focused field shows its selection, or the
+  // one it starts with:
+  const [start, end] = (
+    selection ??
+    (isFocused ? getFieldSelection(member) : [0, 0])
+  )
   if (isFocused || start !== end) {
     const { color } = member.runs[0]
     box.append(...drawSelection(lines, [start, end], color, [0, width]))
