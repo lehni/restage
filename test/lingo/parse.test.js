@@ -338,6 +338,24 @@ test('ifs on the line of a case label', () => {
   assert.equal(statement.branches[0].body[0].type, 'If')
 })
 
+test('end ifs that close nothing', () => {
+  const body = parseBody('if x then y()\nend if\nz()')
+  assert.deepEqual(
+    body.map(({ type }) => type),
+    ['If', 'Call']
+  )
+})
+
+test('handlers ending with the script, without end', () => {
+  const { handlers } = parseScript('on a\n  x()\n')
+  assert.equal(handlers[0].body.length, 1)
+})
+
+test('NUL characters as spaces', () => {
+  const { handlers } = parseScript('on a\n  x()\nend\0\non b\nend')
+  assert.equal(handlers.length, 2)
+})
+
 test('then after repeat while', () => {
   const [statement] = parseBody('repeat while x then\n  y()\nend repeat')
   assert.equal(statement.type, 'RepeatWhile')

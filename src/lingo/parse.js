@@ -218,8 +218,14 @@ class Parser {
     }
     const trailingComment = this.endLine()
     this.globals = []
-    // Old scripts may leave out `end` before the next handler:
+    // Old scripts may leave out `end` before the next handler, and have
+    // `end if`s that close nothing:
     const body = this.parseBlock(['end', 'on'])
+    while (this.isWord('end') && this.isNextWord('if')) {
+      this.index += 2
+      this.endLine()
+      body.push(...this.parseBlock(['end', 'on']))
+    }
     const endLine = this.token.line
     if (this.acceptWord('end')) {
       // `end` may repeat the handler's name, and Director ignores what
@@ -246,6 +252,10 @@ class Parser {
     const body = []
     while (!words.some(word => this.isWord(word))) {
       if (this.token.type === 'end') {
+        // Handlers may end with the script, as they may at the next `on`:
+        if (words.includes('on')) {
+          break
+        }
         this.fail()
       }
       body.push(...this.parseLine())

@@ -5,7 +5,8 @@ const patterns = [
   // line:
   ['continuation', /[¬\\][ \t]*(\r\n|\r|\n)/y],
   ['newline', /\r\n|\r|\n/y],
-  ['space', /[ \t]+/y],
+  // Director reads NUL characters as spaces, as some scripts end in them:
+  ['space', /[ \t\0]+/y],
   ['comment', /--(.*)/y],
   // Numbers may start with their point and end in an exponent:
   ['number', /(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?/iy],
