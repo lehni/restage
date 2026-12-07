@@ -33,10 +33,7 @@ function paintNode(context, node, width, height) {
   } else if (tag === 'div') {
     paintStage(context, node.children)
   } else if (tag === 'svg') {
-    const { x, y, width: viewWidth, height: viewHeight } = node.viewBox.baseVal
-    context.scale(width / viewWidth, height / viewHeight)
-    context.translate(-x, -y)
-    paintChildren(context, node, node)
+    paintViewBox(context, node, width, height, node)
   } else {
     throw new Error(`Unsupported stage element: '${tag}'.`)
   }
@@ -67,7 +64,17 @@ function paintElement(context, element, root) {
     )
   }
   const tag = element.localName
-  if (tag === 'g') {
+  if (tag === 'svg') {
+    // Nested boxes, as fields scroll their text in, clip what they show:
+    const get = name => Number(element.getAttribute(name) ?? 0)
+    const width = get('width')
+    const height = get('height')
+    context.translate(get('x'), get('y'))
+    context.beginPath()
+    context.rect(0, 0, width, height)
+    context.clip()
+    paintViewBox(context, element, width, height, root)
+  } else if (tag === 'g') {
     const mask = getReference(root, element.getAttribute('mask'))
     if (mask) {
       paintMasked(context, element, mask, root)
@@ -88,6 +95,13 @@ function paintElement(context, element, root) {
     paintShape(context, element, getPath(element), root)
   }
   context.restore()
+}
+
+function paintViewBox(context, svg, width, height, root) {
+  const { x, y, width: viewWidth, height: viewHeight } = svg.viewBox.baseVal
+  context.scale(width / viewWidth, height / viewHeight)
+  context.translate(-x, -y)
+  paintChildren(context, svg, root)
 }
 
 // Masks paint white where their group shows, so the group paints into a layer
