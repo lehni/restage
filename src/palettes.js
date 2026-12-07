@@ -48,7 +48,7 @@ const builtInPalettes = {
 }
 
 // 2-bit bitmaps always use these four grays, whatever their palette says:
-const grayscale4 = parseHex('ffffffa3a3a3656565000000')
+const grayscale4 = parseHex('ffffffaaaaaa555555000000')
 
 // Palettes are RGB triples, 256 of them for 8-bit bitmaps, 16 for 4-bit and 4
 // for 2-bit ones:

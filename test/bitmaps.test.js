@@ -145,3 +145,13 @@ test('png round trip', async () => {
   assert.equal(png.width, decoded.width)
   assert.deepEqual(png.rgba, decoded.rgba)
 })
+
+test('draws 2-bit bitmaps in the four grays of Director', () => {
+  // Director 8.5 paints the swatch of Lego's gray colour button in 170:
+  const movie = new Movie(readMovie('legoProjector'))
+  const member = movie.members.find(({ name }) => name === 'gray up')
+  assert.equal(member.depth, 2)
+  const { width, rgba } = decodeBitmap(movie, member)
+  const center = (8 * width + 8) * 4
+  assert.deepEqual([...rgba.subarray(center, center + 4)], [170, 170, 170, 255])
+})
