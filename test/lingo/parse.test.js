@@ -323,6 +323,26 @@ test('commands without parens', () => {
   assert.equal(body[4].args[0].value, 'hello')
 })
 
+test('commands whose first argument is a list', () => {
+  const [statement] = parseBody('enable [a, b], false')
+  assert.equal(statement.type, 'Command')
+  assert.equal(statement.name, 'enable')
+  assert.deepEqual(
+    statement.args.map(({ type }) => type),
+    ['List', 'Constant']
+  )
+})
+
+test('ifs on the line of a case label', () => {
+  const [statement] = parseBody('case x of\n  1: if y then z()\nend case')
+  assert.equal(statement.branches[0].body[0].type, 'If')
+})
+
+test('then after repeat while', () => {
+  const [statement] = parseBody('repeat while x then\n  y()\nend repeat')
+  assert.equal(statement.type, 'RepeatWhile')
+})
+
 test('passes empty arguments as void', () => {
   // Vectorama's colour chooser sends Lingo whose last argument Flash left
   // empty, which Director ran:

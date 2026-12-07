@@ -40,10 +40,6 @@ const keywords = [
   'after', 'before', 'then', 'else', 'down', 'in'
 ]
 
-// Commands whose argument can start with `[`, which would otherwise read as
-// an index: `cursor [m1, m2]`:
-const listCommands = ['cursor']
-
 export function parseScript(source) {
   return new Parser(source).parseScript()
 }
@@ -367,8 +363,7 @@ class Parser {
 
   parseAssignOrCall() {
     const { line } = this.token
-    const isListCommand = listCommands.some(word => this.isWord(word))
-    const target = this.parsePostfix(isListCommand)
+    const target = this.parsePostfix(this.isListCommand())
     if (this.acceptOperator('=')) {
       return { type: 'Assign', target, value: this.parseExpression(), line }
     } else if (
@@ -471,6 +466,8 @@ class Parser {
     const body = []
     if (this.isLineEnd()) {
       this.endLine()
+    } else if (this.isWord('if')) {
+      body.push(this.parseIf())
     } else {
       const statement = this.parseSimpleStatement()
       statement.trailingComment = this.endLine()
@@ -506,6 +503,8 @@ class Parser {
     let statement
     if (this.acceptWord('while')) {
       statement = { type: 'RepeatWhile', condition: this.parseExpression() }
+      // Director lets a `then` follow the condition:
+      this.acceptWord('then')
     } else {
       this.expectWord('with')
       const variable = this.parseName()
@@ -738,6 +737,24 @@ class Parser {
     const index = this.parseExpression()
     this.isChunkIndex = isChunkIndex
     return index
+  }
+
+  // Commands whose first argument is a list start like an index, as in
+  // `cursor [m1, m2]`, but aren't assigned to:
+  isListCommand() {
+    const { index } = this
+    const next = this.tokens[index + 1]
+    let isListCommand = false
+    if (this.token.type === 'identifier' && next?.value === '[') {
+      try {
+        const { type } = this.parsePostfix()
+        isListCommand = type === 'Index' && !this.isOperator('=')
+      } catch {
+        isListCommand = true
+      }
+      this.index = index
+    }
+    return isListCommand
   }
 
   // A tell without `to` takes the lines up to `end tell`:
