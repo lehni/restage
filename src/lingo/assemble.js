@@ -103,7 +103,7 @@ class HandlerAssembler {
       locals: this.locals,
       globals: globals.map(getSpelling),
       instructions: this.instructions.map(
-        ({ line, ...instruction }) => instruction
+        ({ line, isExit, ...instruction }) => instruction
       )
     }
   }
@@ -117,6 +117,13 @@ class HandlerAssembler {
       size: size ?? (argument === null ? 0 : this.getSize(argument)),
       line: this.line
     })
+  }
+
+  // The stack height still counts the subjects that exits drop, as the code
+  // after them runs with them:
+  emitExitPop() {
+    this.emit('pop', this.stackDepth)
+    this.instructions.at(-1).isExit = true
   }
 
   getSize(number) {
@@ -311,7 +318,7 @@ class HandlerAssembler {
       case 'Return':
         // From Director 8, returns from inside a case drop its subject first:
         if (this.stackDepth && this.context.compilerVersion >= 8) {
-          this.emit('pop', this.stackDepth)
+          this.emitExitPop()
         }
         if (statement.value) {
           this.assembleExpression(statement.value)
@@ -322,7 +329,7 @@ class HandlerAssembler {
       case 'Exit':
         // Exits from inside a case drop its subject first:
         if (this.stackDepth) {
-          this.emit('pop', this.stackDepth)
+          this.emitExitPop()
         }
         this.emit('ret')
         break
@@ -1033,8 +1040,13 @@ function getStackHeight(instructions, compilerVersion) {
   let height = 0
   // Variable references take the member's number and cast for fields:
   const getReferenceSize = kind => (kind === 6 ? 2 : 1)
-  for (const { name, argument } of instructions) {
-    if (name in stackChanges) {
+  // `get` finds the property's id in the instruction before it:
+  let previous = null
+  for (const instruction of instructions) {
+    const { name, argument, isExit } = instruction
+    if (name === 'get' && isCorrected) {
+      depth -= getPropertyArgs(argument, previous.argument ?? 0)
+    } else if (name in stackChanges) {
       depth += stackChanges[name]
     } else if (name === 'pushArgList' || name === 'pushArgListNoRet') {
       argLists.push({ count: argument, hasResult: name === 'pushArgList' })
@@ -1049,7 +1061,7 @@ function getStackHeight(instructions, compilerVersion) {
     } else if (name === 'set') {
       depth -= isCorrected ? 2 : 0
     } else if (name === 'pop') {
-      depth -= isCorrected ? argument : 0
+      depth -= isCorrected && !isExit ? argument : 0
     } else if (name === 'pushChunkVarRef') {
       depth += 1 - getReferenceSize(argument)
     } else if (name === 'put') {
@@ -1062,8 +1074,29 @@ function getStackHeight(instructions, compilerVersion) {
       throw new Error(`Unsupported Lingo opcode: '${name}'.`)
     }
     height = Math.max(height, depth)
+    previous = instruction
   }
   return height
+}
+
+// The values that `the` properties take from the stack, by their type and id:
+function getPropertyArgs(type, id) {
+  if (type === 0x00) {
+    // `the last char of s` and the other chunks of strings:
+    return id >= 12 ? 1 : 0
+  } else if (type === 0x08) {
+    // `the number of members of castLib c`:
+    return id === 0x02 ? 1 : 0
+  } else if (type === 0x01 || type === 0x04 || type === 0x06) {
+    // Chunk counts, sounds and sprites:
+    return 1
+  } else if (type >= 0x09 && type <= 0x15) {
+    // Members take their number and cast, and chunks of them their ranges:
+    const isChunk = type === 0x0a || type === 0x0c || type === 0x15
+    return isChunk ? 10 : 2
+  } else {
+    return 0
+  }
 }
 
 const stackChanges = {

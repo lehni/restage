@@ -91,6 +91,26 @@ test('sets the items of properties without a result in MX 2004', () => {
   )
 })
 
+test('counts what properties take from the stack in MX 2004', () => {
+  const source =
+    'on test\n  x = the number of members of castLib "a"\n  y = [1, 2]\nend'
+  const [{ stackHeight }] = assembleScript(source, {
+    names: [],
+    compilerVersion: 10
+  }).handlers
+  assert.equal(stackHeight, 3)
+})
+
+test('counts the subject of a case after returns from inside it', () => {
+  const source =
+    'on test\n  case x of\n    1: return 1\n  end case\n  y = [1, 2, 3]\nend'
+  const [{ stackHeight }] = assembleScript(source, {
+    names: [],
+    compilerVersion: 10
+  }).handlers
+  assert.equal(stackHeight, 4)
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',
