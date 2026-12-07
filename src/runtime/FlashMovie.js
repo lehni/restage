@@ -1,6 +1,6 @@
 import { isInsideShape, readSwf } from '../swf.js'
 import { runActions } from './ActionScript.js'
-import { invertPoint, transformRect } from '../matrix.js'
+import { invertPoint, multiplyMatrices, transformRect } from '../matrix.js'
 import { editText, getPositionAt, getRange } from '../editing.js'
 import { layoutFlashField } from '../texts.js'
 
@@ -243,7 +243,9 @@ export class FlashMovie {
     const { isMultiline } = this.focusedField.item.character
     const isTyped = key.length === 1 && key >= ' ' && !modifiers.commandDown
     const char = isTyped ? this.getFieldChar(key) : key
-    if (char && (char !== '\r' || isMultiline)) {
+    if (key === '\t') {
+      this.focusNextField(modifiers.shiftDown)
+    } else if (char && (char !== '\r' || isMultiline)) {
       const { text, selection } = editText(
         this.getFieldText(),
         this.getFieldSelection(),
@@ -253,6 +255,26 @@ export class FlashMovie {
       )
       this.setFieldText(text, selection)
     }
+  }
+
+  // Tab focuses the next input field and Shift-Tab the previous one, from top
+  // to bottom and left to right, as Flash 5 orders them, selecting its text:
+  focusNextField(isBackward) {
+    const fields = this.root
+      .getFields()
+      .sort(
+        ({ rect: rect1 }, { rect: rect2 }) => (
+          rect1[1] - rect2[1] || rect1[0] - rect2[0]
+        )
+      )
+    const index = fields.findIndex(
+      ({ item }) => item === this.focusedField.item
+    )
+    const { length } = fields
+    this.focusedField =
+      fields[(index + (isBackward ? -1 : 1) + length) % length]
+    this.selection = [0, this.getFieldText().length]
+    this.version++
   }
 
   // Pasted text replaces the selection, as much as the field takes of it:
@@ -678,6 +700,26 @@ export class Clip {
           ? [{ clip: this, item }]
           : []
     )
+  }
+
+  // The input fields in the clip and the clips it holds, with their rects in
+  // the movie:
+  getFields(matrix = [1, 0, 0, 1, 0, 0]) {
+    return [...this.items.values()].flatMap(item => {
+      const itemMatrix = multiplyMatrices(matrix, item.matrix)
+      const { character } = item
+      return item.clip
+        ? item.clip.getFields(itemMatrix)
+        : character?.type === 'editText' && !character.isReadOnly
+          ? [
+              {
+                clip: this,
+                item,
+                rect: transformRect(itemMatrix, character.rect)
+              }
+            ]
+          : []
+    })
   }
 
   isMouseOver(item) {

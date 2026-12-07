@@ -620,24 +620,42 @@ function drawFlashField(field, clip, characters, getColor, selection) {
   const { height, color } = field
   const text = String(clip.getVariable(field.variable) ?? '')
   const lines = layoutFlashField(field, text, font)
-  const nodes = []
-  for (const { text, positions, y } of lines) {
+  const textColor = getColor(color)
+  const [left, , right] = field.rect
+  const bounds = [left + 2, right - 2]
+  // Selections draw a block in the text's colour and their glyphs inverted,
+  // rather than inverting what's behind them, as that may be another sprite:
+  const [start, end] = selection ? getRange(selection) : [0, 0]
+  const nodes = getSelectionRects(lines, [start, end], bounds).map(rect =>
+    createSvgElement('rect', { ...rect, fill: getCssColor(textColor) })
+  )
+  for (const { text, positions, y, start: lineStart } of lines) {
     ;[...text].forEach((char, i) => {
       const index = font.indexByCode.get(char.charCodeAt(0))
+      const position = lineStart + i
+      const isSelected = position >= start && position < end
       if (index !== undefined) {
         nodes.push(
-          drawGlyph(font, index, positions[i], y, height, getColor(color))
+          drawGlyph(
+            font,
+            index,
+            positions[i],
+            y,
+            height,
+            isSelected ? invertColor(textColor) : textColor
+          )
         )
       }
     })
   }
-  if (selection) {
-    const [left, , right] = field.rect
-    nodes.push(
-      ...drawSelection(lines, selection, getColor(color), [left + 2, right - 2])
-    )
+  if (selection && start === end) {
+    nodes.push(...drawSelection(lines, selection, textColor, bounds))
   }
   return nodes
+}
+
+function invertColor([red, green, blue, alpha]) {
+  return [255 - red, 255 - green, 255 - blue, alpha]
 }
 
 function drawGlyph(font, index, x, y, height, color) {
@@ -793,26 +811,36 @@ function createButtonBox({ buttonType, hilite }, height) {
 // space:
 function drawSelection(lines, selection, color, [left, right]) {
   const [start, end] = getRange(selection)
-  const getX = (line, position) => line.positions[position - line.start]
   if (start === end) {
     const line = getLine(lines, end)
     const { y, ascent, descent } = line
-    return [createCaret(getX(line, end), y - ascent, ascent + descent, color)]
+    const x = line.positions[end - line.start]
+    return [createCaret(x, y - ascent, ascent + descent, color)]
   } else {
-    return lines
-      .filter(line => start < line.end && end > line.start)
-      .map(line => {
-        const x = start <= line.start ? left : getX(line, start)
-        return createSvgElement('rect', {
-          x,
-          y: line.y - line.ascent,
-          width: (end > line.end ? right : getX(line, end)) - x,
-          height: line.ascent + line.descent,
-          fill: 'white',
-          style: 'mix-blend-mode: difference'
-        })
+    return getSelectionRects(lines, [start, end], [left, right]).map(rect =>
+      createSvgElement('rect', {
+        ...rect,
+        fill: 'white',
+        style: 'mix-blend-mode: difference'
       })
+    )
   }
+}
+
+// The rects of a selection on each line it covers:
+function getSelectionRects(lines, [start, end], [left, right]) {
+  const getX = (line, position) => line.positions[position - line.start]
+  return lines
+    .filter(line => start < line.end && end > line.start)
+    .map(line => {
+      const x = start <= line.start ? left : getX(line, start)
+      return {
+        x,
+        y: line.y - line.ascent,
+        width: (end > line.end ? right : getX(line, end)) - x,
+        height: line.ascent + line.descent
+      }
+    })
 }
 
 function createCaret(x, y, height, color) {

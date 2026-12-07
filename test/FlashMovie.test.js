@@ -156,6 +156,28 @@ test('edits its focused field at the caret and the selection', () => {
   assert.equal(root.getVariable('message'), 'grüe')
 })
 
+test('tabs to the next input field and selects its text', () => {
+  const history = new Movie(readMovie('history'))
+  const flash = new FlashMovie(
+    history.members.find(member => member.name === 'date input').swf
+  )
+  const { root } = flash
+  root.setVariable('m', '12')
+  root.setVariable('mm', '30')
+  // Click into the year, then tab on to the month, which takes its typing
+  // in place of its text:
+  flash.updateMouse([10, 8], true)
+  flash.updateMouse([10, 8], false)
+  flash.typeKey('\t')
+  assert.equal(flash.getSelectedText(), '12')
+  flash.typeKey('3')
+  assert.equal(root.getVariable('m'), '3')
+  // Shift-Tab goes back, from the year round to the minutes:
+  flash.typeKey('\t', { shiftDown: true })
+  flash.typeKey('\t', { shiftDown: true })
+  assert.equal(flash.getSelectedText(), '30')
+})
+
 test('keeps masks out of hits', () => {
   // Vectorama's text items mask their text, which fills 48 pixels across:
   const flash = createFlash('-3')
