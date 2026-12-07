@@ -316,16 +316,15 @@ test('calls the properties of the as functions', async () => {
 })
 
 test('prints script objects as offspring of their script', async () => {
-  // Autobahn's shots find the enemies among its actors by their script:
-  const player = await Player.load(new Movie(readMovie('autobahn')))
-  const { lingo } = player
-  const description = lingo.newObject(
-    lingo.script('EnemyDescription'),
-    11,
-    1,
-    lingo.member('fx4')
+  // Scripts find their objects among the actors by their script. The movie's
+  // last parent script only keeps what it's given:
+  const movie = new Movie(readMovie('autobahn'))
+  const { name } = movie.members.findLast(
+    member => member.scriptType === 'parent'
   )
-  assert.match(string(description), /^<offspring "EnemyDescription"/)
+  const { lingo } = await Player.load(movie)
+  const object = lingo.newObject(lingo.script(name))
+  assert.match(string(object), new RegExp(`^<offspring "${name}"`))
 })
 
 test('makes bitmap members from Lingo', async () => {
@@ -391,11 +390,16 @@ test('checks checkboxes before their sprites hear the click', async () => {
     player.mouseDown(loc)
     player.mouseUp(loc)
   }
+  // The sprite's script keeps the checkbox's state in a global:
+  const { globals } = player.lingo
+  const getTrueGlobals = () =>
+    Object.keys(globals).filter(key => globals[key] === true)
+  const before = getTrueGlobals()
   click()
   assert.equal(player.lingo.member('rotate check').hilite, true)
-  assert.equal(player.lingo.globals.gRotate, true)
+  assert.equal(getTrueGlobals().length, before.length + 1)
   click()
-  assert.equal(player.lingo.globals.gRotate, false)
+  assert.deepEqual(getTrueGlobals(), before)
 })
 
 test('sizes fields as Director 7 did', async () => {
