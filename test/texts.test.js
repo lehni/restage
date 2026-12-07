@@ -61,6 +61,22 @@ function layout(text, format = {}) {
   return layoutText(createMember(text, format), getFont)
 }
 
+test('measures fonts that movies leave to the system as the Mac did', () => {
+  // Arial's ascent, descent and line gap of 1854, 434 and 67 to its 2048, at
+  // 24 pixels, with the gap below the text, as the Mac's leading:
+  const getLine = font => {
+    const runs = [{ position: 0, ...style, font, size: 24 }]
+    const [{ ascent, descent }] = layoutText(
+      createMember('Hxg', { runs }),
+      getFont
+    ).lines
+    return [ascent, descent]
+  }
+  assert.deepEqual(getLine('Arial'), [22, 6])
+  // Fonts it doesn't know get Helvetica's:
+  assert.deepEqual(getLine('Unknown'), getLine('Helvetica'))
+})
+
 test('lays out lines', () => {
   const { lines, height } = layout('ab\rba', { fixedLineSpace: 12 })
   assert.deepEqual(

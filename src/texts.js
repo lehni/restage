@@ -5,6 +5,7 @@
 // all Director 8.5 to MX 2004 movies we know write.
 
 import { readText } from './bytes.js'
+import { fontMetrics } from './fontMetrics.js'
 
 export function readRichText(bytes) {
   const sections = readSections(bytes)
@@ -42,14 +43,22 @@ export function layoutText(
   { text, runs, paragraphs, rect: [left, , right], wordWrap = true },
   getFont
 ) {
-  // A font's ascent and descent at a size, or the size for browser fonts:
+  // A font's ascent and descent at a size, or those of the Mac's system font
+  // of its name for fonts the movie doesn't embed, or else of Helvetica, with
+  // their line gap below the text, as the Mac's leading:
   const getMetrics = ({ font: name, size }) => {
     const font = getFont(name)
-    return font
-      ? [font.ascent, font.descent].map(value =>
-          Math.round(value * size / font.unitsPerEm)
-        )
-      : [size, 0]
+    if (font) {
+      return [font.ascent, font.descent].map(value =>
+        Math.round(value * size / font.unitsPerEm)
+      )
+    } else {
+      const [ascent, descent, lineGap] = (
+        fontMetrics[name.replace(/ \*$/, '').toLowerCase()] ??
+        fontMetrics.helvetica
+      ).map(value => Math.round(value * size))
+      return [ascent, descent + lineGap]
+    }
   }
   const lines = []
   let top = 0
