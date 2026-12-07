@@ -275,6 +275,46 @@ function getName(names, number, kind) {
   }
 }
 
+// What `new(#field)` makes, as Director 8.5 does on Windows:
+export function createField() {
+  return {
+    text: '',
+    runs: [
+      {
+        position: 0,
+        font: 'Arial',
+        size: 12,
+        color: [0, 0, 0],
+        bold: false,
+        italic: false,
+        underline: false
+      }
+    ],
+    paragraphs: [
+      {
+        position: 0,
+        alignment: 'left',
+        leftIndent: 0,
+        firstIndent: 0,
+        fixedLineSpace: 0,
+        spaceBefore: 0,
+        spaceAfter: 0,
+        tabs: []
+      }
+    ],
+    rect: [0, 0, 200, 16],
+    bgColor: [255, 255, 255],
+    border: 0,
+    margin: 0,
+    boxDropShadow: 0,
+    boxType: 'adjust',
+    editable: false,
+    autoTab: false,
+    wordWrap: true,
+    scrollTop: 0
+  }
+}
+
 // What `new(#flash)` makes, until it links to a file:
 export function createFlash() {
   return {

@@ -6,7 +6,7 @@ import {
   newObject
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
-import { createFlash } from '../members.js'
+import { createField, createFlash } from '../members.js'
 import {
   LingoDate,
   LingoImage,
@@ -851,17 +851,19 @@ export class Player {
         ? { type: 'xtra', ...createVectorShape() }
         : type === 'flash'
           ? { type: 'xtra', ...createFlash() }
-          : type === 'bitmap'
-            ? {
-                type: 'bitmap',
-                image: { width: 0, height: 0, rgba: new Uint8ClampedArray() },
-                width: 0,
-                height: 0,
-                depth: 32,
-                rect: [0, 0, 0, 0],
-                regPoint: [0, 0]
-              }
-            : null
+          : type === 'field'
+            ? { type: 'field', ...createField() }
+            : type === 'bitmap'
+              ? {
+                  type: 'bitmap',
+                  image: { width: 0, height: 0, rgba: new Uint8ClampedArray() },
+                  width: 0,
+                  height: 0,
+                  depth: 32,
+                  rect: [0, 0, 0, 0],
+                  regPoint: [0, 0]
+                }
+              : null
     if (data) {
       const member = this.movie.addMember({
         castLib: castLib.number,
@@ -1022,6 +1024,18 @@ export class Player {
         return new LingoImage(width, height, 32, rgba)
       }
     }
+    // `the selStart` and `the selEnd` are the focused field's selection,
+    // set one end at a time:
+    const getFocusedSelection = () => {
+      const member = player.getFocusedSprite()?.member
+      return member ? getFieldSelection(member) : [0, 0]
+    }
+    const setFocusedSelection = (index, position) => {
+      const member = player.getFocusedSprite()?.member
+      if (member) {
+        member.selection = getFocusedSelection().with(index, Number(position))
+      }
+    }
     const properties = {
       get actorList() {
         return player.actorList
@@ -1168,6 +1182,18 @@ export class Player {
       },
       // NOTE: random() doesn't follow the seed:
       randomSeed: 0,
+      get selStart() {
+        return getRange(getFocusedSelection())[0]
+      },
+      set selStart(position) {
+        setFocusedSelection(0, position)
+      },
+      get selEnd() {
+        return getRange(getFocusedSelection())[1]
+      },
+      set selEnd(position) {
+        setFocusedSelection(1, position)
+      },
       get keyboardFocusSprite() {
         return player.getFocusedSprite()?.channel ?? -1
       },

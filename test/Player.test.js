@@ -720,6 +720,31 @@ test('moves the focus on with Tab from fields that auto tab', async () => {
   assert.deepEqual(first.member.selection, [0, 3])
 })
 
+test('makes fields as Director 8.5 does', async () => {
+  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  const member = player.createObject(player.lingo.symbol('field'))
+  assert.equal(member.type.name, 'field')
+  assert.deepEqual([member.width, member.height], [200, 16])
+  assert.equal(member.text, '')
+  assert.equal(member.wordWrap, true)
+  assert.equal(member.editable, false)
+})
+
+test('reads and sets the selection of the focused field', async () => {
+  const movie = new Movie(readMovie('rubik2005'))
+  const player = await Player.load(movie)
+  player.tick()
+  const sprite = player.getSprite(1)
+  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  sprite.member.text = 'hello'
+  const { the } = player.lingo
+  assert.deepEqual([the.selStart, the.selEnd], [0, 0])
+  the.selStart = 1
+  the.selEnd = 3
+  assert.deepEqual(sprite.member.selection, [1, 3])
+  assert.deepEqual([the.selStart, the.selEnd], [1, 3])
+})
+
 test('sends keys to the buttons of Flash sprites', async () => {
   // Enter sends the message window's message:
   const { player, flash } = await loadFlashSprite('message window')
