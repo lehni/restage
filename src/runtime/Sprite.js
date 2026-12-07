@@ -3,6 +3,7 @@ import {
   getSpriteBox,
   getSpriteColor,
   getSpriteImage,
+  getTextInset,
   hasOwnSize
 } from '../sprites.js'
 import { FlashMovie } from './FlashMovie.js'
@@ -330,19 +331,20 @@ export class Sprite {
     this.state.loc = [this.state.loc[0], toPixel(locV)]
   }
 
-  // Turned sprites are bounded by their turned box, on whole pixels:
   // The position in a field's text nearest to a point on the stage:
   getTextPosition({ locH, locV }) {
     const { left, top } = this.rect
-    const { border = 0, margin = 0, scrollTop = 0 } = this.getMemberData()
-    const inset = border + margin
+    const member = this.getMemberData()
+    const { scrollTop = 0 } = member
+    const [insetX, insetY] = getTextInset(member)
     return getPositionAt(
       this.member.layoutText().lines,
-      locH - left - inset,
-      locV - top - inset + scrollTop
+      locH - left - insetX,
+      locV - top - insetY + scrollTop
     )
   }
 
+  // Turned sprites are bounded by their turned box, on whole pixels:
   get rect() {
     if (this.getMemberData()) {
       const { width, height, matrix } = getSpriteBox(this.movie, this.state)

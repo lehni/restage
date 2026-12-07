@@ -413,7 +413,8 @@ test('sizes fields as Director 7 did', async () => {
   assert.deepEqual(field.rect, rect(0, 0, 71, 33))
   field.rect = rect(0, 0, 71, 12)
   assert.deepEqual(field.rect, rect(0, 0, 71, 33))
-  assert.equal(player.getSprite(37).height, 12 + 2 * 3)
+  // A border of 1 around a margin of 2, of which only half above and below:
+  assert.equal(player.getSprite(37).height, 12 + 2 * 1 + 2 * 1)
   field.boxType = symbol('scroll')
   field.border = 0
   field.margin = 1

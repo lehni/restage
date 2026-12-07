@@ -8,6 +8,7 @@ import {
   getSpriteColor,
   getSpriteShape,
   getSpriteTint,
+  getTextInset,
   isTextMember
 } from './sprites.js'
 import { writeFont } from './opentype.js'
@@ -691,7 +692,6 @@ function createText(movie, sprite, member, isFocused) {
     rect: [left, top, right, bottom],
     scrollTop = 0,
     border = 0,
-    margin = 0,
     boxDropShadow: shadow = 0,
     selection
   } = member
@@ -699,10 +699,10 @@ function createText(movie, sprite, member, isFocused) {
   const height = bottom - top
   // Fields frame their text with a border and a margin, and drop a shadow.
   // Checkboxes and radio buttons draw their box to the left of the text:
-  const inset = border + margin
+  const [insetX, insetY] = getTextInset(member)
   const [buttonX, buttonY] = getButtonOffset(member)
-  const boxWidth = width + inset * 2 + buttonX
-  const boxHeight = height + inset * 2 + buttonY
+  const boxWidth = width + insetX * 2 + buttonX
+  const boxHeight = height + insetY * 2 + buttonY
   // Director draws a checkbox's box past a rect lower than it:
   const svg = createSvgElement('svg', {
     viewBox: `0 0 ${boxWidth + shadow} ${boxHeight + shadow}`,
@@ -746,8 +746,8 @@ function createText(movie, sprite, member, isFocused) {
   }
   // The text scrolls in its box, which clips it:
   const box = createSvgElement('svg', {
-    x: inset + buttonX,
-    y: inset + buttonY,
+    x: insetX + buttonX,
+    y: insetY + buttonY,
     width,
     height,
     viewBox: `0 ${scrollTop} ${width} ${height}`

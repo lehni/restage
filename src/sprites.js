@@ -179,20 +179,24 @@ export function getButtonOffset({ buttonType }) {
   return ['checkBox', 'radioButton'].includes(buttonType) ? [16, 1] : [0, 0]
 }
 
-// Fields draw their border and margin around their box, and their shadow
-// below and to the right of it:
+// Fields frame their text with their border and margin, of which Director
+// adds only half above and below:
+export function getTextInset({ border = 0, margin = 0 }) {
+  return [border + margin, border + Math.floor(margin / 2)]
+}
+
+// Fields draw their frame around their box, and their shadow below and to the
+// right of it:
 function getTextSize(member) {
   const {
     rect: [left, top, right, bottom],
-    border = 0,
-    margin = 0,
     boxDropShadow = 0
   } = member
-  const frame = (border + margin) * 2 + boxDropShadow
+  const [insetX, insetY] = getTextInset(member)
   const [buttonX, buttonY] = getButtonOffset(member)
   return {
-    width: right - left + frame + buttonX,
-    height: bottom - top + frame + buttonY,
+    width: right - left + insetX * 2 + boxDropShadow + buttonX,
+    height: bottom - top + insetY * 2 + boxDropShadow + buttonY,
     regPoint: [0, 0]
   }
 }

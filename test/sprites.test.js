@@ -230,10 +230,11 @@ test('places fields in their box, with border, margin and shadow', () => {
   )
   const field = playDesign.getMember(sprite.member.slot, sprite.member.castLib)
   field.boxDropShadow = 2
-  // 71 by 13 inside a border of 1 and a margin of 2, at the sprite's loc:
+  // 71 by 13 inside a border of 1 and a margin of 2, of which Director adds
+  // only half above and below, at the sprite's loc:
   assert.deepEqual(
     getBounds(getSpriteBox(playDesign, sprite)),
-    [10, 471, 89, 492]
+    [10, 471, 89, 490]
   )
 })
 
