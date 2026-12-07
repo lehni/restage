@@ -374,7 +374,8 @@ class HandlerAssembler {
     this.assembleExpression(condition)
     this.emitJump('jmpIfZ', elseLabel)
     this.assembleBlock(then)
-    if (otherwise?.length) {
+    // Director jumps over an else even when it's empty:
+    if (otherwise) {
       const endLabel = this.createLabel()
       // Jumps that end a block belong to the line before the one that ends
       // it:

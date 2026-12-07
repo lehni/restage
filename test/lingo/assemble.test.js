@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Movie } from '../../src/Movie.js'
 import { readCompiledScripts, writeScript } from '../../src/lingo/bytecode.js'
 import { assembleScript } from '../../src/lingo/assemble.js'
+import { decompileScript } from '../../src/lingo/decompile.js'
 import { corpus, readMovie } from '../corpus.js'
 
 test('compiles every corpus script to the bytes Director wrote', () => {
@@ -16,6 +17,30 @@ test('compiles every corpus script to the bytes Director wrote', () => {
       })
       assert.deepEqual(
         Buffer.from(writeScript({ ...script, header })),
+        Buffer.from(writeScript(shareLiterals(compiled))),
+        `${key}: ${member.name}`
+      )
+    }
+  }
+})
+
+test('recompiles decompiled scripts as Director compiled them', () => {
+  for (const key of Object.keys(corpus)) {
+    const movie = new Movie(readMovie(key))
+    for (const [member, compiled] of readCompiledScripts(movie)) {
+      const { header, names, compilerVersion } = compiled
+      const script = assembleScript(decompileScript(compiled), {
+        names: [...names],
+        compilerVersion
+      })
+      // Decompiled sources are laid out differently, so their handlers point
+      // to other places in the source:
+      const handlers = script.handlers.map((handler, index) => {
+        const { sourceOffset, sourceLine, lineTable } = compiled.handlers[index]
+        return { ...handler, sourceOffset, sourceLine, lineTable }
+      })
+      assert.deepEqual(
+        Buffer.from(writeScript({ ...script, handlers, header })),
         Buffer.from(writeScript(shareLiterals(compiled))),
         `${key}: ${member.name}`
       )
