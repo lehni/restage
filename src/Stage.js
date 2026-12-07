@@ -355,7 +355,10 @@ function createVectorShape(member, tint) {
       'd': getShapePath(member),
       'fill': fillMode === 'none' ? 'none' : getCssColor(tint(fillColor)),
       'stroke': strokeWidth ? getCssColor(tint(strokeColor)) : 'none',
-      'stroke-width': Math.max(strokeWidth, 1)
+      'stroke-width': Math.max(strokeWidth, 1),
+      // Director draws vector shapes as Flash does, with round ends and joins:
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round'
     })
   )
   return svg
