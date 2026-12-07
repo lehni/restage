@@ -1,0 +1,12 @@
+/* Hide the embeds that embed.js plays until it replaces them, as the browser
+   shows its missing plugin notice in their place while the player loads: */
+embed:is(
+  [type='application/x-director' i],
+  [type='application/x-shockwave-flash' i],
+  [src*='.dcr' i],
+  [src*='.dir' i],
+  [src*='.dxr' i],
+  [src*='.swf' i]
+) {
+  visibility: hidden;
+}
