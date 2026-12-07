@@ -218,10 +218,10 @@ export function getSpriteShape(movie, sprite) {
     oval: {
       tag: 'ellipse',
       geometry: {
-        cx: width / 2,
-        cy: height / 2,
-        rx: width / 2 - inset,
-        ry: height / 2 - inset
+        cx: rect.x + rect.width / 2,
+        cy: rect.y + rect.height / 2,
+        rx: rect.width / 2,
+        ry: rect.height / 2
       }
     },
     line: {

@@ -113,6 +113,17 @@ test('draws nothing for shape sprites of no size', () => {
     tag: 'rect',
     geometry: { x: 0.5, y: 0.5, width: 0, height: 0 }
   })
+  // Ovals too, as Lingo makes them from rectangles:
+  const { slot, castLib } = movie.addMember({
+    ...getMember(region),
+    slot: null,
+    shapeType: 'oval'
+  })
+  const oval = { ...region, member: { slot, castLib } }
+  assert.deepEqual(getSpriteShape(movie, oval), {
+    tag: 'ellipse',
+    geometry: { cx: 0.5, cy: 0.5, rx: 0, ry: 0 }
+  })
 })
 
 test('reads stored palette ids', () => {
