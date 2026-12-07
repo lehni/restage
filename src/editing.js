@@ -78,6 +78,33 @@ export function getLine(lines, position) {
   return lines.findLast(line => line.start <= position) ?? lines[0]
 }
 
+// The rectangles a selection covers on its lines, to the box's edges on lines
+// it continues past, and on the last one where Director fields fill it up:
+export function getSelectionRects(
+  lines,
+  [start, end],
+  [left, right],
+  isFilledToEnd = false
+) {
+  const getX = (line, position) => line.positions[position - line.start]
+  const last = lines.at(-1)
+  return lines
+    .filter(line => start < line.end && end > line.start)
+    .map(line => {
+      const x = start <= line.start ? left : getX(line, start)
+      const isContinued = (
+        end > line.end ||
+        isFilledToEnd && line === last && end === line.end
+      )
+      return {
+        x,
+        y: line.y - line.ascent,
+        width: (isContinued ? right : getX(line, end)) - x,
+        height: line.ascent + line.descent
+      }
+    })
+}
+
 // The position nearest to a point, on the line it's at or the first:
 export function getPositionAt(lines, x, y) {
   const line = lines.findLast(line => line.y - line.ascent <= y) ?? lines[0]

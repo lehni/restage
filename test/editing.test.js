@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { editText, getWordRange } from '../src/editing.js'
+import {
+  editText,
+  getSelectionRects,
+  getWordRange
+} from '../src/editing.js'
 
 // Two lines of 'hello world' wrapped after the space, 10 pixels a character:
 const text = 'hello world'
@@ -84,4 +88,20 @@ test('leaves other keys alone', () => {
     text,
     selection: [3, 3]
   })
+})
+
+test('selects to the edge of lines a selection continues past', () => {
+  const box = [-2, 100]
+  const placed = lines.map(line => ({ ...line, y: 10, ascent: 8, descent: 2 }))
+  const rect = (x, width) => ({ x, y: 2, width, height: 10 })
+  assert.deepEqual(getSelectionRects(placed, [2, 4], box), [rect(20, 20)])
+  assert.deepEqual(getSelectionRects(placed, [2, 7], box), [
+    rect(20, 80),
+    rect(-2, 12)
+  ])
+  // Director fields fill to the edge where it reaches the end of the text:
+  assert.deepEqual(getSelectionRects(placed, [8, 11], box), [rect(20, 30)])
+  assert.deepEqual(getSelectionRects(placed, [8, 11], box, true), [
+    rect(20, 80)
+  ])
 })

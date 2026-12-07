@@ -13,7 +13,7 @@ import {
 import { writeFont } from './opentype.js'
 import { getSegmentsPath } from './swf.js'
 import { emSize, layoutFlashField, layoutText } from './texts.js'
-import { getLine, getRange } from './editing.js'
+import { getLine, getRange, getSelectionRects } from './editing.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
@@ -820,7 +820,8 @@ function drawSelection(lines, selection, color, [left, right]) {
     const x = line.positions[end - line.start]
     return [createCaret(x, y - ascent, ascent + descent, color)]
   } else {
-    return getSelectionRects(lines, [start, end], [left, right]).map(rect =>
+    const rects = getSelectionRects(lines, [start, end], [left, right], true)
+    return rects.map(rect =>
       createSvgElement('rect', {
         ...rect,
         fill: 'white',
@@ -828,22 +829,6 @@ function drawSelection(lines, selection, color, [left, right]) {
       })
     )
   }
-}
-
-// The rects of a selection on each line it covers:
-function getSelectionRects(lines, [start, end], [left, right]) {
-  const getX = (line, position) => line.positions[position - line.start]
-  return lines
-    .filter(line => start < line.end && end > line.start)
-    .map(line => {
-      const x = start <= line.start ? left : getX(line, start)
-      return {
-        x,
-        y: line.y - line.ascent,
-        width: (end > line.end ? right : getX(line, end)) - x,
-        height: line.ascent + line.descent
-      }
-    })
 }
 
 function createCaret(x, y, height, color) {
