@@ -6,7 +6,7 @@ const home = homedir()
 const vectorama = join(home, 'Projects/Vectorama/vectorama_pres/Director')
 const lego = join(home, 'Work/2000/Lego Font Creator')
 const rubik = join(home, 'Work/2000/Rubik Maker')
-const reference = join(home, 'Projects/Vectorama/vectoram_2026')
+const reference = join(home, 'Projects/Vectorama/vectorama.org')
 const site = join(home, 'Projects/Vectorama/Jetty/www')
 
 // The works Restage is built against. Private files, local to this machine.

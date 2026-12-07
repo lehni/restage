@@ -1,4 +1,8 @@
 import { playFlash, playMovie } from './play.js'
+import { joinScreen } from './windows.js'
+
+// Inside a screen, the page's windows open there:
+joinScreen()
 
 // Play the Shockwave and Flash movies a page embeds, in place of their plugins.
 // Old pages wrap each <embed> in an <object> for Internet Explorer, which goes
