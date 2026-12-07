@@ -1103,9 +1103,12 @@ function calculate(a, b, operation) {
         operation
       )
     )
-    return [a, b].some(value => value instanceof Rect)
+    // The result has the type of the first sequence, as in ScummVM's
+    // `LC::mapBinaryOp()`:
+    const type = isSequence(a) ? a : b
+    return type instanceof Rect
       ? new Rect(...results)
-      : [a, b].some(value => value instanceof Point)
+      : type instanceof Point
         ? new Point(...results)
         : LingoList.from(results)
   } else {

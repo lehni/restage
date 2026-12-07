@@ -68,6 +68,9 @@ test('adds points and lists element-wise', () => {
   const total = sum(point(1, 2), list(10, 20))
   assertEquals(total, point(11, 22))
   assert.equal(string(total), 'point(11, 22)')
+  // The first operand's type wins, so a list stays a list, as the
+  // playground's scale handle sends it to its server:
+  assert.equal(string(sum(list(10, 20), point(1, 2))), '[11, 22]')
   assertEquals(subtract(point(5, 5), point(1, 2)), point(4, 3))
   assertEquals(multiply(list(1, 2), 3), list(3, 6))
   assertEquals(sum(rect(0, 0, 10, 10), rect(1, 1, 1, 1)), rect(1, 1, 11, 11))
