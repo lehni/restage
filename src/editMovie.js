@@ -1,11 +1,12 @@
+import { getView, readListItems, readText, writeText } from './bytes.js'
+import { assembleScript } from './lingo/assemble.js'
 import {
-  concat,
-  getView,
-  readListItems,
-  readText,
-  writeText
-} from './bytes.js'
-import { getScriptIndex } from './lingo/bytecode.js'
+  getNamesIndex,
+  getScriptIndex,
+  readCompiledScripts,
+  writeNames,
+  writeScript
+} from './lingo/bytecode.js'
 import { readSwf } from './swf.js'
 
 // 100.0 as a float's bits, and the id of the Flash xtra:
@@ -48,27 +49,28 @@ export async function copyMembers(target, source, names) {
   }
 }
 
-// Replace a string literal in the compiled script of a script member, which
-// is what Director runs. Its source no longer describes the code and goes, so
-// the script gets decompiled instead.
-export async function replaceLiteral(movie, name, literal, replacement) {
-  const { container, config } = movie
+// Replace the source of a script member and compile it as Director does,
+// for the Director that compiled it before. Names new to the cast go to the
+// end of the names its scripts share:
+export async function replaceScript(movie, name, source) {
+  const { container } = movie
   const member = getMember(movie, name)
-  const scriptIndex = getScriptIndex(container, member)
-  const script = replaceScriptLiteral(
-    container.getPayload(scriptIndex),
-    literal,
-    replacement,
-    // Handler records grow by the stack height in Director 8.5:
-    config.directorVersion >= 1700 ? 46 : 42
+  const { header, names, compilerVersion } =
+    readCompiledScripts(movie).get(member)
+  // Director keeps sources with \r line ends:
+  const text = source.replace(/\r\n|\n/g, '\r')
+  const items = readInfoItems(container.getPayload(member.index))
+  const memberPayload = createMemberPayload(
+    container.getPayload(member.index),
+    { items: [writeText(text), ...items.slice(1)] }
   )
+  const script = assembleScript(text, { names: [...names], compilerVersion })
+  const namesIndex = getNamesIndex(container, member.castLib)
   return container.replacePayloads(
     new Map([
-      [
-        member.index,
-        createSourcelessPayload(container.getPayload(member.index))
-      ],
-      [scriptIndex, script]
+      [member.index, memberPayload],
+      [getScriptIndex(container, member), writeScript({ ...script, header })],
+      [namesIndex, writeNames(container.getPayload(namesIndex), script.names)]
     ])
   )
 }
@@ -217,79 +219,6 @@ function createFlashMember(payload, regPoint, swf) {
     ),
     spec
   })
-}
-
-// Lscr is big-endian. Its literal records (u32 type, u32 offset) point into
-// the literal data, where strings are a u32 length and their bytes with a zero
-// byte, padded to an even length. Everything after a replaced string moves:
-// offsets in the header, the handler records and the literal records.
-function replaceScriptLiteral(payload, literal, replacement, recordLength) {
-  const string = writeText(replacement + '\0')
-  const slot = new Uint8Array(4 + string.length + (string.length % 2))
-  getView(slot).setUint32(0, string.length)
-  slot.set(string, 4)
-  // Strings by the number of their record, read anew after each change, as
-  // the records may move too:
-  const getString = (bytes, i) => {
-    const view = getView(bytes)
-    const record = view.getUint32(80) + i * 8
-    if (view.getUint32(record) === 1) {
-      const offset = view.getUint32(record + 4)
-      const start = view.getUint32(88) + offset
-      const length = view.getUint32(start)
-      return {
-        offset,
-        start,
-        end: start + 4 + length + (length % 2),
-        value: readText(bytes.subarray(start + 4, start + 3 + length))
-      }
-    } else {
-      return null
-    }
-  }
-  const count = getView(payload).getUint16(78)
-  const matches = Array.from({ length: count }, (_, i) => i).filter(
-    i => getString(payload, i)?.value === literal
-  )
-  if (matches.length) {
-    let result = payload
-    for (const i of matches) {
-      const { offset, start, end } = getString(result, i)
-      const delta = slot.length - (end - start)
-      result = concat([result.subarray(0, start), slot, result.subarray(end)])
-      const view = getView(result)
-      const shift = (position, from = end) => {
-        const value = view.getUint32(position)
-        if (value >= from) {
-          view.setUint32(position, value + delta)
-        }
-      }
-      // The header's lengths, and its offsets to what follows the string:
-      for (const position of [8, 12, 84]) {
-        shift(position, 0)
-      }
-      for (const position of [52, 62, 68, 74, 80, 88]) {
-        shift(position)
-      }
-      // Bytecode, arguments, locals, globals and line table of each handler:
-      const handlers = view.getUint32(74)
-      for (let j = 0; j < view.getUint16(72); j++) {
-        for (const position of [8, 14, 20, 26, 38]) {
-          shift(handlers + j * recordLength + position)
-        }
-      }
-      // The data of the literals after the string, relative to its start:
-      const records = view.getUint32(80)
-      for (let j = 0; j < count; j++) {
-        if (view.getUint32(records + j * 8) !== 4) {
-          shift(records + j * 8 + 4, offset + 1)
-        }
-      }
-    }
-    return result
-  } else {
-    throw new Error(`Unknown literal: '${literal}'.`)
-  }
 }
 
 // XMED holds u32 length, u32 1 and u32 SWF length before the SWF:

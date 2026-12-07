@@ -8,7 +8,7 @@ import {
   copyMembers,
   publishMovie,
   replaceAsset,
-  replaceLiteral
+  replaceScript
 } from '../src/editMovie.js'
 import { exportMovie } from '../src/export.js'
 
@@ -29,12 +29,13 @@ if (command === 'export' && file) {
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
   writeFileSync(out, await copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
-} else if (command === 'replace-literal' && options.length === 4) {
-  // Write a copy of the movie with a string literal replaced in a script:
-  const [out, name, literal, replacement] = options
+} else if (command === 'replace-script' && options.length === 3) {
+  // Write a copy of the movie with the source of a script replaced, compiled:
+  const [out, name, sourceFile] = options
   const movie = new Movie(new Uint8Array(readFileSync(file)))
-  writeFileSync(out, await replaceLiteral(movie, name, literal, replacement))
-  console.log(`Replaced '${literal}' in ${name} into ${out}`)
+  const source = readFileSync(sourceFile, 'utf8')
+  writeFileSync(out, await replaceScript(movie, name, source))
+  console.log(`Replaced the script of ${name} into ${out}`)
 } else if (command === 'publish' && options.length === 1) {
   // Write the movie as Shockwave:
   const [out] = options
@@ -103,7 +104,7 @@ if (command === 'export' && file) {
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
     '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
-    '       restage replace-literal <movie.dir> <out.dir> <member> <literal> <replacement>\n' +
+    '       restage replace-script <movie.dir> <out.dir> <member> <source.ls>\n' +
     '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…\n' +
     '       restage publish <movie.dir> <movie.dcr>'
   )

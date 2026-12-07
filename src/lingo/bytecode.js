@@ -10,9 +10,8 @@ export function readCompiledScripts(movie) {
   for (const cast of container.casts) {
     const context = getScriptContext(container, cast.number)
     if (context) {
-      // The names all scripts share (Lnam):
       const names = readNames(
-        container.getPayload(getView(context).getInt32(32))
+        container.getPayload(getNamesIndex(container, cast.number))
       )
       for (const member of members) {
         if (member.type === 'script' && member.castLib === cast.number) {
@@ -150,6 +149,29 @@ export function writeInstructions(instructions) {
     }
   }
   return Uint8Array.from(bytes)
+}
+
+// The resource index of the names all scripts of a cast share (Lnam):
+export function getNamesIndex(container, castLib) {
+  return getView(getScriptContext(container, castLib)).getInt32(32)
+}
+
+// Lnam keeps its header, which holds the length of the names after it twice
+// and their count, and the names as Pascal strings:
+export function writeNames(payload, names) {
+  const start = getView(payload).getUint16(16)
+  const result = concat([
+    payload.subarray(0, start),
+    ...names.map(name => {
+      const text = writeText(name)
+      return concat([Uint8Array.of(text.length), text])
+    })
+  ])
+  const view = getView(result)
+  view.setUint32(8, result.length - start)
+  view.setUint32(12, result.length - start)
+  view.setUint16(18, names.length)
+  return result
 }
 
 function getScriptContext(container, castLib) {
