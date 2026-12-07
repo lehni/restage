@@ -54,6 +54,14 @@ test('decompiles tells of several statements', () => {
   assert.equal(decompileScript(script), source)
 })
 
+test('calls methods of properties through getChainedProp in MX 2004', () => {
+  const getNames = compilerVersion =>
+    assembleScript('on test\n  a.b.c()\nend', { names: [], compilerVersion })
+      .handlers[0].instructions.map(({ name }) => name)
+  assert.ok(getNames(10).includes('getChainedProp'))
+  assert.ok(!getNames(8.5).includes('getChainedProp'))
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',

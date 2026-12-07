@@ -634,7 +634,7 @@ class HandlerAssembler {
       }
     } else if (expression.type === 'MethodCall') {
       const { object, name, args } = expression
-      this.assembleExpression(object)
+      this.assembleObject(object)
       for (const arg of args) {
         this.assembleExpression(arg)
       }
@@ -814,8 +814,8 @@ class HandlerAssembler {
     }
   }
 
-  // MX 2004 gets the properties that others are read from or set on with
-  // getChainedProp:
+  // MX 2004 gets the properties that others are read from, set on or called
+  // with getChainedProp:
   assembleObject(node) {
     if (isPropertyIndex(node)) {
       this.assembleOwner(node, false)
