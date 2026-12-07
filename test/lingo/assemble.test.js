@@ -147,6 +147,44 @@ test('gets the stage edges, the time and the mouse buttons from built-ins', () =
   }
 })
 
+test('sets properties of sounds after their channel', () => {
+  assert.deepEqual(
+    getInstructionNames('on test\n  the volume of sound 1 = 0\nend', 7),
+    ['pushInt8', 'pushZero', 'pushInt8', 'set', 'ret']
+  )
+})
+
+test('gets properties without a number from their object', () => {
+  assert.deepEqual(
+    getInstructionNames('on test\n  x = the number of castLib "a"\nend'),
+    ['pushCons', 'pushArgList', 'extCall', 'getObjProp', 'setLocal', 'ret']
+  )
+})
+
+test('gets the last key from a built-in', () => {
+  assert.deepEqual(getInstructionNames('on test\n  x = the lastKey\nend', 7), [
+    'pushArgList',
+    'theBuiltin',
+    'setLocal',
+    'ret'
+  ])
+})
+
+test('compares cases with constants', () => {
+  const names = getInstructionNames(
+    'on test\n  case x of\n    return, enter: y = 1\n  end case\nend'
+  )
+  assert.equal(names.filter(name => name === 'pushCons').length, 2)
+})
+
+test('gets top level properties in MX 2004', () => {
+  assert.deepEqual(getInstructionNames('on test\n  x = _system\nend'), [
+    'getTopLevelProp',
+    'setLocal',
+    'ret'
+  ])
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',

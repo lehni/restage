@@ -11,7 +11,8 @@ const binaryOperators = [
 ]
 
 const constants = [
-  'true', 'false', 'void', 'empty', 'return', 'tab', 'space', 'pi', 'quote'
+  'true', 'false', 'void', 'empty', 'return', 'enter', 'tab', 'space', 'pi',
+  'quote'
 ]
 
 const chunkKinds = ['char', 'word', 'item', 'line']

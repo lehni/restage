@@ -286,6 +286,11 @@ class HandlerAssembler {
       return ['Global', this.getName(name)]
     } else if (this.properties.includes(word)) {
       return ['Prop', this.getName(name)]
+    } else if (
+      topLevelProperties.includes(word) &&
+      this.context.compilerVersion >= 10
+    ) {
+      return ['TopLevelProp', this.getName(name)]
     } else {
       let localIndex = this.locals.findIndex(
         local => local.toLowerCase() === word
@@ -602,8 +607,7 @@ class HandlerAssembler {
       this.assembleExpression(value)
       this.emitVariable('set', target.type === 'Me' ? 'me' : target.name)
     } else if (target.type === 'The') {
-      this.assembleExpression(value)
-      this.assembleThe(target, 'set')
+      this.assembleThe(target, 'set', value)
     } else if (target.type === 'Index' || target.type === 'Chunk') {
       // `list[i] = x` sets an item, `object.prop[i] = x` and
       // `s.char[i] = x` one of the property:
@@ -683,12 +687,19 @@ class HandlerAssembler {
 
   // `the` properties of the movie are built-in functions, numbered properties
   // or named ones. Those of sprites, sounds, cast libraries and members follow
-  // what they belong to, by their number and the kind of their owner:
-  assembleThe({ name, of }, prefix) {
+  // what they belong to, by their number and the kind of their owner, which
+  // comes before the value they are set to:
+  assembleThe({ name, of }, prefix, value = null) {
     const word = name.toLowerCase()
     const getId = properties =>
       properties.findIndex(property => property?.toLowerCase() === word)
+    const assembleValue = () => {
+      if (value) {
+        this.assembleExpression(value)
+      }
+    }
     const emitProperty = (type, id) => {
+      assembleValue()
       this.emitInteger(id)
       this.emit(prefix, type)
     }
@@ -701,6 +712,7 @@ class HandlerAssembler {
       } else if (getId(animationProperties) >= 0) {
         emitProperty(0x07, getId(animationProperties))
       } else {
+        assembleValue()
         this.emit(`${prefix}MovieProp`, this.getName(name))
       }
     } else if (
@@ -728,7 +740,7 @@ class HandlerAssembler {
       // `the number of castMembers`, in any cast:
       this.emitInteger(0)
       emitProperty(0x08, 0x02)
-    } else if (getId(memberProperties) >= 0) {
+    } else if (getId(memberProperties) >= 0 && isMemberReference(of)) {
       const isChunk = of.type === 'Chunk'
       const member = isChunk ? this.assembleChunkRanges(of) : of
       const kind = member.callee.toLowerCase()
@@ -739,7 +751,10 @@ class HandlerAssembler {
         getId(memberProperties)
       )
     } else {
-      throw new Error(`Unsupported Lingo construct: 'The ${name}'.`)
+      // The others are the object's own, as `castLib(c).number`:
+      this.assembleExpression(of)
+      assembleValue()
+      this.emit(`${prefix}ObjProp`, this.getName(name))
     }
   }
 
@@ -979,17 +994,23 @@ const binaryOpcodes = {
 const constantStrings = {
   empty: '',
   return: '\r',
+  enter: '\x03',
   tab: '\t',
   quote: '"'
 }
 
+// The objects that MX 2004 offers everywhere:
+const topLevelProperties = [
+  '_global', '_key', '_mouse', '_movie', '_player', '_sound', '_system'
+]
+
 // The `the` properties that are built-in functions:
 const theBuiltins = [
   'clickloc', 'clickon', 'commanddown', 'controldown', 'doubleclick', 'frame',
-  'key', 'keycode', 'labellist', 'machinetype', 'maxinteger', 'mousedown',
-  'mouseh', 'mousemember', 'mouseup', 'mousev', 'optiondown', 'shiftdown',
-  'stagebottom', 'stageleft', 'stageright', 'stagetop', 'stilldown',
-  'systemdate', 'ticks', 'time'
+  'key', 'keycode', 'labellist', 'lastkey', 'machinetype', 'maxinteger',
+  'mousedown', 'mouseh', 'mousemember', 'mouseup', 'mousev', 'optiondown',
+  'shiftdown', 'stagebottom', 'stageleft', 'stageright', 'stagetop',
+  'stilldown', 'systemdate', 'ticks', 'time'
 ]
 
 function isPropertyIndex(node) {
@@ -1113,7 +1134,7 @@ const stackChanges = {
     [
       'pushZero', 'pushInt8', 'pushInt16', 'pushInt32', 'pushFloat32',
       'pushCons', 'pushSymb', 'pushVarRef', 'getLocal', 'getParam',
-      'getGlobal', 'getProp', 'getMovieProp', 'peek'
+      'getGlobal', 'getProp', 'getMovieProp', 'getTopLevelProp', 'peek'
     ].map(name => [name, 1])
   ),
   ...Object.fromEntries(
@@ -1133,4 +1154,9 @@ const stackChanges = {
   setObjProp: -2,
   getChunk: -8,
   hiliteChunk: -10
+}
+
+function isMemberReference(node) {
+  const { callee } = node.type === 'Chunk' ? node.object : node
+  return ['member', 'field', 'script'].includes(callee?.toLowerCase())
 }
