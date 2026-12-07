@@ -106,6 +106,15 @@ test(`fills a shape sprite's rectangle with its lines`, () => {
   })
 })
 
+test('draws nothing for shape sprites of no size', () => {
+  // Lingo drags frames open from rect(loc, loc):
+  const region = { ...getSprite(490), width: 0, height: 0 }
+  assert.deepEqual(getSpriteShape(movie, region), {
+    tag: 'rect',
+    geometry: { x: 0.5, y: 0.5, width: 0, height: 0 }
+  })
+})
+
 test('reads stored palette ids', () => {
   // Built-in ids are stored plus one, System Mac (-1) as 0:
   assert.equal(getPaletteId(0), -1)

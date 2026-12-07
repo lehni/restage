@@ -199,11 +199,13 @@ export function getSpriteShape(movie, sprite) {
   const { shapeType, lineDirection } = getMember(movie, sprite)
   const { width, height, lineSize } = sprite
   const inset = lineSize / 2
+  // Shapes too small for their lines draw nothing, as frames that Lingo drags
+  // open from a point:
   const rect = {
     x: inset,
     y: inset,
-    width: width - lineSize,
-    height: height - lineSize
+    width: Math.max(0, width - lineSize),
+    height: Math.max(0, height - lineSize)
   }
   // Line direction 6 runs from the bottom left to the top right:
   const [y1, y2] =
