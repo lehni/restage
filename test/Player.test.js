@@ -741,6 +741,39 @@ test('makes text members as Director 8.5 does', async () => {
   assert.equal(member.text, 'hello')
 })
 
+test('reads and sets the fonts of fields and text members', async () => {
+  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  // Fields give their styles as text, text members as lists of symbols, and
+  // keep them when they're set before their text:
+  const field = player.createObject(symbol('field'))
+  field.fontSize = 14
+  field.text = 'abc'
+  assert.equal(field.fontSize, 14)
+  field.fontSize = 12
+  assert.deepEqual(
+    [field.font, field.fontSize, field.fontStyle],
+    ['Arial', 12, 'plain']
+  )
+  field.font = 'Georgia'
+  field.fontSize = 20
+  field.fontStyle = 'bold,italic'
+  assert.deepEqual(
+    [field.font, field.fontSize, field.fontStyle],
+    ['Georgia', 20, 'bold,italic']
+  )
+  // Text members read them from their first character, and set them for all:
+  const text = player.createObject(symbol('text'))
+  text.text = 'abc'
+  assert.deepEqual(text.fontStyle, list(symbol('plain')))
+  text.color = rgb(255, 0, 0)
+  text.fontStyle = list(symbol('bold'))
+  text.fontSize = 9
+  assert.deepEqual(
+    [text.font, text.fontSize, text.fontStyle],
+    ['Arial', 9, list(symbol('bold'))]
+  )
+})
+
 test('reads and sets the selection of the focused field', async () => {
   const movie = new Movie(readMovie('rubik2005'))
   const player = await Player.load(movie)

@@ -24,6 +24,8 @@ import { decodeBitmap } from '../bitmaps.js'
 
 const members = new WeakMap()
 
+const fontStyles = ['bold', 'italic', 'underline']
+
 // A cast member as Lingo sees it, around the disassembled member. Each member
 // has one, so Lingo can compare them:
 export class Member {
@@ -356,7 +358,7 @@ export class Member {
   }
 
   set color(color) {
-    this.setChunkProperty(0, this.member.text.length, 'color', color)
+    this.setChunkProperty(0, Infinity, 'color', color)
   }
 
   get bgColor() {
@@ -367,13 +369,54 @@ export class Member {
     this.member.bgColor = [color.red, color.green, color.blue]
   }
 
-  // Lingo colours chunks of text, as `member.line[2].color = c`, in runs of
+  // Lingo reads the font of the first character, and sets it for all, also
+  // for text that is yet to come:
+  get font() {
+    return this.member.runs[0].font
+  }
+
+  set font(font) {
+    this.setChunkProperty(0, Infinity, 'font', font)
+  }
+
+  get fontSize() {
+    return this.member.runs[0].size
+  }
+
+  set fontSize(size) {
+    this.setChunkProperty(0, Infinity, 'fontSize', size)
+  }
+
+  // Fields give their styles as text like "bold,italic", text members as
+  // lists of symbols:
+  get fontStyle() {
+    const [run] = this.member.runs
+    const styles = fontStyles.filter(style => run[style])
+    const names = styles.length > 0 ? styles : ['plain']
+    return this.member.xtraName === 'text'
+      ? LingoList.from(names, symbol)
+      : names.join(',')
+  }
+
+  set fontStyle(style) {
+    this.setChunkProperty(0, Infinity, 'fontStyle', style)
+  }
+
+  // Lingo styles chunks of text, as `member.line[2].color = c`, in runs of
   // their own:
   setChunkProperty(start, end, name, value) {
-    if (name === 'color') {
-      this.member.runs = styleRuns(this.member, start, end, {
-        color: [value.red, value.green, value.blue]
-      })
+    const style =
+      name === 'color'
+        ? { color: [value.red, value.green, value.blue] }
+        : name === 'font'
+          ? { font: string(value) }
+          : name === 'fontSize'
+            ? { size: Number(value) }
+            : name === 'fontStyle'
+              ? getFontStyle(value)
+              : null
+    if (style) {
+      this.member.runs = styleRuns(this.member, start, end, style)
     } else {
       throw new Error(`Unsupported chunk property: '${name}'.`)
     }
@@ -509,4 +552,15 @@ class CurveVertices extends LingoList {
 // Points may come in as lists:
 function getCoordinates(point) {
   return Array.from(point.getValues?.() ?? point, Number)
+}
+
+// Font styles come as lists of symbols, or for fields as text:
+function getFontStyle(style) {
+  const names =
+    typeof style === 'string'
+      ? style.split(',').map(name => name.trim())
+      : Array.from(style, ({ name }) => name)
+  return Object.fromEntries(
+    fontStyles.map(style => [style, names.includes(style)])
+  )
 }
