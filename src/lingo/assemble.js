@@ -1036,25 +1036,32 @@ const putMethods = {
 
 const referenceKinds = { Global: 1, Prop: 3, Param: 4, Local: 5 }
 
-// Event handlers take fixed places in the script's handler vector. These are
-// the ones Director's movies show. The places of timeout, mouseStillDown,
-// stepMovie and the other window events are unknown:
+// Event handlers take fixed places in the script's handler vector, as Director
+// 8.5 compiles them:
 const eventVectorPositions = {
   mousedown: 0,
   mouseup: 1,
   keydown: 2,
   keyup: 3,
+  timeout: 4,
   prepareframe: 5,
+  mousestilldown: 6,
   mouseenter: 7,
   mouseleave: 8,
   mousewithin: 9,
   idle: 10,
   startmovie: 11,
   stopmovie: 12,
+  stepmovie: 13,
   enterframe: 14,
   exitframe: 15,
+  activatewindow: 16,
+  deactivatewindow: 17,
   closewindow: 18,
   openwindow: 19,
+  movewindow: 20,
+  zoomwindow: 21,
+  resizewindow: 22,
   rightmousedown: 23,
   rightmouseup: 24
 }

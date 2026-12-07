@@ -187,8 +187,10 @@ test('gets top level properties in MX 2004', () => {
 
 test('places event handlers in the handler vector', () => {
   const source = [
-    'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',
-    'rightMouseUp', 'beginSprite'
+    'keyUp', 'timeout', 'mouseStillDown', 'idle', 'stepMovie',
+    'activateWindow', 'deactivateWindow', 'closeWindow', 'openWindow',
+    'moveWindow', 'zoomWindow', 'resizeWindow', 'rightMouseDown',
+    'rightMouseUp', 'beginSprite', 'mouseUpOutside'
   ]
     .map(name => `on ${name}\nend`)
     .join('\n')
@@ -198,7 +200,7 @@ test('places event handlers in the handler vector', () => {
   })
   assert.deepEqual(
     handlers.map(({ vectorPosition }) => vectorPosition),
-    [3, 10, 18, 19, 23, 24, -1]
+    [3, 4, 6, 10, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, -1, -1]
   )
 })
 
