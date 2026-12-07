@@ -48,6 +48,23 @@ test('recompiles decompiled scripts as Director compiled them', () => {
   }
 })
 
+test('places event handlers in the handler vector', () => {
+  const source = [
+    'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',
+    'rightMouseUp', 'beginSprite'
+  ]
+    .map(name => `on ${name}\nend`)
+    .join('\n')
+  const { handlers } = assembleScript(source, {
+    names: [],
+    compilerVersion: 10
+  })
+  assert.deepEqual(
+    handlers.map(({ vectorPosition }) => vectorPosition),
+    [3, 10, 18, 19, 23, 24, -1]
+  )
+})
+
 // MX 2004 shares literals, but now and then stores one again that it already
 // has, in a way its source doesn't decide. We always share them, so we
 // compare with its scripts with their literals shared:

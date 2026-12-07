@@ -978,19 +978,26 @@ const putMethods = {
 const referenceKinds = { Global: 1, Prop: 3, Param: 4, Local: 5 }
 
 // Event handlers take fixed places in the script's handler vector. These are
-// the ones our movies show, Director's other events are unknown:
+// the ones Director's movies show. The places of timeout, mouseStillDown,
+// stepMovie and the other window events are unknown:
 const eventVectorPositions = {
   mousedown: 0,
   mouseup: 1,
   keydown: 2,
+  keyup: 3,
   prepareframe: 5,
   mouseenter: 7,
   mouseleave: 8,
   mousewithin: 9,
+  idle: 10,
   startmovie: 11,
   stopmovie: 12,
   enterframe: 14,
-  exitframe: 15
+  exitframe: 15,
+  closewindow: 18,
+  openwindow: 19,
+  rightmousedown: 23,
+  rightmouseup: 24
 }
 
 // From 8.5, handlers record how deep their stack goes, counted along the
