@@ -15,7 +15,7 @@ export function getSpriteColor(movie, color) {
 
 // A bitmap sprite's pixels at its member's size, with the sprite's colours
 // and ink applied: black draws in the fore colour, white in the back colour
-// and the greys between them in between. Matte (8) clears the white around
+// and the greys between them bit by bit. Matte (8) clears the white around
 // the image, background transparent (36) every pixel in the back colour,
 // which deep bitmaps hold uncoloured, as Fever's screen clears its brushes'
 // grey. Other inks draw as copy for now.
@@ -161,8 +161,10 @@ function getIsColored(foreColor, backColor) {
   )
 }
 
+// Colour bit by bit, as QuickDraw did: set bits take the back colour's, clear
+// ones the fore colour's:
 function tint(value, fore, back) {
-  return Math.round(fore + (back - fore) * value / 255)
+  return (value & back) | (~value & fore & 0xff)
 }
 
 // Text, fields and buttons lay out their text in their member's rect:

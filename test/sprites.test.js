@@ -179,6 +179,18 @@ test('colours deep bitmaps', () => {
   assert.deepEqual(getPixel(image, 0, 9), [255, 0, 0, 255])
   assert.deepEqual(getPixel(image, 20, 20), [200, 200, 200, 255])
   assert.equal(getPixel(image, 0, 0)[3], 0)
+  // Director colours their greys bit by bit, as QuickDraw did: with a black
+  // fore colour, 0x50 and 0xaf keep the bits they share with 200 (0xc8):
+  const gray = getSpriteImage(
+    movie,
+    createRecord('am black 1', {
+      ink: 8,
+      foreColor: [0, 0, 0],
+      backColor: [200, 200, 200]
+    })
+  )
+  assert.deepEqual(getPixel(gray, 16, 1), [0x40, 0x40, 0x40, 255])
+  assert.deepEqual(getPixel(gray, 10, 3), [0x88, 0x88, 0x88, 255])
 })
 
 test('places text sprites at their loc with their member size', () => {
