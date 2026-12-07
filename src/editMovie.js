@@ -62,17 +62,30 @@ export async function replaceLiteral(movie, name, literal, replacement) {
     // Handler records grow by the stack height in Director 8.5:
     config.directorVersion >= 1700 ? 46 : 42
   )
-  const payload = container.getPayload(member.index)
-  const [, ...items] = readInfoItems(payload)
   return container.replacePayloads(
     new Map([
       [
         member.index,
-        createMemberPayload(payload, { items: [new Uint8Array(), ...items] })
+        createSourcelessPayload(container.getPayload(member.index))
       ],
       [scriptIndex, script]
     ])
   )
+}
+
+// Write the movie as Shockwave, as Director's Publish does. Script members
+// keep their compiled scripts and lose their source:
+export async function publishMovie(movie) {
+  const { container, config } = movie
+  const payloadByIndex = new Map(
+    movie.members
+      .filter(member => member.type === 'script')
+      .map(({ index }) => [
+        index,
+        createSourcelessPayload(container.getPayload(index))
+      ])
+  )
+  return container.publish(payloadByIndex, config.directorVersion)
 }
 
 // Replace the media of a bitmap or Flash member with a Flash movie, keeping
@@ -157,6 +170,12 @@ function createMemberPayload(payload, { items, type, spec }) {
   }
   result.set(newSpec, offset)
   return result
+}
+
+// A copy of a script member's CASt payload without its source:
+function createSourcelessPayload(payload) {
+  const [, ...items] = readInfoItems(payload)
+  return createMemberPayload(payload, { items: [new Uint8Array(), ...items] })
 }
 
 // A Flash member keeps the info of the member it replaces, adds the Flash

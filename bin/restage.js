@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import {
   copyMembers,
+  publishMovie,
   replaceAsset,
   replaceLiteral
 } from '../src/editMovie.js'
@@ -34,6 +35,12 @@ if (command === 'export' && file) {
   const movie = new Movie(new Uint8Array(readFileSync(file)))
   writeFileSync(out, await replaceLiteral(movie, name, literal, replacement))
   console.log(`Replaced '${literal}' in ${name} into ${out}`)
+} else if (command === 'publish' && options.length === 1) {
+  // Write the movie as Shockwave:
+  const [out] = options
+  const movie = new Movie(new Uint8Array(readFileSync(file)))
+  writeFileSync(out, await publishMovie(movie))
+  console.log(`Published ${file} as ${out}`)
 } else if (
   command === 'replace-asset' &&
   options.length >= 3 &&
@@ -97,7 +104,8 @@ if (command === 'export' && file) {
     '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
     '       restage replace-literal <movie.dir> <out.dir> <member> <literal> <replacement>\n' +
-    '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…'
+    '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…\n' +
+    '       restage publish <movie.dir> <movie.dcr>'
   )
   process.exit(1)
 }

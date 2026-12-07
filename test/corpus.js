@@ -39,6 +39,12 @@ export const libraryItem = join(site, 'items/466.swf')
 export const historyShockwave = join(site, 'history.dcr')
 export const playgroundShockwave = join(site, 'playground.dcr')
 
+// What Director's Publish made of lego_shockwave.dir in 2000, of Rubik
+// Maker.dir in 2001 and of its MX 2004 re-save:
+export const legoShockwavePublished = join(lego, 'lego_shockwave.dcr')
+export const rubikPublished = join(rubik, 'rubik_maker.dcr')
+export const rubikMx2004Published = join(rubik, 'Rubik Maker_MX_2004.dcr')
+
 // Lego Font Creator running, 640 × 480:
 export const specimen = join(lego, 'specimen.gif')
 

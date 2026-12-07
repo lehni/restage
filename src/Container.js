@@ -1,4 +1,10 @@
-import { concat, getView, readListItems, readPascalString } from './bytes.js'
+import {
+  concat,
+  getView,
+  readListItems,
+  readPascalString,
+  writeText
+} from './bytes.js'
 import { deflate, inflate } from './inflate.js'
 
 // Director saves movies as RIFX (big-endian, Mac) or XFIR (little-endian,
@@ -54,6 +60,24 @@ export class Container {
       tail.slice(0, 4),
       tail.slice(4)
     ].join('-')
+  }
+
+  // The bytes of a GUID, as getGuid() reads them:
+  getGuidBytes(guid) {
+    const [first, second, third, ...rest] = guid.split('-')
+    const bytes = new Uint8Array(16)
+    const view = getView(bytes)
+    view.setUint32(0, parseInt(first, 16), this.isLittleEndian)
+    view.setUint16(4, parseInt(second, 16), this.isLittleEndian)
+    view.setUint16(6, parseInt(third, 16), this.isLittleEndian)
+    bytes.set(
+      rest
+        .join('')
+        .match(/../g)
+        .map(byte => parseInt(byte, 16)),
+      8
+    )
+    return bytes
   }
 
   getUint16(offset) {
@@ -147,16 +171,7 @@ export class Container {
   // we write them again: changed resources compressed anew, the others as they
   // were, and a new map of where they all are.
   async replaceAfterburnerPayloads(payloadByIndex, tagByIndex) {
-    const { bytes, isLittleEndian } = this
-    const {
-      mapOffset,
-      mapNumber,
-      tableNumbers,
-      entries,
-      bodyNumber,
-      segmentIds,
-      zlibIndex
-    } = this.afterburner
+    const { mapOffset, entries, segmentIds, zlibIndex } = this.afterburner
     const payloads = new Map(payloadByIndex)
     // KEY* lists the tags of the children too:
     for (const { index, key, entry } of [
@@ -184,50 +199,174 @@ export class Container {
             deflate(payloads.get(id))
       )
     )
-    // The data of the others follows in the order it had:
-    const data = []
-    const mapEntries = entries.map((entry, i) => ({
-      ...entry,
-      data: changed[i] || entry.data,
-      isChanged: !!changed[i]
-    }))
+    // Fver and Fcdr stay as they were, and the data of the others follows in
+    // the order it had:
+    return this.writeAfterburner(
+      this.bytes.subarray(0, mapOffset),
+      entries
+        .map((entry, i) => ({ ...entry, changed: changed[i] }))
+        .sort((a, b) => a.offset - b.offset)
+        .map(({ id, tag, compression, length, data, changed }) => ({
+          id,
+          tag: tagByIndex.get(id) ?? tag,
+          ...(
+            segmentIds.includes(id)
+              ? { compression, length: getPayload(id).length, data: null }
+              : changed
+                ? {
+                    compression: zlibIndex,
+                    length:
+                      tag === 'ILS ' ? segment.length : getPayload(id).length,
+                    data: changed
+                  }
+                : { compression, length, data }
+          )
+        })),
+      this.afterburner
+    )
+  }
+
+  // Write the movie as Shockwave, as Director's Publish does: without what
+  // only the editor uses, with new payloads for resources by index, and all
+  // resources compressed, those needed to start in the initial load segment.
+  async publish(payloadByIndex, directorVersion) {
+    if (this.codec === 'MV93') {
+      const getPayload = index => (
+        payloadByIndex.get(index) ?? this.getPayload(index)
+      )
+      const ids = [...this.resources.keys()].filter(
+        index => !editorTags.includes(this.resources[index].tag)
+      )
+      // Director orders the initial load segment by tag, and takes the memory
+      // map's id for it:
+      const getOrder = index => segmentTags.indexOf(this.resources[index].tag)
+      const segmentIds = ids
+        .filter(index => getOrder(index) >= 0)
+        .sort((a, b) => getOrder(a) - getOrder(b) || a - b)
+      const segment = concat(
+        segmentIds.flatMap(id => [writeNumber(id), getPayload(id)])
+      )
+      const [{ index: segmentId }] = this.getResources('mmap')
+      // Fver holds the versions of the format, the map and Director, and the
+      // name of the version that saved the movie last. VERS lists them, the
+      // last first, as u16 major, minor, patch and build. Fcdr lists the
+      // compressions used, here only zlib:
+      const versions = getView(this.getFirst('VERS'))
+      const [major, minor, build] = [4, 6, 10].map(offset =>
+        versions.getUint16(offset)
+      )
+      const versionName = writeText(`${major}.${minor}#${build}`)
+      const compressions = concat([
+        new Uint8Array(2),
+        this.getGuidBytes(zlibCompression),
+        writeText(
+          'Macromedia ziplib compression, contact Macromedia, Inc., ' +
+          'San Francisco, CA\0'
+        )
+      ])
+      getView(compressions).setUint16(0, 1, this.isLittleEndian)
+      const createSection = (tag, data) =>
+        concat([this.getTagBytes(tag), writeNumber(data.length), data])
+      const head = concat([
+        this.bytes.subarray(0, 4),
+        new Uint8Array(4),
+        this.getTagBytes('FGDM'),
+        createSection(
+          'Fver',
+          concat([
+            writeNumber(0x501),
+            writeNumber(1),
+            writeNumber(directorVersion),
+            Uint8Array.of(versionName.length),
+            versionName
+          ])
+        ),
+        createSection('Fcdr', await deflate(compressions))
+      ])
+      const entries = [
+        {
+          id: segmentId,
+          tag: 'ILS ',
+          compression: 0,
+          length: segment.length,
+          data: await deflate(segment)
+        },
+        ...segmentIds.map(id => ({
+          id,
+          tag: this.resources[id].tag,
+          compression: 0,
+          length: getPayload(id).length,
+          data: null
+        })),
+        ...(await Promise.all(
+          ids
+            .filter(id => !segmentIds.includes(id))
+            .map(async id => ({
+              id,
+              tag: this.resources[id].tag,
+              compression: 0,
+              length: getPayload(id).length,
+              data: await deflate(getPayload(id))
+            }))
+        ))
+      ]
+      // Director's maps start with 1 and the highest id:
+      return this.writeAfterburner(head, entries, {
+        mapNumber: 0,
+        tableNumbers: [1, Math.max(...ids, segmentId)],
+        bodyNumber: 0
+      })
+    } else {
+      throw new Error(`Unable to publish '${this.codec}' movies.`)
+    }
+  }
+
+  // Afterburned movies hold their header, Fver and Fcdr (`head`), the map of
+  // all resources by id (ABMP), and their data one after the other in the
+  // order of `entries` (FGEI). Resources in the initial load segment have no
+  // data of their own:
+  async writeAfterburner(head, entries, {
+    mapNumber,
+    tableNumbers,
+    bodyNumber
+  }) {
+    const data = entries.map(entry => entry.data).filter(Boolean)
+    const mapEntries = []
     let offset = 0
-    for (const entry of [...mapEntries].sort((a, b) => a.offset - b.offset)) {
-      if (segmentIds.includes(entry.id)) {
-        entry.length = entry.compressedLength = getPayload(entry.id).length
+    for (const { data, ...entry } of entries) {
+      if (data) {
+        mapEntries.push({ ...entry, offset, compressedLength: data.length })
+        offset += data.length
       } else {
-        if (entry.isChanged) {
-          entry.length =
-            entry.tag === 'ILS ' ? segment.length : getPayload(entry.id).length
-          entry.compression = zlibIndex
-        }
-        entry.offset = offset
-        entry.compressedLength = entry.data.length
-        offset += entry.data.length
-        data.push(entry.data)
+        mapEntries.push({
+          ...entry,
+          offset: 0xffffffff,
+          compressedLength: entry.length
+        })
       }
     }
     const table = concat([
       ...[...tableNumbers, mapEntries.length].map(writeNumber),
-      ...mapEntries.flatMap(entry => [
-        ...[
-          entry.id,
-          entry.offset,
-          entry.compressedLength,
-          entry.length,
-          entry.compression
-        ].map(writeNumber),
-        this.getTagBytes(tagByIndex.get(entry.id) ?? entry.tag)
-      ])
+      ...mapEntries
+        .sort((a, b) => a.id - b.id)
+        .flatMap(entry => [
+          ...[
+            entry.id,
+            entry.offset,
+            entry.compressedLength,
+            entry.length,
+            entry.compression
+          ].map(writeNumber),
+          this.getTagBytes(entry.tag)
+        ])
     ])
     const map = concat([
       writeNumber(mapNumber),
       writeNumber(table.length),
       await deflate(table)
     ])
-    // Fver and Fcdr stay as they were:
     const result = concat([
-      bytes.subarray(0, mapOffset),
+      head,
       this.getTagBytes('ABMP'),
       writeNumber(map.length),
       map,
@@ -235,7 +374,11 @@ export class Container {
       writeNumber(bodyNumber),
       ...data
     ])
-    new DataView(result.buffer).setUint32(4, result.length - 8, isLittleEndian)
+    new DataView(result.buffer).setUint32(
+      4,
+      result.length - 8,
+      this.isLittleEndian
+    )
     return result
   }
 
@@ -433,6 +576,43 @@ export class Container {
     return indexBySlot
   }
 }
+
+// What Director's Publish leaves out, as only the editor uses it:
+const editorTags = [
+  'RIFX',
+  'imap',
+  'mmap',
+  'free',
+  'junk',
+  'Thum',
+  'FCOL',
+  'SCRF',
+  'PUBL',
+  'GRID',
+  'ediM'
+]
+
+// What it puts into the initial load segment, in its order:
+const segmentTags = [
+  'KEY*',
+  'DRCF',
+  'XTRl',
+  'Sord',
+  'CAS*',
+  'CASt',
+  'Lctx',
+  'LctX',
+  'Lnam',
+  'VWSC',
+  'Lscr',
+  'Fmap',
+  'VWLB',
+  'VWFI',
+  'MCsL',
+  'Cinf',
+  'ccl ',
+  'Chan'
+]
 
 // The id of Macromedia's zlib compression, as Fcdr lists it:
 const zlibCompression = 'ac99e904-0070-0b36-0000-080007377a34'
