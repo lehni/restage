@@ -28,11 +28,22 @@ describe('parseFeatures()', () => {
     })
   })
 
-  test('falls back to a default size', () => {
-    assert.deepEqual(parseFeatures(), {
-      width: 400,
-      height: 300,
-      scrollbars: false,
+  test('opens a normal window without features', () => {
+    for (const features of [undefined, '']) {
+      assert.deepEqual(parseFeatures(features), {
+        width: 640,
+        height: 480,
+        scrollbars: true,
+        resizable: true
+      })
+    }
+  })
+
+  test('falls back to the default size', () => {
+    assert.deepEqual(parseFeatures('scrollbars'), {
+      width: 640,
+      height: 480,
+      scrollbars: true,
       resizable: false
     })
   })

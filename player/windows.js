@@ -1,7 +1,8 @@
 // Open a page's windows as Netscape 4 drew them on Mac OS 9, inside a screen
 // page that shows the page full-size, so old sites' popups work as they did.
 
-// Netscape's window features, as `window.open()` takes them:
+// Netscape's window features, as `window.open()` takes them. Without any,
+// it opened a normal window, which scrolls and resizes:
 export function parseFeatures(features = '') {
   const values = Object.fromEntries(
     features
@@ -10,11 +11,14 @@ export function parseFeatures(features = '') {
       .filter(([key]) => key)
   )
   // A switch named without a value is on too:
-  const isOn = key => key in values && /^(yes|1)?$/.test(values[key] ?? '')
+  const isOn = key => (
+    features === '' ||
+    key in values && /^(yes|1)?$/.test(values[key] ?? '')
+  )
   const getPosition = key => (key in values ? { [key]: +values[key] } : {})
   return {
-    width: +values.width || 400,
-    height: +values.height || 300,
+    width: +values.width || 640,
+    height: +values.height || 480,
     ...getPosition('left'),
     ...getPosition('top'),
     scrollbars: isOn('scrollbars'),
