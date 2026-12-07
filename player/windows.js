@@ -210,10 +210,17 @@ export function joinScreen() {
   const screen = window !== top && getScreen()
   if (screen) {
     const { open } = window
-    window.open = (url, name, features) =>
-      /^_(self|parent|top)$/i.test(name)
+    window.open = (url, name, features) => {
+      // Other sites open in the browser's own windows, as frames can't show
+      // most of them:
+      const isBrowserWindow = (
+        /^_(self|parent|top)$/i.test(name) ||
+        url && new URL(url, location.href).origin !== location.origin
+      )
+      return isBrowserWindow
         ? open.call(window, url, name, features)
         : screen.open(window, url, name, features)
+    }
     // Pages place their windows on the screen they measure, which is the
     // screen page now:
     for (const [name, size] of [
