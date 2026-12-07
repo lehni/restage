@@ -264,6 +264,16 @@ test('places checkboxes to the left of their text', () => {
   )
 })
 
+test('places stretched sprites on whole pixels', () => {
+  // Director draws the trash can, 58 by 64 stretched to 71 by 79 around its
+  // centre at 49, 544, from 13, 504, where its hairlines fall on pixels:
+  const playDesign = new Movie(readMovie('playDesign'))
+  const sprite = playDesign.score.frames[0].sprites.find(
+    sprite => sprite.channel === 16
+  )
+  assert.deepEqual(getSpriteBox(playDesign, sprite).matrix.slice(4), [13, 504])
+})
+
 test('colours and places Flash sprites', async () => {
   const flashMovie = new Movie(
     await replaceAsset(movie, 'am black 1', rectangleSwf)

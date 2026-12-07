@@ -113,9 +113,10 @@ export function getSpriteBox(movie, sprite) {
     const stretch = sprite.stretch && !isText
     const scaleX = stretch ? width / size.width : 1
     const scaleY = stretch ? height / size.height : 1
+    // Director places stretched sprites on whole pixels:
     const [originX, originY] = [
-      size.regPoint[0] * scaleX,
-      size.regPoint[1] * scaleY
+      Math.round(size.regPoint[0] * scaleX),
+      Math.round(size.regPoint[1] * scaleY)
     ]
     // Skew turns the vertical edges, so 180° turns the sprite upside down:
     const angle = rotation * Math.PI / 180
