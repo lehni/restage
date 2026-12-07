@@ -131,23 +131,36 @@ export function createScreen() {
       this.setupTitle()
     }
 
-    // Load pages of other sites once their server answers, and say so if it
-    // doesn't. A screen served with https can't show http pages, so those
-    // ask for https, which most sites serve now:
+    // Load pages of other sites once their server answers. A screen served
+    // with https can't show http pages, so those ask for https, which most
+    // sites serve now. Sites with a broken www host often serve the other one:
     async load(url) {
-      const isOtherSite = url.origin !== location.origin
-      if (isOtherSite && location.protocol === 'https:') {
-        url.protocol = 'https:'
+      const { href, host } = url
+      if (url.origin !== location.origin) {
+        if (location.protocol === 'https:') {
+          url.protocol = 'https:'
+        }
+        const otherUrl = getOtherHost(url)
+        url = (await isReachable(url))
+          ? url
+          : (await isReachable(otherUrl))
+            ? otherUrl
+            : null
       }
-      this.url = url.href
-      if (!isOtherSite || (await isReachable(url))) {
+      if (url) {
+        this.url = url.href
         this.iframe.removeAttribute('srcdoc')
         this.iframe.src = url.href
       } else {
+        // Offer the page in the browser's own window, which may still show it:
+        this.url = href
         this.iframe.srcdoc = (
-          `<title>${url.href}</title>` +
+          `<title>${href}</title>` +
           '<body style="font: 12px Geneva, Helvetica, sans-serif">' +
-          `<p>Unable to reach the server ${url.host}.</p>` +
+          `<p>Unable to show ${host} here.</p>` +
+          `<p><a href="${
+            href
+          }" target="_blank">Open it in a new window</a></p>` +
           '</body>'
         )
       }
@@ -389,6 +402,15 @@ html, body {
   background: ${getImage('collapse-pressed')};
 }
 `
+
+// The same URL on its host with or without www:
+function getOtherHost(url) {
+  const otherUrl = new URL(url)
+  otherUrl.hostname = url.hostname.startsWith('www.')
+    ? url.hostname.slice(4)
+    : `www.${url.hostname}`
+  return otherUrl
+}
 
 // Whether a server answers, though its page can't be read from here:
 function isReachable(url) {
