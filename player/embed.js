@@ -1,4 +1,3 @@
-import { playFlash, playMovie } from './play.js'
 import { joinScreen } from './windows.js'
 
 // Inside a screen, the page's windows open there:
@@ -37,16 +36,21 @@ const movies = [...document.querySelectorAll('embed[src]')].flatMap(embed => {
   }
 })
 
-for (const { embed, src, isMovie, element } of movies) {
-  if (isMovie) {
-    // Shockwave passes the embed's sw1 to sw9 to externalParamValue():
-    const externalParams = Object.fromEntries(
-      [...embed.attributes]
-        .filter(({ name }) => /^sw\d$/i.test(name))
-        .map(({ name, value }) => [name.toLowerCase(), value])
-    )
-    await playMovie(element, src, { hosts, externalParams })
-  } else {
-    await playFlash(element, src)
+// Load the player only now, as the browser shows its missing plugin notice in
+// place of the embeds until they are replaced:
+if (movies.length > 0) {
+  const { playFlash, playMovie } = await import('./play.js')
+  for (const { embed, src, isMovie, element } of movies) {
+    if (isMovie) {
+      // Shockwave passes the embed's sw1 to sw9 to externalParamValue():
+      const externalParams = Object.fromEntries(
+        [...embed.attributes]
+          .filter(({ name }) => /^sw\d$/i.test(name))
+          .map(({ name, value }) => [name.toLowerCase(), value])
+      )
+      await playMovie(element, src, { hosts, externalParams })
+    } else {
+      await playFlash(element, src)
+    }
   }
 }
