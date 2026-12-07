@@ -189,7 +189,11 @@ test('places vector shapes at their origin', () => {
     flipH: false,
     flipV: false
   })
-  const { left, top, width, height, origin } = box
-  assert.deepEqual([left, top, width, height], [89, 39, 22, 22])
-  assert.deepEqual(origin, [11, 11])
+  // Around their origin, at 11, 11 in their box:
+  const { width, height, matrix } = box
+  assert.deepEqual([width, height], [22, 22])
+  assert.deepEqual(
+    matrix.map(value => value + 0),
+    [1, 0, 0, 1, 89, 39]
+  )
 })

@@ -13,6 +13,8 @@ const keyCodes = {
   'ArrowUp': 126,
   'Backspace': 51,
   'Delete': 117,
+  'Home': 115,
+  'End': 119,
   'Enter': 36,
   'Tab': 48,
   'Escape': 53,
@@ -22,9 +24,11 @@ const keys = { Backspace: '\b', Enter: '\r', Tab: '\t', Escape: '\x1b' }
 
 // Sounds play through Web Audio, each channel one at a time. Browsers start
 // audio once the user first presses something, see `listen()`. Sounds from
-// before then would all play at once, so they pass unheard:
+// before then would all play at once, so they pass unheard, but loops start
+// and are heard from then on, as Fever's four channels:
 const audio = new AudioContext()
 const soundSources = new Map()
+const soundGains = new Map()
 const audioBuffers = new WeakMap()
 
 // Play a Director movie in an element, at its zoom, with the servers of the
@@ -71,15 +75,26 @@ export async function playMovie(
       }),
     hosts,
     openPage,
-    playSound: async (channel, sound) => {
-      if (audio.state === 'running') {
+    // Sounds loop unless their loop count is 1, at their channel's volume:
+    playSound: async (channel, sound, { loopCount = 1, volume = 255 } = {}) => {
+      if (audio.state === 'running' || loopCount !== 1) {
         const source = audio.createBufferSource()
         source.buffer = await getAudioBuffer(sound)
-        source.connect(audio.destination)
+        source.loop = loopCount !== 1
+        source.connect(getSoundGain(channel, volume))
         soundSources.get(channel)?.stop()
         soundSources.set(channel, source)
         source.start()
       }
+    },
+    setSoundVolume: (channel, volume, duration) => {
+      const { gain } = getSoundGain(channel)
+      gain.cancelScheduledValues(audio.currentTime)
+      gain.setValueAtTime(gain.value, audio.currentTime)
+      gain.linearRampToValueAtTime(
+        volume / 255,
+        audio.currentTime + duration / 1000
+      )
     },
     externalParams
   })
@@ -90,7 +105,9 @@ export async function playMovie(
     pointerMove: loc => player.mouseMove(loc),
     pointerUp: (loc, event) => player.mouseUp(loc, getModifiers(event)),
     keyDown: key => player.keyDown(key),
-    keyUp: key => player.keyUp(key)
+    keyUp: key => player.keyUp(key),
+    getSelectedText: () => player.getSelectedText(),
+    pasteText: text => player.pasteText(text)
   })
   // Leaving the page quits the movie, which may save its files, so a page the
   // browser kept and shows again starts anew:
@@ -119,13 +136,23 @@ export async function playFlash(element, url, { zoom = 1 } = {}) {
     pointerDown: loc => flash.updateMouse(getPoint(loc), true),
     pointerMove: loc => flash.updateMouse(getPoint(loc), flash.isMouseDown),
     pointerUp: loc => flash.updateMouse(getPoint(loc), false),
-    keyDown: ({ key }) => {
-      const isPressed = key.length === 1 && flash.pressKey(key.charCodeAt(0))
+    keyDown: ({ key, ...modifiers }) => {
+      const isPressed = (
+        key.length === 1 &&
+        !modifiers.commandDown &&
+        flash.pressKey(key.charCodeAt(0))
+      )
       if (flash.focusedField && !isPressed) {
-        flash.typeKey(key)
+        flash.typeKey(key, modifiers)
       }
     },
-    keyUp: () => {}
+    keyUp: () => {},
+    getSelectedText: () => (flash.focusedField ? flash.getSelectedText() : ''),
+    pasteText: text => {
+      if (flash.focusedField) {
+        flash.pasteText(text.replace(/\r\n|\n/g, '\r'))
+      }
+    }
   })
   const step = time => {
     requestAnimationFrame(step)
@@ -165,28 +192,47 @@ function listen(element, width, handlers) {
   }
   element.tabIndex = 0
   element.style.outline = 'none'
+  // Capture the pointer, so a release outside the element still arrives.
+  // Releases outside the window can still get lost, so losing the capture or
+  // moving without a button releases too, where the pointer was last:
+  let isDown = false
+  let lastEvent = null
+  const release = event => {
+    if (isDown) {
+      isDown = false
+      handlers.pointerUp(getLoc(event), event)
+    }
+  }
   element.addEventListener('pointerdown', event => {
     audio.resume()
     element.focus()
-    // Capture the pointer, so a release outside the element still arrives:
     element.setPointerCapture(event.pointerId)
+    isDown = true
+    lastEvent = event
     handlers.pointerDown(getLoc(event), event)
   })
   element.addEventListener('pointermove', event => {
+    if (isDown && event.buttons === 0) {
+      release(event)
+    }
+    lastEvent = event
     handlers.pointerMove(getLoc(event), event)
   })
-  element.addEventListener('pointerup', event => {
-    handlers.pointerUp(getLoc(event), event)
-  })
+  element.addEventListener('pointerup', release)
+  element.addEventListener('lostpointercapture', () => release(lastEvent))
   // Keys go down and up, as Director's key events and key scripts see them:
   for (const type of ['keydown', 'keyup']) {
     element.addEventListener(type, event => {
       audio.resume()
       const keyCode = keyCodes[event.key]
-      // Leave Command shortcuts (reload, select all, …) to the browser, so
-      // they don't type into the movie's fields:
+      // Leave Command shortcuts (reload, copy, …) to the browser, so they
+      // don't type into the movie's fields, but select all and moves:
       if (
-        !event.metaKey &&
+        (
+          !event.metaKey ||
+          event.key === 'a' ||
+          event.key.startsWith('Arrow')
+        ) &&
         (keyCode !== undefined || event.key.length === 1)
       ) {
         event.preventDefault()
@@ -203,6 +249,24 @@ function listen(element, width, handlers) {
       }
     })
   }
+  // The clipboard copies and cuts the selection of the field that takes
+  // typing, and pastes into it:
+  for (const type of ['copy', 'cut']) {
+    element.addEventListener(type, event => {
+      const text = handlers.getSelectedText()
+      if (text) {
+        event.preventDefault()
+        event.clipboardData.setData('text/plain', text)
+        if (type === 'cut') {
+          handlers.pasteText('')
+        }
+      }
+    })
+  }
+  element.addEventListener('paste', event => {
+    event.preventDefault()
+    handlers.pasteText(event.clipboardData.getData('text/plain'))
+  })
 }
 
 function getModifiers(event) {
@@ -215,6 +279,21 @@ function getModifiers(event) {
 }
 
 // Each sound converts once, MP3s through the browser's decoder:
+// Each channel plays through its own volume, 0 to 255 as Lingo sets it:
+function getSoundGain(channel, volume) {
+  if (!soundGains.has(channel)) {
+    const gainNode = audio.createGain()
+    gainNode.connect(audio.destination)
+    soundGains.set(channel, gainNode)
+  }
+  const gainNode = soundGains.get(channel)
+  if (volume !== undefined) {
+    gainNode.gain.cancelScheduledValues(audio.currentTime)
+    gainNode.gain.value = volume / 255
+  }
+  return gainNode
+}
+
 function getAudioBuffer(sound) {
   if (!audioBuffers.has(sound)) {
     const { sampleRate, samples, mp3 } = sound

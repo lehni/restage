@@ -167,6 +167,20 @@ test('measures lines', () => {
   )
 })
 
+test('tells where lines start and end in the text', () => {
+  const { lines } = layout('ab a\rb', { rect: [0, 0, 10, 100] })
+  assert.deepEqual(
+    lines.map(({ start, end }) => [start, end]),
+    [[0, 3], [3, 4], [5, 6]]
+  )
+})
+
+test('keeps lines whole without word wrap', () => {
+  const member = { ...createMember('ab a', { rect: [0, 0, 10, 100] }) }
+  member.wordWrap = false
+  assert.equal(layoutText(member, getFont).lines.length, 1)
+})
+
 test('locates characters', () => {
   const member = createMember('ab\rba', { fixedLineSpace: 12 })
   assert.deepEqual(getCharLoc(member, 1, getFont), [0, 10])

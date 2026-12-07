@@ -108,6 +108,41 @@ test('counts chunks by their plural names too', () => {
   assert.match(code, /return chunks\(s, 'items'\)\.count$/m)
 })
 
+test('reads fields as their text and writes to their members', () => {
+  const code = compile(
+    [
+      'on f',
+      '  x = field "a"',
+      '  put "b" into field "a"',
+      '  put "c" into char 1 of field "a"',
+      'end'
+    ].join('\n')
+  )
+  assert.match(code, /x = member\('a'\)\.text$/m)
+  assert.match(code, /putInto\(member\('a'\), 'b'\)$/m)
+  assert.match(code, /putInto\(member\('a'\), 'c', \['char', 1\]\)$/m)
+})
+
+test('compiles do and go to other movies', () => {
+  const code = compile('on f x\n  do x\n  go movie "m"\nend')
+  assert.match(code, /doLingo\(x\)$/m)
+  assert.match(code, /go\(1, 'm'\)$/m)
+})
+
+test('calls its own handlers on me, which they take as this', () => {
+  const code = compile(
+    'on a me\n  b me, 1\n  b(me, 2)\nend\non b me, x\n  put x\nend',
+    { scriptType: 'score' }
+  )
+  assert.match(code, /this\.b\(1\)/)
+  assert.match(code, /this\.b\(2\)/)
+})
+
+test('reads count() as the count', () => {
+  const code = compile('on f l\n  return l.count()\nend')
+  assert.match(code, /return l\.count$/m)
+})
+
 test('spells names one way', () => {
   const [movieScript, behavior] = compileScripts([
     {

@@ -6,7 +6,9 @@ import {
   list,
   point,
   propList,
+  isTrue,
   rect,
+  string,
   symbol
 } from '../lingo/values.js'
 import {
@@ -16,7 +18,7 @@ import {
   setVertexList
 } from '../vectorShapes.js'
 import { scaleFlash } from '../members.js'
-import { getCharLoc, styleRuns } from '../texts.js'
+import { getCharLoc, layoutText, styleRuns } from '../texts.js'
 import { readSwf } from '../swf.js'
 import { decodeBitmap } from '../bitmaps.js'
 
@@ -95,8 +97,71 @@ export class Member {
     this.member.rect = [left, top, right, top + Number(height)]
   }
 
+  // A field's rect holds all its text, while the box Lingo gives it sizes
+  // its sprite:
   get rect() {
-    return rect(0, 0, this.width, this.height)
+    return rect(
+      0,
+      0,
+      this.width,
+      ['field', 'button'].includes(this.member.type)
+        ? this.layoutText().height
+        : this.height
+    )
+  }
+
+  set rect({ left, top, right, bottom }) {
+    this.member.rect = [left, top, right, bottom]
+  }
+
+  get lineHeight() {
+    const [{ ascent, descent }] = this.layoutText().lines
+    return ascent + descent
+  }
+
+  layoutText() {
+    return layoutText(this.member, name => this.movie.getFont(name))
+  }
+
+  // Fields frame their box with a border, a margin and a shadow:
+  get border() {
+    return this.member.border
+  }
+
+  set border(border) {
+    this.member.border = Number(border)
+  }
+
+  get margin() {
+    return this.member.margin
+  }
+
+  set margin(margin) {
+    this.member.margin = Number(margin)
+  }
+
+  get boxDropShadow() {
+    return this.member.boxDropShadow
+  }
+
+  set boxDropShadow(boxDropShadow) {
+    this.member.boxDropShadow = Number(boxDropShadow)
+  }
+
+  get boxType() {
+    return symbol(this.member.boxType)
+  }
+
+  set boxType(boxType) {
+    this.member.boxType = boxType.name
+  }
+
+  get wordWrap() {
+    return this.member.wordWrap
+  }
+
+  set wordWrap(wordWrap) {
+    this.member.wordWrap = isTrue(wordWrap)
   }
 
   // Bitmaps give their own image, which Lingo may draw into, so sprites draw
@@ -140,6 +205,12 @@ export class Member {
       this.member.origin = [left + regPoint.locH, top + regPoint.locV]
       this.member.centerRegPoint = false
       this.member.regPointVertex = 0
+    } else if (this.member.xtraName === 'flash') {
+      // Flash members keep it at their movie's size, to scale it with them:
+      this.member.movieRegPoint = [regPoint.locH, regPoint.locV].map(
+        value => value * 100 / this.member.scale
+      )
+      scaleFlash(this.member)
     } else {
       this.member.regPoint = [regPoint.locH, regPoint.locV]
     }
@@ -152,10 +223,12 @@ export class Member {
   // Centring the reg point and placing it on a vertex replace each other:
   set centerRegPoint(centerRegPoint) {
     this.member.centerRegPoint = !!centerRegPoint
-    if (centerRegPoint) {
-      this.member.regPointVertex = 0
+    if (this.isVectorShape) {
+      if (centerRegPoint) {
+        this.member.regPointVertex = 0
+      }
+      setVertexList(this.member, this.member.vertexList)
     }
-    setVertexList(this.member, this.member.vertexList)
   }
 
   // Vertices are property lists of points, `handle1` and `handle2` relative
@@ -266,10 +339,12 @@ export class Member {
     return this.member.text
   }
 
-  // New text takes the style and format of the text's start:
+  // New text takes the style and format of the text's start, and puts the
+  // caret after it:
   set text(text) {
     const { runs, paragraphs } = this.member
     this.member.text = String(text)
+    this.member.selection = null
     if (runs) {
       this.member.runs = [{ ...runs[0], position: 0 }]
       this.member.paragraphs = [{ ...paragraphs[0], position: 0 }]
@@ -311,6 +386,17 @@ export class Member {
   }
 
   // Lingo reads paragraph formats from the first, and sets them for all:
+  get alignment() {
+    return this.member.paragraphs[0].alignment
+  }
+
+  set alignment(alignment) {
+    this.member.paragraphs = this.member.paragraphs.map(paragraph => ({
+      ...paragraph,
+      alignment: string(alignment)
+    }))
+  }
+
   get fixedLineSpace() {
     return this.member.paragraphs[0].fixedLineSpace
   }
@@ -336,6 +422,24 @@ export class Member {
 
   set scrollTop(scrollTop) {
     this.member.scrollTop = Number(scrollTop)
+  }
+
+  // Whether a checkbox or radio button is checked:
+  get hilite() {
+    return this.member.hilite
+  }
+
+  set hilite(hilite) {
+    this.member.hilite = isTrue(hilite)
+  }
+
+  // The range of the field's text that `hilite` selected, if any:
+  get selection() {
+    return this.member.selection ?? null
+  }
+
+  set selection(selection) {
+    this.member.selection = selection
   }
 
   get fileName() {

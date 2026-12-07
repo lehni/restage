@@ -6,11 +6,14 @@ import {
   getSpriteColor,
   getSpriteImage,
   getSpriteShape,
-  getSpriteTint
+  getSpriteTint,
+  getFlashRect
 } from '../src/sprites.js'
+import { FlashMovie } from '../src/runtime/FlashMovie.js'
 import { replaceAsset } from '../src/editMovie.js'
 import { getPaletteId } from '../src/palettes.js'
 import { decodeBitmap } from '../src/bitmaps.js'
+import { transformRect } from '../src/matrix.js'
 import { readMovie } from './corpus.js'
 import { rectangleSwf } from './helpers/swf.js'
 
@@ -26,26 +29,9 @@ function getMember(sprite) {
   return movie.getMember(sprite.member.slot, sprite.member.castLib)
 }
 
-// The rectangle a box covers on stage once flipped and rotated around its
-// origin, as [left, top, right, bottom]:
-function getBounds(box) {
-  const { left, top, width, height, origin, rotation, flipH, flipV } = box
-  const angle = rotation * Math.PI / 180
-  const xs = []
-  const ys = []
-  for (const x of [0, width]) {
-    for (const y of [0, height]) {
-      const dx = (x - origin[0]) * (flipH ? -1 : 1)
-      const dy = (y - origin[1]) * (flipV ? -1 : 1)
-      xs.push(left + origin[0] + dx * Math.cos(angle) - dy * Math.sin(angle))
-      ys.push(top + origin[1] + dx * Math.sin(angle) + dy * Math.cos(angle))
-    }
-  }
-  return [xs, ys, xs, ys].map((values, i) =>
-    Math.round(
-      i < 2 ? Math.min(...values) : Math.max(...values)
-    )
-  )
+// The rectangle a box covers on stage, as [left, top, right, bottom]:
+function getBounds({ width, height, matrix }) {
+  return transformRect(matrix, [0, 0, width, height]).map(Math.round)
 }
 
 function getColors({ rgba }) {
@@ -133,7 +119,7 @@ test('centres registration points when the member says so', () => {
   const sprite = getSprite(463)
   assert.equal(getMember(sprite).name, 'Scroll Handle')
   assert.deepEqual(getMember(sprite).regPoint, [10, 5])
-  assert.equal(getSpriteBox(movie, sprite).left, 126)
+  assert.equal(getBounds(getSpriteBox(movie, sprite))[0], 126)
 })
 
 // A sprite record for a member, as Lingo sets one up:
@@ -188,6 +174,63 @@ test('places text sprites at their loc with their member size', () => {
   assert.deepEqual(getBounds(getSpriteBox(movie, sprite)), [10, 20, 916, 620])
 })
 
+test('skews sprites around their registration point', () => {
+  const getMatrix = record =>
+    getSpriteBox(
+      movie,
+      createRecord('Logo', {
+        rotation: 0,
+        flipH: false,
+        flipV: false,
+        ...record
+      })
+    ).matrix.map(value => Math.round(value * 1000) / 1000 + 0)
+  // Skewing turns the sprite's vertical edges, by 180° upside down:
+  assert.deepEqual(getMatrix({ skew: 180 }), getMatrix({ flipV: true }))
+  const [a, b, c, d] = getMatrix({ skew: 30 })
+  assert.deepEqual([a, b, c, d], [1, 0, -0.5, 0.866])
+})
+
+test('places fields in their box, with border, margin and shadow', () => {
+  const playDesign = new Movie(readMovie('playDesign'))
+  const sprite = playDesign.score.frames[0].sprites.find(
+    sprite => sprite.channel === 37
+  )
+  const field = playDesign.getMember(sprite.member.slot, sprite.member.castLib)
+  field.boxDropShadow = 2
+  // 71 by 13 inside a border of 1 and a margin of 2, at the sprite's loc:
+  assert.deepEqual(
+    getBounds(getSpriteBox(playDesign, sprite)),
+    [10, 471, 89, 492]
+  )
+})
+
+test('keys out the back colour of 32-bit bitmaps without tinting them', () => {
+  // Fever's brushes draw black on grey, which its screen's back colour clears:
+  const fever = new Movie(readMovie('fever'))
+  const brush = fever.members.find(member => member.name === 'brush10')
+  const { rgba } = getSpriteImage(fever, {
+    member: { castLib: brush.castLib, slot: brush.slot },
+    ink: 36,
+    foreColor: 255,
+    backColor: [240, 240, 240]
+  })
+  // A grey pixel, then a black one:
+  assert.deepEqual([...rgba.subarray(0, 8)], [240, 240, 240, 0, 0, 0, 0, 255])
+})
+
+test('places checkboxes to the left of their text', () => {
+  const playDesign = new Movie(readMovie('playDesign'))
+  const sprite = playDesign.score.frames[0].sprites.find(
+    sprite => sprite.channel === 18
+  )
+  // The 43 by 12 of 'rotate', after a box 16 pixels wide:
+  assert.deepEqual(
+    getBounds(getSpriteBox(playDesign, sprite)),
+    [9, 271, 68, 283]
+  )
+})
+
 test('colours and places Flash sprites', async () => {
   const flashMovie = new Movie(
     await replaceAsset(movie, 'am black 1', rectangleSwf)
@@ -214,9 +257,29 @@ test('colours and places Flash sprites', async () => {
     ),
     [[0, 0, 255], [0, 0, 255], [0, 0, 0]]
   )
+  // Back colours multiply them too, as Lego Font Creator greys selected
+  // bricks, the bitmaps it drew them as taking the back colour for white:
+  assert.deepEqual(
+    colors.map(
+      getSpriteTint(flashMovie, { ...sprite, backColor: [200, 200, 200] })
+    ),
+    [[200, 200, 200], [200, 0, 200], [0, 0, 0]]
+  )
   const [regX, regY] = getMember(sprite).regPoint
   assert.deepEqual(
     getBounds(getSpriteBox(flashMovie, sprite)),
     [100 - regX, 100 - regY, 120 - regX, 110 - regY]
   )
+})
+
+test('shows Flash members without scaling around their origin point', () => {
+  const playground = new Movie(readMovie('playground'))
+  const getRect = name => {
+    const member = playground.members.find(member => member.name === name)
+    return getFlashRect(member, new FlashMovie(member.swf))
+  }
+  // The message button shows 16 of its movie's 18 pixels, around (8, 8):
+  assert.deepEqual(getRect('func message'), [0, 0, 16, 16])
+  // Others stretch their whole movie to their rect:
+  assert.deepEqual(getRect('draw window'), [0, 0, 166, 90.5])
 })

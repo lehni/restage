@@ -1,10 +1,14 @@
 import {
+  getFlashRect,
   getSpriteBox,
   getSpriteColor,
   getSpriteImage,
   hasOwnSize
 } from '../sprites.js'
 import { FlashMovie } from './FlashMovie.js'
+import { getPositionAt } from '../editing.js'
+import { convertDirectorText, convertFlashText } from '../bytes.js'
+import { invertPoint, transformRect } from '../matrix.js'
 import {
   Color,
   LingoList,
@@ -12,6 +16,7 @@ import {
   point,
   rect,
   string,
+  symbol,
   symbolP
 } from '../lingo/values.js'
 import { Member } from './Member.js'
@@ -81,6 +86,8 @@ export class Sprite {
       flipH: false,
       flipV: false,
       rotation: 0,
+      skew: 0,
+      clickMode: null,
       stretch: false,
       ...record,
       // Visibility belongs to the channel, not to the sprite in it:
@@ -151,11 +158,16 @@ export class Sprite {
 
   // Flash sprites: variables are strings, frames numbers or labels:
   setVariable(name, value) {
-    this.getFlash().root.setVariable(string(name), string(value))
+    this.getFlash().root.setVariable(
+      string(name),
+      convertDirectorText(string(value))
+    )
   }
 
   getVariable(name) {
-    return string(this.getFlash().root.getVariable(string(name)))
+    return convertFlashText(
+      string(this.getFlash().root.getVariable(string(name)))
+    )
   }
 
   goToFrame(frame) {
@@ -198,9 +210,9 @@ export class Sprite {
   }
 
   // Whether the sprite takes a click at `loc`: inside its box, turned back by
-  // its rotation and flips, and with matte ink on a pixel the image keeps, or
+  // its matrix, and with matte ink on a pixel the image keeps, or
   // with matte or background transparent ink on a Flash movie's shapes unless
-  // its member takes clicks on its whole box:
+  // the sprite or its member takes clicks on its whole box:
   hitTest(loc) {
     const member = this.getMemberData()
     let isHit = false
@@ -216,7 +228,7 @@ export class Sprite {
           isHit = image.rgba[(pixelY * image.width + pixelX) * 4 + 3] > 0
         } else if (
           member.xtraName === 'flash' &&
-          member.clickMode === 'opaque' &&
+          (this.state.clickMode ?? member.clickMode) === 'opaque' &&
           hasTransparentInk
         ) {
           isHit = this.getFlash().hitTest(...this.getFlashPoint(loc))
@@ -228,26 +240,20 @@ export class Sprite {
     return isHit
   }
 
-  // A stage point in the sprite's box, undoing its rotation and flips:
+  // A stage point in the sprite's box, undoing its matrix:
   getBoxPoint(loc) {
-    const box = getSpriteBox(this.movie, this.state)
-    const { left, top, origin, rotation, flipH, flipV } = box
-    const angle = -rotation * Math.PI / 180
-    const dx = loc.locH - left - origin[0]
-    const dy = loc.locV - top - origin[1]
-    return [
-      origin[0] +
-      (dx * Math.cos(angle) - dy * Math.sin(angle)) * (flipH ? -1 : 1),
-      origin[1] +
-      (dx * Math.sin(angle) + dy * Math.cos(angle)) * (flipV ? -1 : 1)
-    ]
+    const { matrix } = getSpriteBox(this.movie, this.state)
+    return invertPoint(matrix, loc.locH, loc.locV)
   }
 
   // A stage point in the pixels of the sprite's Flash movie:
   getFlashPoint(loc) {
     const { width, height } = getSpriteBox(this.movie, this.state)
     const [x, y] = this.getBoxPoint(loc)
-    const [left, top, right, bottom] = this.getFlash().movie.rect
+    const [left, top, right, bottom] = getFlashRect(
+      this.getMemberData(),
+      this.getFlash()
+    )
     return [
       left + x * (right - left) / width,
       top + y * (bottom - top) / height
@@ -267,8 +273,15 @@ export class Sprite {
     return member && Member.get(this.movie, member)
   }
 
+  // Director 4's Lingo gives members by their number in the first cast:
   set member(member) {
-    this.setMemberData(member?.member ?? null)
+    this.setMemberData(
+      typeof member === 'number'
+        ? this.movie.getMember(member, 1)
+        : typeof member === 'string'
+          ? this.movie.findMember(member)
+          : member?.member ?? null
+    )
   }
 
   get memberNum() {
@@ -317,31 +330,23 @@ export class Sprite {
     this.state.loc = [this.state.loc[0], toPixel(locV)]
   }
 
-  // Rotated sprites are bounded by their turned box, on whole pixels:
+  // Turned sprites are bounded by their turned box, on whole pixels:
+  // The position in a field's text nearest to a point on the stage:
+  getTextPosition({ locH, locV }) {
+    const { left, top } = this.rect
+    const { border = 0, margin = 0, scrollTop = 0 } = this.getMemberData()
+    const inset = border + margin
+    return getPositionAt(
+      this.member.layoutText().lines,
+      locH - left - inset,
+      locV - top - inset + scrollTop
+    )
+  }
+
   get rect() {
     if (this.getMemberData()) {
-      const box = getSpriteBox(this.movie, this.state)
-      const { left, top, width, height, origin, rotation, flipH, flipV } = box
-      const angle = rotation * Math.PI / 180
-      const [originX, originY] = origin
-      const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(
-        ([x, y]) => {
-          const dx = (x - originX) * (flipH ? -1 : 1)
-          const dy = (y - originY) * (flipV ? -1 : 1)
-          return [
-            left + originX + dx * Math.cos(angle) - dy * Math.sin(angle),
-            top + originY + dx * Math.sin(angle) + dy * Math.cos(angle)
-          ]
-        }
-      )
-      const xs = corners.map(([x]) => x)
-      const ys = corners.map(([, y]) => y)
-      return rect(
-        toPixel(Math.min(...xs)),
-        toPixel(Math.min(...ys)),
-        toPixel(Math.max(...xs)),
-        toPixel(Math.max(...ys))
-      )
+      const { width, height, matrix } = getSpriteBox(this.movie, this.state)
+      return rect(...transformRect(matrix, [0, 0, width, height]).map(toPixel))
     } else {
       const [locH, locV] = this.state.loc
       return rect(locH, locV, locH, locV)
@@ -520,6 +525,24 @@ export class Sprite {
 
   set rotation(rotation) {
     this.state.rotation = Number(rotation)
+  }
+
+  // Flash sprites take clicks as their member does, unless Lingo sets their
+  // own click mode:
+  get clickMode() {
+    return symbol(this.state.clickMode ?? this.getMemberData().clickMode)
+  }
+
+  set clickMode(clickMode) {
+    this.state.clickMode = clickMode.name
+  }
+
+  get skew() {
+    return this.state.skew
+  }
+
+  set skew(skew) {
+    this.state.skew = Number(skew)
   }
 }
 

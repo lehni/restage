@@ -86,11 +86,13 @@ export class LingoList extends Array {
     this.splice(index - 1, 1)
   }
 
+  // Tell whether the item was found, as movies test it:
   deleteOne(item) {
     const index = this.getPos(item)
     if (index) {
       this.deleteAt(index)
     }
+    return index ? 1 : 0
   }
 
   getOne(item) {
@@ -380,8 +382,9 @@ export class Color {
   }
 }
 
-// Images hold RGBA pixels. copyPixels() scales with the nearest pixels and
-// copies only where both rects overlap their images:
+// Images hold RGBA pixels. copyPixels() copies only where both rects overlap
+// their images, on whole pixels, blended by the source's alpha. Its background
+// transparent ink leaves out white:
 export class LingoImage {
   static ilk = 'image'
 
@@ -402,35 +405,75 @@ export class LingoImage {
     return new Color(red, green, blue)
   }
 
-  copyPixels(source, destRect, sourceRect) {
-    const scaleX = sourceRect.width / destRect.width
-    const scaleY = sourceRect.height / destRect.height
-    const left = Math.max(destRect.left, 0)
-    const top = Math.max(destRect.top, 0)
-    const right = Math.min(destRect.right, this.width)
-    const bottom = Math.min(destRect.bottom, this.height)
+  fill(rect, { red, green, blue }) {
+    const [left, top, right, bottom] = this.getPixelRect(rect)
     for (let y = top; y < bottom; y++) {
-      const sourceY = Math.floor(
-        sourceRect.top + (y - destRect.top + 0.5) * scaleY
-      )
       for (let x = left; x < right; x++) {
-        const sourceX = Math.floor(
-          sourceRect.left + (x - destRect.left + 0.5) * scaleX
-        )
-        if (
-          sourceX >= 0 &&
-          sourceX < source.width &&
-          sourceY >= 0 &&
-          sourceY < source.height
-        ) {
-          const offset = (sourceY * source.width + sourceX) * 4
-          this.rgba.set(
-            source.rgba.subarray(offset, offset + 4),
-            (y * this.width + x) * 4
+        this.rgba.set([red, green, blue, 255], (y * this.width + x) * 4)
+      }
+    }
+  }
+
+  copyPixels(source, destRect, sourceRect, props) {
+    const isTransparent = props?.getaProp(new LingoSymbol('ink')) === 36
+    const [destLeft, destTop, destRight, destBottom] = getPixels(destRect)
+    const [sourceLeft, sourceTop, sourceRight, sourceBottom] =
+      getPixels(sourceRect)
+    const columns = getSamples(
+      [sourceLeft, sourceRight, source.width],
+      [destLeft, destRight],
+      !isTransparent
+    )
+    const rows = getSamples(
+      [sourceTop, sourceBottom, source.height],
+      [destTop, destBottom],
+      !isTransparent
+    )
+    const [left, top, right, bottom] = this.getPixelRect(destRect)
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const sum = [0, 0, 0, 0]
+        let total = 0
+        for (const [sourceY, weightY] of rows[y - destTop]) {
+          for (const [sourceX, weightX] of columns[x - destLeft]) {
+            const offset = (sourceY * source.width + sourceX) * 4
+            const weight = weightX * weightY
+            for (let i = 0; i < 4; i++) {
+              sum[i] += source.rgba[offset + i] * weight
+            }
+            total += weight
+          }
+        }
+        if (total) {
+          const [red, green, blue, alpha] = sum.map(value =>
+            Math.round(value / total)
           )
+          const isWhite = red === 255 && green === 255 && blue === 255
+          if (alpha && !(isTransparent && isWhite)) {
+            const target = (y * this.width + x) * 4
+            const blend = (value, index) =>
+              Math.round(
+                (value * alpha + this.rgba[target + index] * (255 - alpha)) /
+                255
+              )
+            this.rgba[target] = blend(red, 0)
+            this.rgba[target + 1] = blend(green, 1)
+            this.rgba[target + 2] = blend(blue, 2)
+          }
         }
       }
     }
+  }
+
+  // The whole pixels of a rect within the image:
+  getPixelRect(rect) {
+    const [left, top, right, bottom] = getPixels(rect)
+    return [
+      Math.max(left, 0),
+      Math.max(top, 0),
+      Math.min(right, this.width),
+      Math.min(bottom, this.height)
+    ]
   }
 
   duplicate() {
@@ -441,6 +484,30 @@ export class LingoImage {
       this.rgba.slice()
     )
   }
+}
+
+// The source pixels each destination pixel takes along one axis, with their
+// weights. Director averages the pixels it shrinks, by how much of them each
+// destination pixel covers, and takes the nearest one when it enlarges, or
+// with background transparent ink:
+function getSamples([start, end, size], [destStart, destEnd], isAveraged) {
+  const scale = (end - start) / (destEnd - destStart)
+  return Array.from({ length: destEnd - destStart }, (_, i) => {
+    if (isAveraged && scale > 1) {
+      const from = start + i * scale
+      const to = from + scale
+      const samples = []
+      for (let index = Math.floor(from); index < to; index++) {
+        if (index >= 0 && index < size) {
+          samples.push([index, Math.min(index + 1, to) - Math.max(index, from)])
+        }
+      }
+      return samples
+    } else {
+      const index = Math.floor(start + (i + 0.5) * scale)
+      return index >= 0 && index < size ? [[index, 1]] : []
+    }
+  })
 }
 
 // Constructors
@@ -676,7 +743,7 @@ export function deleteAt(collection, index) {
 }
 
 export function deleteOne(collection, value) {
-  collection.deleteOne(value)
+  return collection.deleteOne(value)
 }
 
 export function getOne(collection, value) {
@@ -787,6 +854,13 @@ export function setChunkProperty(
 }
 
 // Deleting an item or a line takes its delimiter along:
+// `hilite char 2 to 4 of field f` selects the chunk in the field, and one
+// past its text none:
+export function hilite(member, [kind, index, end = index]) {
+  const [first, last] = getSpanRange(getSpans(member.text, kind), index, end)
+  member.selection = first && last ? [first.start, last.end] : null
+}
+
 export function deleteChunk(target, [kind, index, end = index]) {
   const text = getText(target)
   const spans = getSpans(text, kind)
@@ -1118,9 +1192,11 @@ function formatLiteral(value) {
                 ? `rgb(${value.red}, ${value.green}, ${value.blue})`
                 : value === undefined
                   ? '<Void>'
-                  : value?.constructor?.ilk || typeof value !== 'object'
-                    ? formatValue(value)
-                    : '<Object>'
+                  : value instanceof ScriptObject
+                    ? `<offspring "${value.constructor.scriptName}">`
+                    : value?.constructor?.ilk || typeof value !== 'object'
+                      ? formatValue(value)
+                      : '<Object>'
 }
 
 function getText(value) {
@@ -1248,6 +1324,11 @@ const constants = {
 }
 
 const constructors = { point, rect, rgb, list, symbol, float, integer }
+
+// Images draw rects with fractions on whole pixels:
+function getPixels({ left, top, right, bottom }) {
+  return [left, top, right, bottom].map(Math.round)
+}
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max)

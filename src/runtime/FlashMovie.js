@@ -1,5 +1,8 @@
 import { isInsideShape, readSwf } from '../swf.js'
 import { runActions } from './ActionScript.js'
+import { invertPoint, transformRect } from '../matrix.js'
+import { editText, getPositionAt, getRange } from '../editing.js'
+import { layoutFlashField } from '../texts.js'
 
 // A Flash member playing in a sprite: its root clip and the clips placed in
 // it, each with its own timeline, display list and variables.
@@ -22,8 +25,10 @@ export class FlashMovie {
     this.hoveredButton = null
     this.pressedButton = null
     this.drag = null
-    // The input field that takes typing, as { clip, item }:
+    // The input field that takes typing, as { clip, item }, and its selection
+    // as [anchor, caret]:
     this.focusedField = null
+    this.selection = null
     this.root = new Clip(this, this.movie, null)
     for (const [name, value] of variables) {
       this.root.setVariable(name, value)
@@ -151,9 +156,13 @@ export class FlashMovie {
       this.isMouseDown = isDown
       if (isDown) {
         this.pressedButton = button
-        // Clicks focus the input field under the mouse, or none, which shows
-        // or hides its caret:
+        // Clicks focus the input field under the mouse, or none, and put the
+        // caret where they are:
         this.focusedField = point && this.getFieldAt(...point)
+        if (this.focusedField) {
+          const position = this.getFieldPosition()
+          this.selection = [position, position]
+        }
         this.version++
         this.fireButton(button, 'press')
       } else {
@@ -168,6 +177,11 @@ export class FlashMovie {
         }
       }
     } else if (isDown) {
+      // Dragging from a click in a field selects its text:
+      if (this.focusedField && point) {
+        this.selection = [this.selection[0], this.getFieldPosition()]
+        this.version++
+      }
       if (
         pressedButton &&
         isOver(pressedButton) !== (pressedButton.item.buttonState === 'down')
@@ -222,20 +236,104 @@ export class FlashMovie {
     return isPressed
   }
 
-  // The focused field takes typed characters into its variable, up to its
-  // length, and new lines only where it has several:
-  typeKey(key) {
+  // The focused field takes typed characters at its caret, and the keys that
+  // edit it. Fields with embedded fonts take only the characters these have,
+  // and new lines only fields with several:
+  typeKey(key, modifiers = {}) {
+    const { isMultiline } = this.focusedField.item.character
+    const isTyped = key.length === 1 && key >= ' ' && !modifiers.commandDown
+    const char = isTyped ? this.getFieldChar(key) : key
+    if (char && (char !== '\r' || isMultiline)) {
+      const { text, selection } = editText(
+        this.getFieldText(),
+        this.getFieldSelection(),
+        char,
+        modifiers,
+        this.getFieldLines()
+      )
+      this.setFieldText(text, selection)
+    }
+  }
+
+  // Pasted text replaces the selection, as much as the field takes of it:
+  pasteText(string) {
+    const { maxLength, isMultiline } = this.focusedField.item.character
+    const text = this.getFieldText()
+    const [start, end] = getRange(this.getFieldSelection())
+    const chars = [...string]
+      .map(char =>
+        char === '\r' || char === '\n'
+          ? isMultiline && '\r'
+          : this.getFieldChar(char)
+      )
+      .filter(Boolean)
+      .slice(0, (maxLength ?? Infinity) - text.length + end - start)
+      .join('')
+    const position = start + chars.length
+    this.setFieldText(text.slice(0, start) + chars + text.slice(end), [
+      position,
+      position
+    ])
+  }
+
+  getSelectedText() {
+    const [start, end] = getRange(this.getFieldSelection())
+    return this.getFieldText().slice(start, end)
+  }
+
+  getFieldText() {
     const { clip, item } = this.focusedField
-    const { variable, maxLength, isMultiline } = item.character
-    const text = String(clip.getVariable(variable) ?? '')
-    clip.setVariable(
-      variable,
-      key === '\b'
-        ? text.slice(0, -1)
-        : key !== '\r' || isMultiline
-          ? (text + key).slice(0, maxLength ?? Infinity)
-          : text
-    )
+    return String(clip.getVariable(item.character.variable) ?? '')
+  }
+
+  // Texts longer than the field takes stay as they were:
+  setFieldText(text, selection) {
+    const { clip, item } = this.focusedField
+    const { variable, maxLength } = item.character
+    if (text.length <= (maxLength ?? Infinity)) {
+      clip.setVariable(variable, text)
+      this.selection = selection
+    }
+  }
+
+  // Scripts may change the text under the selection:
+  getFieldSelection() {
+    const { length } = this.getFieldText()
+    return this.selection.map(position => Math.min(position, length))
+  }
+
+  getFieldLines() {
+    const { clip, item } = this.focusedField
+    const font = clip.movie.characters.get(item.character.fontId)
+    return layoutFlashField(item.character, this.getFieldText(), font)
+  }
+
+  // The position in the focused field's text nearest to the mouse:
+  getFieldPosition() {
+    const { clip, item } = this.focusedField
+    const [x, y] = invertPoint(item.matrix, ...clip.getMouse())
+    return getPositionAt(this.getFieldLines(), x, y)
+  }
+
+  // A character as the field's embedded font has it, or in the other case
+  // when it has only that, as fonts with small letters only type them for
+  // capitals. Flash 5 fonts code their characters in Windows Latin-1:
+  getFieldChar(char) {
+    const { clip, item } = this.focusedField
+    const { usesOutlines, fontId } = item.character
+    if (usesOutlines) {
+      const font = clip.movie.characters.get(fontId)
+      const chars = new TextDecoder('windows-1252').decode(
+        Uint8Array.from(font.codes)
+      )
+      return (
+        [char, char.toLowerCase(), char.toUpperCase()].find(other =>
+          chars.includes(other)
+        ) ?? null
+      )
+    } else {
+      return char
+    }
   }
 
   fireButton(button, condition) {
@@ -671,37 +769,8 @@ function placeItem(item, { isMove, matrix, colorTransform, name }) {
   item.name = name ?? item.name
 }
 
-// The rect around a rect's corners, as a matrix places them:
-function transformRect(matrix = [1, 0, 0, 1, 0, 0], rect) {
-  if (rect) {
-    const [a, b, c, d, e, f] = matrix
-    const [left, top, right, bottom] = rect
-    const corners = [
-      [left, top],
-      [right, top],
-      [left, bottom],
-      [right, bottom]
-    ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f])
-    const xs = corners.map(([x]) => x)
-    const ys = corners.map(([, y]) => y)
-    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
-  } else {
-    return null
-  }
-}
-
 function getSize(rect) {
   return rect ? [rect[2] - rect[0], rect[3] - rect[1]] : [0, 0]
-}
-
-function invertPoint([a, b, c, d, e, f], x, y) {
-  const determinant = a * d - b * c
-  const dx = x - e
-  const dy = y - f
-  return [
-    (d * dx - c * dy) / determinant,
-    (a * dy - b * dx) / determinant
-  ]
 }
 
 function isInsideRect([left, top, right, bottom], x, y) {

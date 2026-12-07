@@ -8,10 +8,14 @@ import {
 import { createVectorShape } from '../vectorShapes.js'
 import { createFlash } from '../members.js'
 import {
+  LingoDate,
   LingoImage,
   LingoList,
   LingoSymbol,
+  PropList,
+  isTrue,
   point,
+  propList,
   rect,
   settings,
   string,
@@ -22,6 +26,7 @@ import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
 import { Multiuser } from './Multiuser.js'
 import { Member } from './Member.js'
+import { editText, getRange } from '../editing.js'
 import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
 
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
@@ -37,11 +42,18 @@ const mouseEvents = [
 ]
 
 // Sprites without mouse handlers let clicks through, as Director's inactive
-// sprites do:
+// sprites do, but editable fields take them:
 function isActive(sprite) {
-  return sprite.scriptInstanceList.some(behavior =>
-    mouseEvents.some(name => getHandler(behavior, name))
+  return (
+    isEditable(sprite) ||
+    sprite.scriptInstanceList.some(behavior =>
+      mouseEvents.some(name => getHandler(behavior, name))
+    )
   )
+}
+
+function isEditable(sprite) {
+  return sprite.editable || !!sprite.getMemberData()?.editable
 }
 
 // A second click within the Mac's double-click time and a few pixels of the
@@ -53,6 +65,8 @@ const missingMember = { castLib: 1, slot: -1, type: 'empty', name: '' }
 // Steps a pausing handler may take where it can't pause, before we stop it
 // rather than freeze the page:
 const maxSteps = 100000
+// `go previous`, `go loop` and `go next`, as markers from the current one:
+const markerOffsets = { previous: -1, loop: 0, next: 1 }
 const doubleClickDistance = 4
 
 // Director's cursor numbers as CSS cursors:
@@ -101,6 +115,7 @@ export class Player {
       openSocket = url => new WebSocket(url),
       openPage = () => {},
       playSound = () => {},
+      setSoundVolume = () => {},
       captureStage = () => {
         throw new Error('Unable to draw the stage without a stage.')
       },
@@ -119,12 +134,14 @@ export class Player {
     this.openSocket = openSocket
     this.openPage = openPage
     this.playSound = playSound
+    this.setSoundVolume = setSoundVolume
     this.captureStage = captureStage
     // The parameters of the embedding page, by their lowercase names:
     this.externalParams = externalParams
     // The sounds Lingo gives the channels start with the next frame, as
     // Director mixes them, so the last one a frame gives each channel plays:
     this.soundsByChannel = new Map()
+    this.soundChannels = new Map()
     // The files the user saves and opens, while the movie plays:
     this.userFiles = createStorage()
     this.sprites = []
@@ -133,12 +150,16 @@ export class Player {
     this.frame = 0
     this.hasGone = false
     this.toldSprite = null
+    // The channel of the sprite whose behaviour describes its properties:
+    this.currentSpriteNum = 0
     this.frameScript = null
     this.actorList = new LingoList()
     this.cursorValue = 0
     this.castLibs = movie.container.casts.map(cast => new CastLib(movie, cast))
     this.isMouseDown = false
     this.clickedSprite = null
+    // The channel of the active sprite clicked last, or 0 for the stage:
+    this.clickOn = 0
     this.hoveredSprite = null
     this.mouseLoc = [0, 0]
     this.clickLoc = [0, 0]
@@ -163,6 +184,10 @@ export class Player {
       const isFirst = this.frame === 0
       if (isFirst) {
         this.frame = 1
+        // The first frame's sprites keep what prepareMovie sets on them:
+        for (const record of this.movie.score.frames[0].sprites) {
+          this.getSprite(record.channel).reset(record)
+        }
         this.callHandler(this.lingo.movie, 'prepareMovie')
         this.enterSpans()
       } else {
@@ -203,8 +228,9 @@ export class Player {
         }
       }
     }
-    for (const [channel, sound] of this.soundsByChannel) {
-      this.playSound(channel, sound)
+    for (const [channel, { sound, loopCount, volume }] of this
+      .soundsByChannel) {
+      this.playSound(channel, sound, { loopCount, volume })
     }
     this.soundsByChannel.clear()
     this.render()
@@ -213,16 +239,32 @@ export class Player {
   start() {
     const interval = 1000 / this.movie.config.frameRate
     let last = 0
-    // Ask for the next frame first, so an error in this one doesn't end the
-    // movie:
     const step = time => {
-      this.animationFrame = requestAnimationFrame(step)
       if (time - last >= interval) {
         last = time
         this.tick()
       }
     }
-    this.animationFrame = requestAnimationFrame(step)
+    // Ask for the next frame first, so an error in this one doesn't end the
+    // movie:
+    const animate = time => {
+      this.animationFrame = requestAnimationFrame(animate)
+      step(time)
+    }
+    this.animationFrame = requestAnimationFrame(animate)
+    // Hidden pages get no animation frames, and their timers slow down to a
+    // minute, so a worker's timer runs the movie there, as projectors and
+    // Shockwave kept playing in the background, answering servers:
+    this.clock = new Worker(
+      URL.createObjectURL(
+        new Blob([`setInterval(() => postMessage(0), ${interval})`])
+      )
+    )
+    this.clock.onmessage = () => {
+      if (document.hidden) {
+        step(performance.now())
+      }
+    }
   }
 
   // Stop the movie as Director does when it quits: the sprites end, then the
@@ -230,6 +272,7 @@ export class Player {
   stop() {
     if (this.animationFrame !== undefined) {
       cancelAnimationFrame(this.animationFrame)
+      this.clock.terminate()
     }
     for (const sprite of Object.values(this.sprites)) {
       this.sendToSprite(sprite, 'endSprite')
@@ -257,14 +300,15 @@ export class Player {
         const sprite = this.getSprite(channel)
         if (!sprite.puppet) {
           this.sendToSprite(sprite, 'endSprite')
-          sprite.reset(record ?? null)
+          if (sprite.state.span !== record?.span) {
+            sprite.reset(record ?? null)
+          }
           sprite.scriptInstanceList = LingoList.from(
             record
               ? this.spansById
                   .get(spanId)
-                  .behaviors.map(behavior =>
-                    this.createBehavior(behavior, channel)
-                  )
+                  .behaviors.filter(({ member }) => this.isScript(member))
+                  .map(behavior => this.createBehavior(behavior, channel))
               : []
           )
           if (record) {
@@ -293,6 +337,49 @@ export class Player {
     }
   }
 
+  // The score keeps behaviours whose script was deleted, and their slot may
+  // hold another member since:
+  isScript({ slot, castLib }) {
+    return this.movie.getMember(slot, castLib)?.type === 'script'
+  }
+
+  // Sound channels keep their volume from sound to sound. They play a member,
+  // or a property list of one, its loop count and volume:
+  getSoundChannel(number) {
+    const player = this
+    let volume = 255
+    if (!this.soundChannels.has(number)) {
+      this.soundChannels.set(number, {
+        play(memberOrProps) {
+          const props =
+            memberOrProps instanceof PropList
+              ? memberOrProps
+              : propList([symbol('member'), memberOrProps])
+          volume = props.getaProp(symbol('volume')) ?? volume
+          player.soundsByChannel.set(number, {
+            sound: props.getaProp(symbol('member')).member,
+            loopCount: props.getaProp(symbol('loopCount')) ?? 1,
+            volume
+          })
+        },
+
+        get volume() {
+          return volume
+        },
+
+        set volume(newVolume) {
+          this.fadeTo(newVolume, 0)
+        },
+
+        fadeTo(newVolume, duration) {
+          volume = newVolume
+          player.setSoundVolume(number, volume, duration)
+        }
+      })
+    }
+    return this.soundChannels.get(number)
+  }
+
   // A score behaviour: its property defaults, then the score's parameters:
   createBehavior({ member, parameters }, channel) {
     const { name } = this.movie.getMember(member.slot, member.castLib)
@@ -304,7 +391,10 @@ export class Player {
       )
       behavior[property ?? key.name] = propertyValue
     }
+    // Director asks for the descriptions while a sprite is being authored:
+    this.currentSpriteNum = channel
     const descriptions = behavior.getPropertyDescriptionList?.()
+    this.currentSpriteNum = 0
     for (const [key, description] of descriptions?.entries ?? []) {
       setProperty(key, description.getaProp(symbol('default')))
     }
@@ -466,6 +556,15 @@ export class Player {
     this.mouseMove(loc)
     if (!this.task) {
       this.clickedSprite = this.hoveredSprite
+      this.clickOn = this.hoveredSprite?.channel ?? 0
+      // Clicks in editable fields focus them and put the caret where they
+      // are:
+      const sprite = this.clickedSprite
+      if (sprite && isEditable(sprite)) {
+        const position = sprite.getTextPosition(loc)
+        this.focusedChannel = sprite.channel
+        sprite.member.selection = [position, position]
+      }
       this.sendMouseEvent(this.clickedSprite, 'mouseDown')
     }
   }
@@ -481,12 +580,28 @@ export class Player {
     } else if (sprite && sprite !== this.hoveredSprite) {
       this.sendToSprite(sprite, 'mouseUpOutside')
     } else {
+      // Checkboxes toggle and radio buttons check before scripts hear it:
+      const member = sprite?.getMemberData()
+      if (member?.buttonType === 'checkBox') {
+        member.hilite = !member.hilite
+      } else if (member?.buttonType === 'radioButton') {
+        member.hilite = true
+      }
       this.sendMouseEvent(sprite, 'mouseUp')
     }
   }
 
   mouseMove(loc) {
     this.mouseLoc = [loc.locH, loc.locV]
+    // Dragging from a click in a field selects its text:
+    const { clickedSprite } = this
+    if (clickedSprite && isEditable(clickedSprite)) {
+      const { member } = clickedSprite
+      member.selection = [
+        member.selection[0],
+        clickedSprite.getTextPosition(loc)
+      ]
+    }
     const sprite = this.getSpriteAt(loc, isActive)
     if (!this.task && sprite !== this.hoveredSprite) {
       if (this.hoveredSprite) {
@@ -534,6 +649,7 @@ export class Player {
       // Flash buttons take the keys of characters, wherever the focus is:
       const isPressed = (
         key.length === 1 &&
+        !modifiers.commandDown &&
         this.getFlashSprites()
           .filter(sprite => sprite.buttonsEnabled)
           .map(sprite => sprite.getFlash().pressKey(key.charCodeAt(0)))
@@ -541,12 +657,10 @@ export class Player {
       )
       // A focused field of a Flash sprite takes typing the buttons leave, as
       // Flash has the keys, or else Director's fields and handlers do:
-      const flash = this.getFlashSprites()
-        .map(sprite => sprite.getFlash())
-        .find(flash => flash.focusedField)
+      const flash = this.getFocusedFlash()
       if (flash) {
         if (!isPressed) {
-          flash.typeKey(key)
+          flash.typeKey(key, modifiers)
         }
       } else {
         const sprite = this.getFocusedSprite()
@@ -557,11 +671,16 @@ export class Player {
         )
         if (sprite && !isHandled) {
           const { member } = sprite
-          if (key === '\b') {
-            member.text = member.text.slice(0, -1)
-          } else if (key >= ' ' || key === '\r') {
-            member.text += key
-          }
+          const { length } = member.text
+          const { text, selection } = editText(
+            member.text,
+            member.selection ?? [length, length],
+            key,
+            modifiers,
+            member.layoutText().lines
+          )
+          member.text = text
+          member.selection = selection
         }
       }
     }
@@ -583,11 +702,43 @@ export class Player {
     }
   }
 
+  // The clipboard copies from the field that takes typing and pastes into
+  // it, as text with the Mac's returns:
+  getSelectedText() {
+    const flash = this.getFocusedFlash()
+    const member = this.getFocusedSprite()?.member
+    if (flash) {
+      return flash.getSelectedText()
+    } else if (member?.selection) {
+      return member.text.slice(...getRange(member.selection))
+    } else {
+      return ''
+    }
+  }
+
+  pasteText(string) {
+    const text = string.replace(/\r\n|\n/g, '\r')
+    const flash = this.getFocusedFlash()
+    const member = this.getFocusedSprite()?.member
+    if (flash) {
+      flash.pasteText(text)
+    } else if (member) {
+      const { length } = member.text
+      const [start, end] = getRange(member.selection ?? [length, length])
+      member.text = member.text.slice(0, start) + text + member.text.slice(end)
+      member.selection = [start + text.length, start + text.length]
+    }
+  }
+
+  getFocusedFlash() {
+    return this.getFlashSprites()
+      .map(sprite => sprite.getFlash())
+      .find(flash => flash.focusedField)
+  }
+
   // The editable sprite that takes typing: the one Lingo chose, or the first:
   getFocusedSprite() {
-    const sprites = Object.values(this.sprites).filter(
-      sprite => sprite.editable || sprite.getMemberData()?.editable
-    )
+    const sprites = Object.values(this.sprites).filter(isEditable)
     return (
       sprites.find(sprite => sprite.channel === this.focusedChannel) ??
       sprites[0] ??
@@ -639,14 +790,7 @@ export class Player {
             : undefined
     let member
     if (typeof nameOrNumber === 'string') {
-      const key = nameOrNumber.toLowerCase()
-      member = this.movie.members.find(
-        member => (
-          member.slot !== null &&
-          member.name.toLowerCase() === key &&
-          (castLibNumber === undefined || member.castLib === castLibNumber)
-        )
-      )
+      member = this.movie.findMember(nameOrNumber, castLibNumber)
     } else {
       member = this.movie.getMember(
         nameOrNumber % 65536,
@@ -677,15 +821,24 @@ export class Player {
   createMember(type, castLib = this.castLibs[0]) {
     const data =
       type === 'vectorShape'
-        ? createVectorShape()
+        ? { type: 'xtra', ...createVectorShape() }
         : type === 'flash'
-          ? createFlash()
-          : null
+          ? { type: 'xtra', ...createFlash() }
+          : type === 'bitmap'
+            ? {
+                type: 'bitmap',
+                image: { width: 0, height: 0, rgba: new Uint8ClampedArray() },
+                width: 0,
+                height: 0,
+                depth: 32,
+                rect: [0, 0, 0, 0],
+                regPoint: [0, 0]
+              }
+            : null
     if (data) {
       const member = this.movie.addMember({
         castLib: castLib.number,
         slot: null,
-        type: 'xtra',
         name: '',
         ...data
       })
@@ -793,19 +946,32 @@ export class Player {
 
   goTo(target) {
     if (typeof target === 'string') {
-      const label = this.movie.score.labels.find(
-        label => label.name.toLowerCase() === target.toLowerCase()
-      )
-      if (label) {
-        this.enterFrame(label.frame)
-      } else {
-        throw new Error(`Unknown frame label: '${target}'.`)
-      }
+      this.enterFrame(this.getLabelFrame(target))
     } else if (target >= 1 && target <= this.movie.score.frames.length) {
       this.enterFrame(target)
     } else {
       throw new Error(`Invalid frame number: ${target}.`)
     }
+  }
+
+  getLabelFrame(name) {
+    const label = this.movie.score.labels.find(
+      label => label.name.toLowerCase() === name.toLowerCase()
+    )
+    if (label) {
+      return label.frame
+    } else {
+      throw new Error(`Unknown frame label: '${name}'.`)
+    }
+  }
+
+  // The frame of the marker `offset` markers from the current one, the last
+  // at or before the playhead, held at the first and the last:
+  getMarkerFrame(offset) {
+    const { labels } = this.movie.score
+    const index = labels.findLastIndex(label => label.frame <= this.frame)
+    const clamped = Math.min(Math.max(index + offset, 0), labels.length - 1)
+    return labels[clamped]?.frame ?? 1
   }
 
   // The frame's sprites begin as soon as Lingo goes there, so the handler
@@ -838,6 +1004,15 @@ export class Player {
       },
       get frame() {
         return player.frame
+      },
+      get currentSpriteNum() {
+        return player.currentSpriteNum
+      },
+      // The names of the markers, each on its own line:
+      get labelList() {
+        return player.movie.score.labels
+          .map(label => `${label.name}\r`)
+          .join('')
       },
       // The label of the current frame or the nearest one before it:
       get frameLabel() {
@@ -874,10 +1049,21 @@ export class Player {
       colorDepth: 32,
       // `the number of member aName`, -1 for missing members:
       number: member => member.number,
+      // The number of the cast library's last member, as Director counts:
+      numberOfMembers: castLib =>
+        Math.max(
+          0,
+          ...player.movie.members
+            .filter(member => member.castLib === castLib.number)
+            .map(member => member.slot)
+        ),
       get moviePath() {
         return player.moviePath
       },
       platform: 'Macintosh,PowerPC',
+      get clickOn() {
+        return player.clickOn
+      },
       get clickLoc() {
         return point(...player.clickLoc)
       },
@@ -889,6 +1075,13 @@ export class Player {
       },
       get mouseV() {
         return player.mouseLoc[1]
+      },
+      // The member of the sprite under the mouse, or VOID:
+      get mouseMember() {
+        return (
+          player.getSpriteAt(point(...player.mouseLoc))?.member ??
+          undefined
+        )
       },
       get shiftDown() {
         return !!player.modifiers.shiftDown
@@ -927,6 +1120,27 @@ export class Player {
         player.keyUpScript = string(script)
       },
       soundLevel: 7,
+      // The stage's window on the screen:
+      stageLeft: this.movie.config.stageRect[0],
+      stageTop: this.movie.config.stageRect[1],
+      stageRight: this.movie.config.stageRect[2],
+      stageBottom: this.movie.config.stageRect[3],
+      get systemDate() {
+        const now = new Date()
+        const today = new LingoDate(
+          now.getFullYear(),
+          now.getMonth() + 1,
+          now.getDate()
+        )
+        today.seconds = (
+          now.getHours() * 3600 +
+          now.getMinutes() * 60 +
+          now.getSeconds()
+        )
+        return today
+      },
+      // NOTE: random() doesn't follow the seed:
+      randomSeed: 0,
       get keyboardFocusSprite() {
         return player.getFocusedSprite()?.channel ?? -1
       },
@@ -958,7 +1172,13 @@ export class Player {
         }
       }
     })
+    // Lingo calls the properties of `the` as functions too, as in
+    // `stageRight()`:
+    const functions = Object.fromEntries(
+      Object.keys(properties).map(key => [key, () => the[key]])
+    )
     return {
+      ...functions,
       the,
       // Within `tell`, sprites are those of the told film loop:
       sprite: channel =>
@@ -978,13 +1198,38 @@ export class Player {
       },
       member: (nameOrNumber, castLib) => this.getMember(nameOrNumber, castLib),
       castLib: nameOrNumber => this.getCastLib(nameOrNumber),
-      sound: channel => ({
-        play: member => this.soundsByChannel.set(Number(channel), member.member)
-      }),
+      sound: channel => this.getSoundChannel(Number(channel)),
+      fadeTo: (channel, volume, duration) => channel.fadeTo(volume, duration),
+      // Director 4's commands for what Lingo controls:
+      puppetSprite: (spriteOrChannel, isPuppet) => {
+        const sprite =
+          spriteOrChannel instanceof Sprite
+            ? spriteOrChannel
+            : this.getSprite(spriteOrChannel)
+        sprite.puppet = isTrue(isPuppet)
+      },
+      puppetSound: (channel, member) => this.lingo.sound(channel).play(member),
       newObject: (target, ...args) => this.createObject(target, ...args),
+      marker: offsetOrName =>
+        typeof offsetOrName === 'string'
+          ? this.getLabelFrame(offsetOrName)
+          : this.getMarkerFrame(offsetOrName),
+      doLingo: source => this.doLingo(string(source)),
       erase: member => member.erase(),
       rollOver: channel => this.getRollover(channel),
-      go: target => this.goTo(target),
+      // Restage plays one movie, without the others it could go to:
+      go: (target, movie) => {
+        if (movie === undefined) {
+          // `go next` goes to the marker after the current one:
+          this.goTo(
+            target instanceof LingoSymbol
+              ? this.getMarkerFrame(markerOffsets[target.name.toLowerCase()])
+              : target
+          )
+        } else {
+          throw new Error(`Unsupported movie: '${string(movie)}'.`)
+        }
+      },
       cursor: value => {
         this.cursorValue = value
       },
@@ -1009,11 +1254,11 @@ export class Player {
       sendSprite: (sprite, event, ...args) =>
         (sprite instanceof Sprite ? sprite : this.getSprite(sprite))
           .callBehaviors(string(event), ...args),
-      sendAllSprites: (event, ...args) => {
-        for (const sprite of Object.values(this.sprites)) {
-          this.sendToSprite(sprite, string(event), ...args)
-        }
-      },
+      // The first sprite to answer gives the result:
+      sendAllSprites: (event, ...args) =>
+        Object.values(this.sprites)
+          .map(sprite => sprite.callBehaviors(string(event), ...args))
+          .find(result => result !== undefined),
       externalParamValue: name =>
         this.externalParams[string(name).toLowerCase()],
       preloadNetThing: url => this.preloadNetThing(string(url)),

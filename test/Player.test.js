@@ -13,6 +13,7 @@ import {
   propList,
   rect,
   rgb,
+  string,
   symbol
 } from '../src/lingo/values.js'
 import { readMovie } from './corpus.js'
@@ -135,6 +136,15 @@ test('sends mouseWithin each frame to the sprite under the mouse', async () => {
   player.mouseMove(point(-10, -10))
   player.tick()
   assert.equal(count, 2)
+})
+
+test('gives sendAllSprites the first answer of a sprite', async () => {
+  const { player } = await loadPlayer()
+  // As the dropdown list answers with its selection:
+  player.getSprite(5).scriptInstanceList.push({ getSelection: () => undefined })
+  player.getSprite(6).scriptInstanceList.push({ getSelection: () => 'office' })
+  const { sendAllSprites } = player.lingo
+  assert.equal(sendAllSprites(symbol('getSelection')), 'office')
 })
 
 test('gives sendSprite the result of the handler', async () => {
@@ -288,6 +298,48 @@ test('finds members made at run time by name', async () => {
   assert.equal(member('made'), shape)
 })
 
+test('calls the properties of the as functions', async () => {
+  const player = await Player.load(new Movie(readMovie('fever')))
+  const { lingo } = player
+  // The stage's window on the screen:
+  assert.deepEqual(
+    [lingo.stageLeft(), lingo.stageTop(), lingo.stageRight()],
+    [192, 144, 832]
+  )
+  assert.equal(lingo.stageBottom(), lingo.the.stageBottom)
+  assert.equal(lingo.mouseDown(), false)
+  assert.equal(lingo.maxInteger(), 2 ** 31 - 1)
+  const { seconds } = lingo.systemDate()
+  assert.ok(seconds >= 0 && seconds < 24 * 60 * 60)
+  lingo.the.randomSeed = 42
+  assert.equal(lingo.the.randomSeed, 42)
+})
+
+test('prints script objects as offspring of their script', async () => {
+  // Autobahn's shots find the enemies among its actors by their script:
+  const player = await Player.load(new Movie(readMovie('autobahn')))
+  const { lingo } = player
+  const description = lingo.newObject(
+    lingo.script('EnemyDescription'),
+    11,
+    1,
+    lingo.member('fx4')
+  )
+  assert.match(string(description), /^<offspring "EnemyDescription"/)
+})
+
+test('makes bitmap members from Lingo', async () => {
+  const { player } = await loadPlayer()
+  const bitmap = player.createObject(symbol('bitmap'))
+  bitmap.image = image(4, 2, 32)
+  bitmap.centerRegPoint = false
+  assert.equal(bitmap.type, symbol('bitmap'))
+  assert.deepEqual([bitmap.width, bitmap.height], [4, 2])
+  assert.deepEqual(bitmap.regPoint, point(2, 1))
+  bitmap.image.fill(rect(0, 0, 1, 1), rgb(0, 0, 0))
+  assert.ok(equals(bitmap.image.getPixel(0, 0), rgb(0, 0, 0)))
+})
+
 test('tells the numbers of members', async () => {
   const { player } = await loadPlayer()
   const { the, member } = player.lingo
@@ -322,6 +374,144 @@ test('plays sounds through their channels, at the sound level', async () => {
   assert.deepEqual(sounds, [[1, 'sound delete']])
 })
 
+test('skips behaviours whose script was deleted', async () => {
+  // Fever's clear button names member 36, which is now a shape:
+  const player = await Player.load(new Movie(readMovie('fever')))
+  player.tick()
+  assert.equal(player.getSprite(4).scriptInstanceList.length, 0)
+})
+
+test('checks checkboxes before their sprites hear the click', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  player.tick()
+  const click = () => {
+    const { left, top } = player.getSprite(18).rect
+    const loc = point(left + 4, top + 4)
+    player.mouseMove(loc)
+    player.mouseDown(loc)
+    player.mouseUp(loc)
+  }
+  click()
+  assert.equal(player.lingo.member('rotate check').hilite, true)
+  assert.equal(player.lingo.globals.gRotate, true)
+  click()
+  assert.equal(player.lingo.globals.gRotate, false)
+})
+
+test('sizes fields as Director 7 did', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  player.tick()
+  const field = player.lingo.member('background list')
+  field.text = ' none\r kitchen\r office'
+  field.boxDropShadow = 0
+  assert.equal(field.lineHeight, 11)
+  // The member's rect holds all its text, whatever box the sprite shows:
+  assert.deepEqual(field.rect, rect(0, 0, 71, 33))
+  field.rect = rect(0, 0, 71, 12)
+  assert.deepEqual(field.rect, rect(0, 0, 71, 33))
+  assert.equal(player.getSprite(37).height, 12 + 2 * 3)
+  field.boxType = symbol('scroll')
+  field.border = 0
+  field.margin = 1
+  field.boxDropShadow = 2
+  field.wordWrap = false
+  field.alignment = 'center'
+  assert.deepEqual(
+    [
+      field.boxType,
+      field.border,
+      field.margin,
+      field.boxDropShadow,
+      field.wordWrap,
+      field.alignment
+    ],
+    [symbol('scroll'), 0, 1, 2, false, 'center']
+  )
+})
+
+test('tells the member under the mouse', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  player.tick()
+  player.mouseMove(point(20, 476))
+  const { the, mouseV, member } = player.lingo
+  assert.equal(the.mouseMember, member('background list'))
+  assert.equal(mouseV(), 476)
+  player.mouseMove(point(400, 300))
+  assert.equal(the.mouseMember, undefined)
+})
+
+test('tells the sprite clicked last', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  player.tick()
+  player.mouseDown(point(20, 476))
+  player.mouseUp(point(20, 476))
+  assert.equal(player.lingo.the.clickOn, 37)
+  player.mouseDown(point(400, 300))
+  assert.equal(player.lingo.the.clickOn, 0)
+})
+
+test('hilites chunks of fields', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const field = player.lingo.member('background list')
+  field.text = ' none\r kitchen\r office'
+  await player.doLingo('hilite line 2 of field "background list"')
+  assert.deepEqual(field.selection, [6, 14])
+  await player.doLingo('hilite char 1 to 3 of field "background list"')
+  assert.deepEqual(field.selection, [0, 3])
+  await player.doLingo('hilite char the maxInteger of field "background list"')
+  assert.equal(field.selection, null)
+})
+
+test('keeps what prepareMovie sets on the sprites of the first frame', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  player.tick()
+  // The room goes behind all, the tools in front of what is dropped:
+  assert.equal(player.getSprite(40).locZ, -1000)
+  assert.equal(player.getSprite(1).locZ, -40)
+  assert.equal(player.getSprite(40).visible, false)
+})
+
+test('counts the members of a cast library', async () => {
+  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const { the, castLib } = player.lingo
+  assert.equal(the.numberOfMembers(castLib('symbols')), 33)
+})
+
+test('puppets sprites and sounds as Director 4 did', async () => {
+  const sounds = []
+  const player = await Player.load(new Movie(readMovie('playground')), {
+    playSound: (channel, sound) => sounds.push([channel, sound.name])
+  })
+  await player.doLingo(
+    'puppetSprite 3, TRUE\rpuppetSound 2, member("sound delete")'
+  )
+  assert.equal(player.getSprite(3).puppet, true)
+  await player.doLingo('puppetSprite sprite(3), FALSE')
+  assert.equal(player.getSprite(3).puppet, false)
+  player.tick()
+  assert.deepEqual(sounds, [[2, 'sound delete']])
+})
+
+test('loops sounds and fades their volume', async () => {
+  const sounds = []
+  const volumes = []
+  const player = await Player.load(new Movie(readMovie('playground')), {
+    playSound: (channel, sound, options) =>
+      sounds.push([channel, sound.name, options]),
+    setSoundVolume: (channel, volume, duration) =>
+      volumes.push([channel, volume, duration])
+  })
+  await player.doLingo(
+    'sound(1).play([#member: member("sound delete"), #loopCount: 0, #volume: 0])'
+  )
+  player.tick()
+  assert.deepEqual(sounds, [[1, 'sound delete', { loopCount: 0, volume: 0 }]])
+  assert.equal(player.lingo.sound(1).volume, 0)
+  await player.doLingo('fadeTo(sound(1), 200, 10)')
+  assert.equal(player.lingo.sound(1).volume, 200)
+  assert.deepEqual(volumes, [[1, 200, 10]])
+})
+
 test('plays the last sound a frame gives each channel', async () => {
   const sounds = []
   const player = await Player.load(new Movie(readMovie('playground')), {
@@ -345,6 +535,18 @@ test('reads the parameters of the page that embeds it', async () => {
   assert.equal(externalParamValue('sw1'), '1')
   assert.equal(externalParamValue('SW2'), '')
   assert.equal(externalParamValue('sw3'), undefined)
+})
+
+test('goes to markers relative to the current one', async () => {
+  const player = await Player.load(new Movie(readMovie('autobahn')))
+  const { go, marker } = player.lingo
+  go('instructions')
+  assert.deepEqual([marker(-1), marker(0), marker(1)], [48, 55, 60])
+  assert.equal(marker('start'), 60)
+  go(symbol('next'))
+  assert.equal(player.frame, 60)
+  go(symbol('previous'))
+  assert.equal(player.frame, 55)
 })
 
 test('runs Lingo that comes later, with the globals it declares', async () => {
@@ -378,7 +580,11 @@ async function loadFlashSprite(name) {
 test('presses buttons in Flash sprites', async () => {
   // The colour chooser's red swatch:
   const { player, sprite, flash } = await loadFlashSprite('color chooser')
-  const { left, top, width, height } = getSpriteBox(player.movie, sprite.state)
+  const {
+    width,
+    height,
+    matrix: [, , , , left, top]
+  } = getSpriteBox(player.movie, sprite.state)
   const [rectLeft, rectTop, rectRight, rectBottom] = flash.movie.rect
   let loc = null
   for (let y = top; y < top + height && !loc; y++) {
@@ -404,7 +610,11 @@ test('presses buttons in Flash sprites', async () => {
 test('types into the focused fields of Flash sprites', async () => {
   const { player, sprite, flash } = await loadFlashSprite('message window')
   // The message field, at (50, 40) in the movie's pixels:
-  const { left, top, width, height } = getSpriteBox(player.movie, sprite.state)
+  const {
+    width,
+    height,
+    matrix: [, , , , left, top]
+  } = getSpriteBox(player.movie, sprite.state)
   const [rectLeft, rectTop, rectRight, rectBottom] = flash.movie.rect
   const loc = point(
     left + (50 - rectLeft) * width / (rectRight - rectLeft),
@@ -420,6 +630,38 @@ test('types into the focused fields of Flash sprites', async () => {
   await player.keyDown({ key: '\r', keyCode: 36 })
   assert.equal(flash.root.getVariable('message'), 'hi')
   assert.match(flash.urlRequests[0]?.url ?? '', /gMessageWindow\.send\(\)/)
+})
+
+test('edits Director fields at the caret, which clicks place', async () => {
+  const movie = new Movie(readMovie('rubik2005'))
+  const player = await Player.load(movie)
+  player.tick()
+  const sprite = player.getSprite(1)
+  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  const { member } = sprite
+  member.text = 'hello'
+  const { left, top } = sprite.rect
+  const type = async (keys, modifiers) => {
+    for (const key of keys) {
+      await player.keyDown({ key, keyCode: 0, ...modifiers })
+    }
+  }
+  // A click before the text puts the caret there, a drag to its end selects
+  // it, and Shift moves its end:
+  player.mouseDown(point(left + 1, top + 5))
+  player.mouseUp(point(left + 1, top + 5))
+  await type('x')
+  assert.equal(member.text, 'xhello')
+  player.mouseDown(point(left + 1, top + 5))
+  player.mouseMove(point(left + 90, top + 5))
+  player.mouseUp(point(left + 90, top + 5))
+  assert.equal(player.getSelectedText(), 'xhello')
+  await type(['ArrowLeft'], { shiftDown: true })
+  await type('y')
+  assert.equal(member.text, 'yo')
+  // Pasted text goes in at the caret:
+  player.pasteText('ab')
+  assert.equal(member.text, 'yabo')
 })
 
 test('sends keys to the buttons of Flash sprites', async () => {

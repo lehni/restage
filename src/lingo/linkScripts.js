@@ -24,6 +24,8 @@ export async function linkScripts(compiled, environment = {}) {
         lingo.movie[key] ??= handler
       }
     } else {
+      // Script objects print as offspring of their script:
+      script.scriptName = name
       scripts[name.toLowerCase()] = script
     }
     const names = uses.filter(name => !(name in lingo))

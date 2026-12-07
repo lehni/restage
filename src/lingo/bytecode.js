@@ -1,4 +1,4 @@
-import { getView, readText } from '../bytes.js'
+import { concat, getView, readText, writeText } from '../bytes.js'
 
 // The compiled scripts of a movie's script members, as Director runs them and
 // Shockwave keeps them without their source. Each cast's script context
@@ -6,9 +6,6 @@ import { getView, readText } from '../bytes.js'
 // share (Lnam). These chunks are big-endian in both containers.
 export function readCompiledScripts(movie) {
   const { container, config, members } = movie
-  // Until Director 8.5, variable and literal numbers count in steps of 8,
-  // and handler records lack the stack height:
-  const isRecent = config.directorVersion >= 1700
   const scriptsByMember = new Map()
   for (const cast of container.casts) {
     const context = getScriptContext(container, cast.number)
@@ -24,7 +21,7 @@ export function readCompiledScripts(movie) {
             readScript(
               container.getPayload(getScriptIndex(container, member)),
               names,
-              isRecent
+              config.directorVersion
             )
           )
         }
@@ -39,6 +36,120 @@ export function readCompiledScripts(movie) {
 export function getScriptIndex(container, { castLib, scriptNumber }) {
   const view = getView(getScriptContext(container, castLib))
   return view.getInt32(view.getUint16(16) + (scriptNumber - 1) * 12 + 4)
+}
+
+// Write a compiled script as Director lays it out: the header, the names of
+// its properties and globals, the handler records, the bytecode, names and
+// line table of each handler, the literal records and their data, and last the
+// handler vector, which finds handlers by their event's position:
+export function writeScript(script) {
+  const { header, properties, globals, handlers, literals, names } = script
+  const { step } = script
+  const recordLength = step === 1 ? 46 : 42
+  const chunks = [header]
+  let offset = header.length
+  const add = bytes => {
+    const start = offset
+    chunks.push(bytes)
+    offset += bytes.length
+    return start
+  }
+  const pad = () => {
+    if (offset % 2) {
+      add(new Uint8Array(1))
+    }
+  }
+  const addNameList = list => {
+    const bytes = new Uint8Array(list.length * 2)
+    list.forEach((name, i) => {
+      getView(bytes).setUint16(i * 2, names.indexOf(name))
+    })
+    return add(bytes)
+  }
+  const propertiesOffset = addNameList(properties)
+  const globalsOffset = addNameList(globals)
+  const records = new Uint8Array(handlers.length * recordLength)
+  const recordsView = getView(records)
+  const handlersOffset = add(records)
+  handlers.forEach((handler, i) => {
+    const record = i * recordLength
+    const bytecode = writeInstructions(handler.instructions)
+    const bytecodeOffset = add(bytecode)
+    pad()
+    const fields = [
+      [0, 'Uint16', names.indexOf(handler.name)],
+      [2, 'Int16', handler.vectorPosition],
+      [4, 'Uint32', bytecode.length],
+      [8, 'Uint32', bytecodeOffset],
+      [12, 'Uint16', handler.params.length],
+      [14, 'Uint32', addNameList(handler.params)],
+      [18, 'Uint16', handler.locals.length],
+      [20, 'Uint32', addNameList(handler.locals)],
+      [24, 'Uint16', handler.globals.length],
+      [26, 'Uint32', addNameList(handler.globals)],
+      [30, 'Uint32', handler.sourceOffset],
+      [34, 'Uint16', handler.sourceLine],
+      [36, 'Uint16', handler.lineTable.length],
+      [38, 'Uint32', add(handler.lineTable)],
+      ...(step === 1 ? [[42, 'Uint32', handler.stackHeight]] : [])
+    ]
+    for (const [position, type, value] of fields) {
+      recordsView[`set${type}`](record + position, value)
+    }
+    pad()
+  })
+  // Integers keep their value in place of an offset into the data:
+  const literalRecords = new Uint8Array(literals.length * 8)
+  const literalsView = getView(literalRecords)
+  const literalsOffset = add(literalRecords)
+  const dataOffset = offset
+  literals.forEach((literal, i) => {
+    literalsView.setUint32(i * 8, literalTypes[literal.type])
+    literalsView.setInt32(
+      i * 8 + 4,
+      literal.type === 'integer'
+        ? literal.value
+        : add(writeLiteral(literal)) - dataOffset
+    )
+  })
+  const dataLength = offset - dataOffset
+  const vector = new Uint8Array(
+    Math.max(0, ...handlers.map(({ vectorPosition }) => vectorPosition + 1)) * 2
+  ).fill(0xff)
+  handlers.forEach(({ vectorPosition }, i) => {
+    if (vectorPosition >= 0) {
+      getView(vector).setUint16(vectorPosition * 2, i)
+    }
+  })
+  const vectorOffset = add(vector)
+  const result = concat(chunks)
+  const view = getView(result)
+  view.setUint32(8, result.length)
+  view.setUint32(12, result.length)
+  view.setUint16(50, vector.length / 2)
+  view.setUint32(52, vectorOffset)
+  view.setUint16(60, properties.length)
+  view.setUint32(62, propertiesOffset)
+  view.setUint16(66, globals.length)
+  view.setUint32(68, globalsOffset)
+  view.setUint16(72, handlers.length)
+  view.setUint32(74, handlersOffset)
+  view.setUint16(78, literals.length)
+  view.setUint32(80, literalsOffset)
+  view.setUint32(84, dataLength)
+  view.setUint32(88, dataOffset)
+  return result
+}
+
+export function writeInstructions(instructions) {
+  const bytes = []
+  for (const { name, argument, size } of instructions) {
+    bytes.push(codesByName[name] + [0, 0, 0x40, 0, 0x80][size])
+    for (let i = size - 1; i >= 0; i--) {
+      bytes.push((argument >> (i * 8)) & 0xff)
+    }
+  }
+  return Uint8Array.from(bytes)
 }
 
 function getScriptContext(container, castLib) {
@@ -61,8 +172,11 @@ function readNames(payload) {
   return names
 }
 
-function readScript(payload, names, isRecent) {
+function readScript(payload, names, directorVersion) {
   const view = getView(payload)
+  // Until Director 8.5, variable and literal numbers count in steps of 8,
+  // and handler records lack the stack height:
+  const isRecent = directorVersion >= 1700
   const readNameList = (count, offset) =>
     Array.from(
       { length: count },
@@ -73,15 +187,26 @@ function readScript(payload, names, isRecent) {
   )
   // Handler records hold their name, vector position, the length and offset
   // of their bytecode, then the counts and offsets of their arguments, locals
-  // and globals, two unknowns, the line table and from 8.5 the stack height:
+  // and globals, where their `on` line ends in the source and its number, the
+  // length and offset of their line table, and from 8.5 the stack height:
   const handlersOffset = view.getUint32(74)
   const recordLength = isRecent ? 46 : 42
   const handlers = Array.from({ length: view.getUint16(72) }, (_, i) => {
     const record = handlersOffset + i * recordLength
     const length = view.getUint32(record + 4)
     const offset = view.getUint32(record + 8)
+    const lineTableLength = view.getUint16(record + 36)
+    const lineTableOffset = view.getUint32(record + 38)
     return {
       name: names[view.getUint16(record)],
+      vectorPosition: view.getInt16(record + 2),
+      sourceOffset: view.getUint32(record + 30),
+      sourceLine: view.getUint16(record + 34),
+      lineTable: payload.slice(
+        lineTableOffset,
+        lineTableOffset + lineTableLength
+      ),
+      stackHeight: isRecent ? view.getUint32(record + 42) : null,
       params: readNameList(
         view.getUint16(record + 12),
         view.getUint32(record + 14)
@@ -98,6 +223,9 @@ function readScript(payload, names, isRecent) {
     }
   })
   return {
+    // The header's fields that don't describe the layout:
+    header: payload.slice(0, view.getUint16(16)),
+    compilerVersion: getCompilerVersion(handlers, directorVersion),
     properties: readNameList(view.getUint16(60), view.getUint32(62)),
     globals: readNameList(view.getUint16(66), view.getUint32(68)),
     handlers,
@@ -105,6 +233,37 @@ function readScript(payload, names, isRecent) {
     names,
     step: isRecent ? 1 : 8
   }
+}
+
+// Director 8 drops a case's subject before returning from it, 8.5 pushes
+// integers in two bytes with an opcode of their own, and MX 2004 gives
+// arguments the bytes they need, pushing floats in place. Movies keep
+// scripts as the Director that last compiled them wrote them, so scripts of
+// one movie may tell different ones:
+function getCompilerVersion(handlers, directorVersion) {
+  const isRecent = directorVersion >= 1700
+  // Before MX 2004, only `repeat with … in` pushes its step of 1 in 1 byte:
+  const isRepeatInStep = (instructions, index) => (
+    instructions[index - 1]?.name === 'extCall' ||
+    instructions[index + 2]?.name === 'endRepeat'
+  )
+  const isMx2004 = (
+    isRecent &&
+    handlers.some(({ instructions }) =>
+      instructions.some(
+        ({ name, argument, size }, index) => (
+          name === 'pushFloat32' ||
+          name === 'pushInt8' &&
+          size === 1 &&
+          !(argument === 1 && isRepeatInStep(instructions, index)) ||
+          size === 1 &&
+          argument >= 32 &&
+          !['peek', 'put', 'endRepeat'].includes(name)
+        )
+      )
+    )
+  )
+  return isMx2004 ? 10 : isRecent ? 8.5 : directorVersion >= 1600 ? 8 : 7
 }
 
 // Literals are strings, integers kept in place of their offset, and floats
@@ -127,6 +286,7 @@ function readLiteral(payload, record, dataOffset) {
     } else if (type === 9) {
       return {
         type: 'float',
+        length,
         value:
           length === 10
             ? readExtended(payload.subarray(start, start + 10))
@@ -136,6 +296,16 @@ function readLiteral(payload, record, dataOffset) {
       throw new Error(`Unsupported Lingo literal type: '${type}'.`)
     }
   }
+}
+
+// Strings are stored with a zero byte, padded to an even length:
+function writeLiteral({ type, value, length }) {
+  const bytes =
+    type === 'string' ? writeText(value + '\0') : writeFloat(value, length)
+  const data = new Uint8Array(4 + bytes.length + (bytes.length % 2))
+  getView(data).setUint32(0, bytes.length)
+  data.set(bytes, 4)
+  return data
 }
 
 function readExtended(bytes) {
@@ -174,8 +344,10 @@ function readInstructions(bytes) {
     if (!name) {
       throw new Error(`Unknown Lingo opcode: '${code}'.`)
     }
-    instructions.push({ offset, name, argument })
-    offset += code >= 0xc0 ? 5 : code >= 0x80 ? 3 : code >= 0x40 ? 2 : 1
+    // The compiler chose the size of the argument:
+    const size = code >= 0xc0 ? 4 : code >= 0x80 ? 2 : code >= 0x40 ? 1 : 0
+    instructions.push({ offset, name, argument, size })
+    offset += 1 + size
   }
   return instructions
 }
@@ -256,4 +428,28 @@ const opcodes = {
   0x71: 'pushFloat32',
   0x72: 'getTopLevelProp',
   0x73: 'newObj'
+}
+
+const codesByName = Object.fromEntries(
+  Object.entries(opcodes).map(([code, name]) => [name, Number(code)])
+)
+
+const literalTypes = { string: 1, integer: 4, float: 9 }
+
+// Doubles, or 80-bit extended numbers with the double's exponent widened and
+// its fraction behind an explicit 1:
+function writeFloat(value, length) {
+  const bytes = new Uint8Array(length)
+  const view = getView(bytes)
+  if (length === 8) {
+    view.setFloat64(0, value)
+  } else if (value !== 0) {
+    const double = getView(new Uint8Array(8))
+    double.setFloat64(0, value)
+    const bits = double.getBigUint64(0)
+    const exponent = Number((bits >> 52n) & 0x7ffn) - 1023
+    view.setUint16(0, (value < 0 ? 0x8000 : 0) | (exponent + 16383))
+    view.setBigUint64(2, (1n << 63n) | ((bits & 0xfffffffffffffn) << 11n))
+  }
+  return bytes
 }

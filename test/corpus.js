@@ -6,6 +6,8 @@ const home = homedir()
 const vectorama = join(home, 'Projects/Vectorama/vectorama_pres/Director')
 const lego = join(home, 'Work/2000/Lego Font Creator')
 const rubik = join(home, 'Work/2000/Rubik Maker')
+const fever = join(home, 'Work/2001/Fever Nightmare Generator')
+const features = join(home, 'Work/1999')
 const reference = join(home, 'Projects/Vectorama/vectorama.org')
 const site = join(home, 'Projects/Vectorama/Jetty/www')
 
@@ -24,7 +26,12 @@ export const corpus = {
   // The last version, published in March 2005:
   rubik2005: join(rubik, 'Rubik Maker_2005.dir'),
   // The version in the screenshot below, with its "save as eps" button:
-  legoEps: join(lego, 'lego_projector_eps.dir')
+  legoEps: join(lego, 'lego_projector_eps.dir'),
+  // Director 8.5, with a single movie script:
+  fever: join(fever, 'fever final 8.5.dir'),
+  // Director 7, with Macromedia's library behaviors:
+  autobahn: join(features, 'feature (autobahn)/feature.dir'),
+  playDesign: join(features, 'feature (play design!)/feature.dir')
 }
 
 // The site's own help, a Flash 4 movie with bitmaps:

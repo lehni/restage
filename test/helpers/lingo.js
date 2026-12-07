@@ -35,6 +35,12 @@ export function normalize(node) {
       node.operand.type === 'Number'
     ) {
       return normalize({ ...node.operand, value: -node.operand.value })
+    } else if (node.type === 'Go' && !node.target) {
+      // A movie without a frame starts at its first:
+      return normalize({
+        ...node,
+        target: { type: 'Number', value: 1, isFloat: false }
+      })
     } else if (node.type === 'Command') {
       return normalize({
         type: 'Call',

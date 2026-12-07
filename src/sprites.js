@@ -1,6 +1,7 @@
 import { decodeBitmap } from './bitmaps.js'
 import { getPalette } from './palettes.js'
 import { getShapeSize } from './vectorShapes.js'
+import { multiplyMatrices } from './matrix.js'
 
 // Score colours are RGB, or indexes into the movie's default palette:
 export function getSpriteColor(movie, color) {
@@ -15,8 +16,9 @@ export function getSpriteColor(movie, color) {
 // A bitmap sprite's pixels at its member's size, with the sprite's colours
 // and ink applied: black draws in the fore colour, white in the back colour
 // and the greys between them in between. Matte (8) clears the white around
-// the image, background transparent (36) every pixel in the back colour.
-// Other inks draw as copy for now.
+// the image, background transparent (36) every pixel in the back colour,
+// which deep bitmaps hold uncoloured, as Fever's screen clears its brushes'
+// grey. Other inks draw as copy for now.
 export function getSpriteImage(movie, sprite) {
   const member = getMember(movie, sprite)
   const image = decodeBitmap(movie, member)
@@ -24,7 +26,10 @@ export function getSpriteImage(movie, sprite) {
   const matte = sprite.ink === 8 && getMatte(image)
   const foreColor = getSpriteColor(movie, sprite.foreColor)
   const backColor = getSpriteColor(movie, sprite.backColor)
-  const isColored = getIsColored(foreColor, backColor)
+  const isColored = (
+    !(member.depth > 8 && sprite.ink === 36) &&
+    getIsColored(foreColor, backColor)
+  )
   for (let i = 0; i < rgba.length; i += 4) {
     if (member.depth === 1) {
       rgba.set(rgba[i] ? backColor : foreColor, i)
@@ -47,17 +52,35 @@ export function getSpriteImage(movie, sprite) {
 }
 
 // How the colours of Flash and vector shape sprites change: a fore colour
-// other than black multiplies them. Vectorama's white items and drawings take
-// their colours this way, with rgb(1, 1, 1) for black. Only a Flash movie's
+// other than black multiplies them, and so does the back colour. Vectorama's
+// white items and drawings take their colours this way, with rgb(1, 1, 1) for
+// black, and Lego Font Creator greys its selected bricks. Only a Flash movie's
 // shapes draw, so its background stays transparent, as with matte ink:
 export function getSpriteTint(movie, sprite) {
   const foreColor = getSpriteColor(movie, sprite.foreColor)
-  return foreColor.some(value => value > 0)
+  const backColor = getSpriteColor(movie, sprite.backColor)
+  const factors = (
+    foreColor.some(value => value > 0) ? foreColor : [255, 255, 255]
+  ).map((value, j) => value * backColor[j] / 255 / 255)
+  return factors.some(factor => factor !== 1)
     ? color =>
         color.map((value, j) =>
-          j < 3 ? Math.round(value * foreColor[j] / 255) : value
+          j < 3 ? Math.round(value * factors[j]) : value
         )
     : color => color
+}
+
+// The part of its movie a Flash member shows: its own size around its origin
+// point, or the whole movie, stretched:
+export function getFlashRect(member, flash) {
+  if (member.origin) {
+    const [h, v] = member.origin
+    const [left, top, right, bottom] = member.movieRect
+    const [width, height] = [right - left, bottom - top]
+    return [h - width / 2, v - height / 2, h + width / 2, v + height / 2]
+  } else {
+    return flash.movie.rect
+  }
 }
 
 // Bitmaps, Flash movies and film loops have a size and a registration point
@@ -70,15 +93,15 @@ export function hasOwnSize(member) {
   )
 }
 
-// The sprite's rectangle on stage before its flips and rotation, which turn it
-// around its registration point (origin, relative to the rectangle). Only
-// members with a size of their own and vector shapes stretch to the score's
-// size, flip and rotate; QuickDraw shapes fill the score's rectangle as they
-// are. Text sprites take their member's box, from the top left:
+// The sprite's box, and the matrix that places it on stage, turned around its
+// registration point by its rotation, skew and flips. Only members with a
+// size of their own and vector shapes stretch to the score's size, flip,
+// rotate and skew; QuickDraw shapes fill the score's rectangle as they are.
+// Text sprites take their member's box, from the top left:
 export function getSpriteBox(movie, sprite) {
   const member = getMember(movie, sprite)
-  const { loc, width, height, rotation, flipH, flipV } = sprite
-  const isText = member.xtraName === 'text'
+  const { loc, width, height, rotation, skew, flipH, flipV } = sprite
+  const isText = isTextMember(member)
   const size = hasOwnSize(member)
     ? member
     : member.xtraName === 'vectorShape'
@@ -90,28 +113,43 @@ export function getSpriteBox(movie, sprite) {
     const stretch = sprite.stretch && !isText
     const scaleX = stretch ? width / size.width : 1
     const scaleY = stretch ? height / size.height : 1
-    const origin = [size.regPoint[0] * scaleX, size.regPoint[1] * scaleY]
+    const [originX, originY] = [
+      size.regPoint[0] * scaleX,
+      size.regPoint[1] * scaleY
+    ]
+    // Skew turns the vertical edges, so 180° turns the sprite upside down:
+    const angle = rotation * Math.PI / 180
+    const skewAngle = (skew ?? 0) * Math.PI / 180
+    const flipX = flipH ? -1 : 1
+    const flipY = flipV ? -1 : 1
+    const turn = multiplyMatrices(
+      [
+        Math.cos(angle),
+        Math.sin(angle),
+        -Math.sin(angle),
+        Math.cos(angle),
+        0,
+        0
+      ],
+      [
+        flipX,
+        0,
+        -Math.sin(skewAngle) * flipY,
+        Math.cos(skewAngle) * flipY,
+        0,
+        0
+      ]
+    )
     return {
-      left: loc[0] - origin[0],
-      top: loc[1] - origin[1],
       width: size.width * scaleX,
       height: size.height * scaleY,
-      origin,
-      rotation,
-      flipH,
-      flipV
+      matrix: multiplyMatrices(
+        [...turn.slice(0, 4), loc[0], loc[1]],
+        [1, 0, 0, 1, -originX, -originY]
+      )
     }
   } else {
-    return {
-      left: loc[0],
-      top: loc[1],
-      width,
-      height,
-      origin: [0, 0],
-      rotation: 0,
-      flipH: false,
-      flipV: false
-    }
+    return { width, height, matrix: [1, 0, 0, 1, loc[0], loc[1]] }
   }
 }
 
@@ -127,8 +165,31 @@ function tint(value, fore, back) {
   return Math.round(fore + (back - fore) * value / 255)
 }
 
-function getTextSize({ rect: [left, top, right, bottom] }) {
-  return { width: right - left, height: bottom - top, regPoint: [0, 0] }
+// Text, fields and buttons lay out their text in their member's rect:
+export function isTextMember(member) {
+  return member.xtraName === 'text' || ['field', 'button'].includes(member.type)
+}
+
+// Checkboxes and radio buttons draw their box to the left of their text:
+export function getButtonWidth({ buttonType }) {
+  return ['checkBox', 'radioButton'].includes(buttonType) ? 16 : 0
+}
+
+// Fields draw their border and margin around their box, and their shadow
+// below and to the right of it:
+function getTextSize(member) {
+  const {
+    rect: [left, top, right, bottom],
+    border = 0,
+    margin = 0,
+    boxDropShadow = 0
+  } = member
+  const frame = (border + margin) * 2 + boxDropShadow
+  return {
+    width: right - left + frame + getButtonWidth(member),
+    height: bottom - top + frame,
+    regPoint: [0, 0]
+  }
 }
 
 // A shape sprite as an SVG element and its geometry within the sprite's box.

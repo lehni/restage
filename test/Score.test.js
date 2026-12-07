@@ -32,7 +32,10 @@ test('decodes every frame', () => {
     legoMx2004: 10,
     rubikMx2004: 39,
     rubik2005: 39,
-    legoEps: 10
+    legoEps: 10,
+    fever: 10,
+    autobahn: 80,
+    playDesign: 28
   }
   assert.deepEqual(Object.keys(frameCounts), Object.keys(corpus))
   for (const [key, count] of Object.entries(frameCounts)) {

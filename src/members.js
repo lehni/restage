@@ -33,6 +33,9 @@ const typeNames = {
 
 const shapeTypes = { 1: 'rect', 2: 'roundRect', 3: 'oval', 4: 'line' }
 const scriptTypes = { 1: 'score', 3: 'movie', 7: 'parent' }
+const boxTypes = { 0: 'adjust', 1: 'scroll', 2: 'fixed', 3: 'limit' }
+const alignments = { 0: 'left', 1: 'center', [-1]: 'right' }
+const buttonTypes = { 1: 'pushButton', 2: 'checkBox', 3: 'radioButton' }
 
 export function decodeMember(container, index) {
   const payload = container.getPayload(index)
@@ -73,7 +76,8 @@ const decoders = {
     return {
       scriptType: getName(scriptTypes, getView(spec).getUint16(0), 'script'),
       scriptNumber: getView(info).getUint32(16),
-      source: readText(items[0]).replaceAll('\r', '\n')
+      // Director 7 ends some sources with a null byte:
+      source: readText(items[0]).replaceAll('\r', '\n').replace(/\0+$/, '')
     }
   },
 
@@ -178,7 +182,54 @@ const decoders = {
     }
   },
 
-  field: decodeText,
+  // Fields keep their box and format in the spec, their text and style runs
+  // in STXT:
+  field({ container, index, spec }) {
+    const view = getView(spec)
+    const stxt = container.getChild(index, 'STXT')
+    return {
+      text: readStyledText(stxt),
+      runs: readStyleRuns(stxt, readFontMap(container.getFirst('Fmap'))),
+      paragraphs: [
+        {
+          position: 0,
+          alignment: alignments[view.getInt16(4)],
+          leftIndent: 0,
+          firstIndent: 0,
+          fixedLineSpace: 0,
+          spaceBefore: 0,
+          spaceAfter: 0,
+          tabs: []
+        }
+      ],
+      rect: readRect(view, 14),
+      // Colours are 16 bits each:
+      bgColor: [6, 8, 10].map(offset => view.getUint16(offset) >> 8),
+      border: spec[0],
+      margin: spec[1],
+      boxDropShadow: spec[2],
+      boxType: getName(boxTypes, spec[3], 'box'),
+      // The flags hold editable in bit 0 and don't wrap in bit 2:
+      editable: !!(spec[25] & 1),
+      wordWrap: !(spec[25] & 4),
+      scrollTop: 0
+    }
+  },
+
+  // Buttons are fields with their type after the field's spec, and start
+  // unchecked:
+  button(member) {
+    return {
+      ...decoders.field(member),
+      buttonType: getName(
+        buttonTypes,
+        getView(member.spec).getUint16(28),
+        'button'
+      ),
+      hilite: false
+    }
+  },
+
   text: decodeText,
 
   xtra({ container, index, spec }) {
@@ -232,25 +283,32 @@ export function createFlash() {
     width: 0,
     height: 0,
     regPoint: [0, 0],
+    movieRegPoint: [0, 0],
+    origin: null,
     scale: 100,
     clickMode: 'opaque'
   }
 }
 
-// Flash members scale their movie's rect in percent:
+// Flash members scale their movie's rect and registration point in percent:
 export function scaleFlash(member) {
-  const [left, top, right, bottom] = member.movieRect.map(
-    value => Math.round(value * member.scale / 100)
-  )
+  const scale = value => Math.round(value * member.scale / 100)
+  const [left, top, right, bottom] = member.movieRect.map(scale)
   member.rect = [left, top, right, bottom]
   member.width = right - left
   member.height = bottom - top
+  member.regPoint = member.movieRegPoint.map(scale)
 }
 
 function readFlashSpec(data) {
   // u32 length, 'FLSH', u32 length, then the member's properties as i32s,
-  // with the registration point at 40 and the rect at 48:
+  // with the registration point at 40 and the rect at 48, and further on the
+  // origin mode at 120, the origin point as floats at 124 and the scale mode
+  // at 152:
   const view = getView(data)
+  // Without scaling (4), around an origin point (2), the member shows its
+  // size of the movie around that point. Other modes stretch the movie:
+  const isUnscaledAtPoint = view.getInt32(152) === 4 && view.getInt32(120) === 2
   const [top, left, bottom, right] = [48, 52, 56, 60].map(offset =>
     view.getInt32(offset)
   )
@@ -261,7 +319,11 @@ function readFlashSpec(data) {
     clickMode: 'opaque',
     width: right - left,
     height: bottom - top,
-    regPoint: [view.getInt32(44), view.getInt32(40)]
+    regPoint: [view.getInt32(44), view.getInt32(40)],
+    movieRegPoint: [view.getInt32(44), view.getInt32(40)],
+    origin: isUnscaledAtPoint
+      ? [view.getFloat32(124), view.getFloat32(128)]
+      : null
   }
 }
 
@@ -285,10 +347,52 @@ function readStyledText(stxt) {
     const view = getView(stxt)
     const offset = view.getUint32(0)
     return readText(stxt.subarray(offset, offset + view.getUint32(4)))
-      .replaceAll('\r', '\n')
   } else {
     return null
   }
+}
+
+// …then u16 run count, and 20 bytes per run: u32 position, u16 line height,
+// u16 ascent, u16 font id, u8 style flags, a pad byte, u16 size and the
+// colour in 16 bits each:
+function readStyleRuns(stxt, fontNames) {
+  const view = getView(stxt)
+  const start = view.getUint32(0) + view.getUint32(4)
+  return Array.from({ length: view.getUint16(start) }, (_, i) => {
+    const offset = start + 2 + i * 20
+    const style = stxt[offset + 10]
+    return {
+      position: view.getUint32(offset),
+      font: fontNames.get(view.getUint16(offset + 8)),
+      size: view.getUint16(offset + 12),
+      color: [14, 16, 18].map(at => view.getUint16(offset + at) >> 8),
+      bold: !!(style & 1),
+      italic: !!(style & 2),
+      underline: !!(style & 4)
+    }
+  })
+}
+
+// Fmap names the fonts that text refers to by id: u32 map length, u32 names
+// length, then the map, with the entry count at 8 and the entries from 28,
+// each a u32 offset into the names that follow the map, u16 platform and u16
+// id. Names are a u32 length and the name:
+function readFontMap(fmap) {
+  const view = getView(fmap)
+  const namesStart = 8 + view.getUint32(0)
+  return new Map(
+    Array.from({ length: view.getUint32(16) }, (_, i) => {
+      const offset = 36 + i * 8
+      const nameOffset = namesStart + view.getUint32(offset)
+      const name = readText(
+        fmap.subarray(
+          nameOffset + 4,
+          nameOffset + 4 + view.getUint32(nameOffset)
+        )
+      )
+      return [view.getUint16(offset + 6), name]
+    })
+  )
 }
 
 function getHex(bytes) {

@@ -47,6 +47,19 @@ export class Movie {
     return this.membersByKey.get(getMemberKey(slot, castLib))
   }
 
+  // Lingo names members without case, in any cast library unless it names
+  // one:
+  findMember(name, castLib) {
+    const key = name.toLowerCase()
+    return this.members.find(
+      member => (
+        member.slot !== null &&
+        member.name.toLowerCase() === key &&
+        (castLib === undefined || member.castLib === castLib)
+      )
+    )
+  }
+
   // Text names its fonts as their members are named, without case:
   getFont(name) {
     const key = name.toLowerCase()

@@ -1,14 +1,19 @@
 import { decodeBitmap } from './bitmaps.js'
 import { paintStage } from './paintStage.js'
+import { multiplyMatrices } from './matrix.js'
 import {
+  getButtonWidth,
+  getFlashRect,
   getSpriteBox,
   getSpriteColor,
   getSpriteShape,
-  getSpriteTint
+  getSpriteTint,
+  isTextMember
 } from './sprites.js'
 import { writeFont } from './opentype.js'
 import { getSegmentsPath } from './swf.js'
-import { layoutText } from './texts.js'
+import { emSize, layoutFlashField, layoutText } from './texts.js'
+import { getLine, getRange } from './editing.js'
 import { getShapeBox, getShapePath } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
@@ -104,10 +109,11 @@ export class Stage {
               : member.xtraName === 'flash'
                 ? createFlash(
                     sprite.getFlash(),
+                    getFlashRect(member, sprite.getFlash()),
                     state.ink,
                     getSpriteTint(movie, state)
                   )
-                : member.xtraName === 'text'
+                : isTextMember(member)
                   ? createText(movie, state, member, isFocused)
                   : null
     if (!node && !this.skippedTypes.has(member.type)) {
@@ -150,7 +156,10 @@ export class Stage {
         const box = getSpriteBox(movie, child.state)
         placeNode(
           node,
-          { ...box, left: box.left - left, top: box.top - top },
+          {
+            ...box,
+            matrix: multiplyMatrices([1, 0, 0, 1, -left, -top], box.matrix)
+          },
           child.channel,
           child.state.blend
         )
@@ -195,7 +204,7 @@ export class FlashStage {
     const { flash, element } = this
     if (flash.version !== this.version) {
       this.version = flash.version
-      const svg = createFlash(flash, 0, color => color)
+      const svg = createFlash(flash, flash.movie.rect, 0, color => color)
       Object.assign(svg.style, { width: '100%', height: '100%' })
       element.replaceChildren(svg)
     }
@@ -289,13 +298,19 @@ function getSpriteKey(sprite, isFocused) {
     ],
     // Flash movies play and change on their own:
     member.xtraName === 'flash' && sprite.getFlash().version,
-    member.xtraName === 'text' && [
+    isTextMember(member) && [
       member.text,
+      member.hilite,
       member.runs,
       member.bgColor,
       member.rect,
       member.paragraphs,
       member.scrollTop,
+      member.wordWrap,
+      member.border,
+      member.margin,
+      member.boxDropShadow,
+      member.selection,
       isFocused
     ],
     // Lingo tells film loops' sprites to change:
@@ -307,23 +322,19 @@ function getSpriteKey(sprite, isFocused) {
   ])
 }
 
-// Place a sprite's node in its box, turned by its rotation and flips:
+// Place a sprite's node in its box, by the box's matrix:
 function placeNode(node, box, zIndex, blend) {
-  const { left, top, width, height, origin, rotation, flipH, flipV } = box
+  const { width, height, matrix } = box
   // Painting the stage into a canvas places the node the same way:
   node.placement = { box, zIndex, blend }
   Object.assign(node.style, {
     position: 'absolute',
-    left: `${left}px`,
-    top: `${top}px`,
+    left: 0,
+    top: 0,
     width: `${width}px`,
     height: `${height}px`,
-    transformOrigin: `${origin[0]}px ${origin[1]}px`,
-    transform: `rotate(${rotation}deg) scale(${
-      flipH ? -1 : 1
-    }, ${
-      flipV ? -1 : 1
-    })`,
+    transformOrigin: '0 0',
+    transform: `matrix(${matrix.join(', ')})`,
     zIndex,
     opacity: blend / 100
   })
@@ -350,11 +361,11 @@ function createVectorShape(member, tint) {
   return svg
 }
 
-// Flash movies draw their display lists over the movie's rect, stretched to
-// the box, on their background with copy ink. Colours go through the clips'
-// colour transforms, then the tint:
-function createFlash(flash, ink, tint) {
-  const { rect, background } = flash.movie
+// Flash movies draw their display lists over the part of the movie shown,
+// stretched to the box, on their background with copy ink. Colours go through
+// the clips' colour transforms, then the tint:
+function createFlash(flash, rect, ink, tint) {
+  const { background } = flash.movie
   const [left, top, right, bottom] = rect
   const svg = createSvgElement('svg', {
     viewBox: `${left} ${top} ${right - left} ${bottom - top}`,
@@ -373,7 +384,7 @@ function createFlash(flash, ink, tint) {
   }
   // Each draws at the scale its clips put it at, for Flash's strokes, with the
   // characters of its clip's movie:
-  const drawCharacter = (character, clip, getColor, scale, isFocused) => {
+  const drawCharacter = (character, clip, getColor, scale, selection) => {
     const type = character?.type
     const { characters } = clip.movie
     return type === 'shape'
@@ -383,7 +394,7 @@ function createFlash(flash, ink, tint) {
         : type === 'text'
           ? drawFlashText(character, characters, getColor)
           : type === 'editText'
-            ? drawFlashField(character, clip, characters, getColor, isFocused)
+            ? drawFlashField(character, clip, characters, getColor, selection)
             : []
   }
   const drawItem = (node, { matrix, colorTransform }, getColor, scale) => {
@@ -421,7 +432,7 @@ function createFlash(flash, ink, tint) {
                   item.clip ?? clip,
                   getColor,
                   scale,
-                  item === flash.focusedField?.item
+                  item === flash.focusedField?.item ? flash.selection : null
                 ),
           item,
           getColor,
@@ -602,83 +613,32 @@ function drawFlashText({ matrix, records }, characters, getColor) {
   return [group]
 }
 
-// Text fields show their variable, laid out with the font's advances in lines
-// that wrap at the field's width, inside a gutter of 2 pixels:
-function drawFlashField(field, clip, characters, getColor, isFocused) {
+// Text fields show their variable, and the focused one its selection and
+// its caret:
+function drawFlashField(field, clip, characters, getColor, selection) {
   const font = characters.get(field.fontId)
-  const { rect, height, color, align, leftMargin, rightMargin } = field
-  const [left, top, right] = rect
-  const scale = height / emSize
-  const width = right - left - 4 - leftMargin - rightMargin
+  const { height, color } = field
   const text = String(clip.getVariable(field.variable) ?? '')
-  const indexByCode = getGlyphIndexByCode(font)
-  const getWidth = string =>
-    [...string].reduce(
-      (sum, char) => (
-        sum +
-        (font.advances?.[indexByCode.get(char.charCodeAt(0))] ?? 0) * scale
-      ),
-      0
-    )
-  const lines = text.split(/\r\n|\r|\n/).flatMap(line => {
-    if (field.isWordWrap) {
-      const wrapped = []
-      let current = ''
-      for (const word of line.split(/(?<= )/)) {
-        if (current && getWidth(current + word.trimEnd()) > width) {
-          wrapped.push(current)
-          current = word
-        } else {
-          current += word
-        }
-      }
-      return [...wrapped, current]
-    } else {
-      return [line]
-    }
-  })
-  const lineHeight = (font.ascent + font.descent) * scale + field.leading
+  const lines = layoutFlashField(field, text, font)
   const nodes = []
-  let end = null
-  lines.forEach((line, row) => {
-    const lineWidth = getWidth(line)
-    let x = (
-      left +
-      2 +
-      leftMargin + (
-        align === 'right'
-          ? width - lineWidth
-          : align === 'center'
-            ? (width - lineWidth) / 2
-            : 0
-      )
-    )
-    const y = top + 2 + font.ascent * scale + row * lineHeight
-    for (const char of line) {
-      const index = indexByCode.get(char.charCodeAt(0))
+  for (const { text, positions, y } of lines) {
+    ;[...text].forEach((char, i) => {
+      const index = font.indexByCode.get(char.charCodeAt(0))
       if (index !== undefined) {
-        nodes.push(drawGlyph(font, index, x, y, height, getColor(color)))
-        x += font.advances[index] * scale
+        nodes.push(
+          drawGlyph(font, index, positions[i], y, height, getColor(color))
+        )
       }
-    }
-    end = { x, y }
-  })
-  // The focused field blinks its caret after the text:
-  if (isFocused) {
+    })
+  }
+  if (selection) {
+    const [left, , right] = field.rect
     nodes.push(
-      createCaret(
-        end.x,
-        end.y - font.ascent * scale,
-        (font.ascent + font.descent) * scale,
-        getColor(color)
-      )
+      ...drawSelection(lines, selection, getColor(color), [left + 2, right - 2])
     )
   }
   return nodes
 }
-
-// Glyphs are drawn on an em square of 1024 twips:
-const emSize = 1024 / 20
 
 function drawGlyph(font, index, x, y, height, color) {
   return createSvgElement('path', {
@@ -687,11 +647,6 @@ function drawGlyph(font, index, x, y, height, color) {
     'fill': getCssColor(color),
     'fill-opacity': color[3] ?? 1
   })
-}
-
-function getGlyphIndexByCode(font) {
-  font.indexByCode ??= new Map(font.codes.map((code, index) => [code, index]))
-  return font.indexByCode
 }
 
 function transformColor(color, { multiply, add }) {
@@ -706,26 +661,74 @@ function transformColor(color, { multiply, add }) {
 // as pixel paths or in their outlines, other fonts as the browser has them,
 // without the asterisk Director gives embedded fonts:
 function createText(movie, sprite, member, isFocused) {
-  const [left, top, right, bottom] = member.rect
-  const scrollTop = member.scrollTop ?? 0
+  const {
+    rect: [left, top, right, bottom],
+    scrollTop = 0,
+    border = 0,
+    margin = 0,
+    boxDropShadow: shadow = 0,
+    selection
+  } = member
+  const width = right - left
+  const height = bottom - top
+  // Fields frame their text with a border and a margin, and drop a shadow.
+  // Checkboxes and radio buttons draw their box to the left of the text:
+  const inset = border + margin
+  const buttonWidth = getButtonWidth(member)
+  const boxWidth = width + inset * 2 + buttonWidth
+  const boxHeight = height + inset * 2
   const svg = createSvgElement('svg', {
-    viewBox: `0 ${scrollTop} ${right - left} ${bottom - top}`
+    viewBox: `0 0 ${boxWidth + shadow} ${boxHeight + shadow}`
   })
+  if (shadow) {
+    svg.append(
+      createSvgElement('rect', {
+        x: shadow,
+        y: shadow,
+        width: boxWidth,
+        height: boxHeight
+      })
+    )
+  }
   // Copy ink paints the member's background:
   if (sprite.ink === 0) {
     svg.append(
       createSvgElement('rect', {
-        y: scrollTop,
-        width: right - left,
-        height: bottom - top,
+        width: boxWidth,
+        height: boxHeight,
         fill: getCssColor(member.bgColor)
       })
     )
   }
+  if (border) {
+    svg.append(
+      createSvgElement('rect', {
+        'x': border / 2,
+        'y': border / 2,
+        'width': boxWidth - border,
+        'height': boxHeight - border,
+        'fill': 'none',
+        'stroke': 'black',
+        'stroke-width': border
+      })
+    )
+  }
+  if (buttonWidth) {
+    svg.append(createButtonBox(member, boxHeight))
+  }
+  // The text scrolls in its box, which clips it:
+  const box = createSvgElement('svg', {
+    x: inset + buttonWidth,
+    y: inset,
+    width,
+    height,
+    viewBox: `0 ${scrollTop} ${width} ${height}`
+  })
+  svg.append(box)
   const { lines } = layoutText(member, name => movie.getFont(name))
   for (const { y, pieces } of lines) {
     for (const { x, path, text, font, size, color } of pieces) {
-      svg.append(
+      box.append(
         path
           ? createSvgElement('path', {
               d: path,
@@ -747,15 +750,69 @@ function createText(movie, sprite, member, isFocused) {
       )
     }
   }
-  // The focused field blinks its caret after the text, as tall as the font,
-  // not the line space:
-  if (isFocused) {
-    const { y, ascent, descent, width } = lines.at(-1)
-    svg.append(
-      createCaret(width, y - ascent, ascent + descent, member.runs[0].color)
-    )
+  // Hilited text inverts, and the focused field blinks its caret, after the
+  // text until a click or a key places it:
+  const { length } = member.text
+  const [start, end] = selection ?? [length, length]
+  if (isFocused || start !== end) {
+    const { color } = member.runs[0]
+    box.append(...drawSelection(lines, [start, end], color, [0, width]))
   }
   return svg
+}
+
+// A checkbox is a square that a cross checks, a radio button a circle that a
+// dot checks, 12 pixels wide and centred on the text:
+function createButtonBox({ buttonType, hilite }, height) {
+  const top = Math.floor((height - 12) / 2)
+  const group = createSvgElement('g', {
+    fill: 'white',
+    stroke: 'black',
+    transform: `translate(0 ${top})`
+  })
+  if (buttonType === 'checkBox') {
+    group.append(
+      createSvgElement('rect', { x: 0.5, y: 0.5, width: 11, height: 11 })
+    )
+    if (hilite) {
+      group.append(createSvgElement('path', { d: 'M1 1L11 11M11 1L1 11' }))
+    }
+  } else {
+    group.append(createSvgElement('circle', { cx: 6, cy: 6, r: 5.5 }))
+    if (hilite) {
+      group.append(
+        createSvgElement('circle', { cx: 6, cy: 6, r: 2.5, fill: 'black' })
+      )
+    }
+  }
+  return group
+}
+
+// Selections invert their text, to the box's edges on lines they continue
+// past. Empty ones show the caret instead, as tall as the font, not the line
+// space:
+function drawSelection(lines, selection, color, [left, right]) {
+  const [start, end] = getRange(selection)
+  const getX = (line, position) => line.positions[position - line.start]
+  if (start === end) {
+    const line = getLine(lines, end)
+    const { y, ascent, descent } = line
+    return [createCaret(getX(line, end), y - ascent, ascent + descent, color)]
+  } else {
+    return lines
+      .filter(line => start < line.end && end > line.start)
+      .map(line => {
+        const x = start <= line.start ? left : getX(line, start)
+        return createSvgElement('rect', {
+          x,
+          y: line.y - line.ascent,
+          width: (end > line.end ? right : getX(line, end)) - x,
+          height: line.ascent + line.descent,
+          fill: 'white',
+          style: 'mix-blend-mode: difference'
+        })
+      })
+  }
 }
 
 function createCaret(x, y, height, color) {

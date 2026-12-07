@@ -16,6 +16,7 @@ import {
   rgb,
   symbol
 } from '../lingo/values.js'
+import { readText, writeText } from '../bytes.js'
 
 // Multiuser's error codes and their messages, for those this Xtra reports:
 const errors = {
@@ -253,10 +254,9 @@ class Writer {
     this.writeData(4, view => view.setInt32(0, value))
   }
 
+  // Strings go as their MacRoman bytes, as Director keeps them:
   writeString(value) {
-    const bytes = Array.from(value, char =>
-      char.charCodeAt(0) < 256 ? char.charCodeAt(0) : 0x3f
-    )
+    const bytes = writeText(value, '?')
     this.writeInt(bytes.length)
     this.bytes.push(...bytes)
     if (bytes.length % 2) {
@@ -343,7 +343,7 @@ class Reader {
     const length = this.readInt()
     const bytes = this.bytes.subarray(this.offset, this.offset + length)
     this.offset += length + (length % 2)
-    return String.fromCharCode(...bytes)
+    return readText(bytes)
   }
 
   readValue() {

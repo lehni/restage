@@ -10,12 +10,9 @@ export function paintStage(context, nodes) {
 
 function paintPlacedNode(context, node) {
   const { box, blend } = node.placement
-  const { left, top, width, height, origin, rotation, flipH, flipV } = box
+  const { width, height, matrix } = box
   context.save()
-  context.translate(left + origin[0], top + origin[1])
-  context.rotate(rotation * Math.PI / 180)
-  context.scale(flipH ? -1 : 1, flipV ? -1 : 1)
-  context.translate(-origin[0], -origin[1])
+  context.transform(...matrix)
   context.globalAlpha *= blend / 100
   // Reverse ink inverts what lies below:
   if (node.style.mixBlendMode === 'difference') {

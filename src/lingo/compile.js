@@ -459,15 +459,29 @@ class ScriptCompiler {
     } else if (type === 'Command') {
       // `pass` leaves the handler, and its result tells the player to send
       // the event on:
-      return statement.name.toLowerCase() === 'pass'
+      const name = statement.name.toLowerCase()
+      const [target] = statement.args
+      // `hilite char 2 to 4 of field f` selects in the field's member:
+      return name === 'pass'
         ? `return ${this.use('pass')}`
-        : this.compileCall(statement.name, statement.args)
+        : name === 'hilite' && target?.type === 'Chunk'
+          ? `${this.use('hilite')}(${
+              this.compileExpression(target.object, true)
+            }, ${this.compileChunkRange(target)})`
+          : this.compileCall(statement.name, statement.args)
     } else if (type === 'Put') {
       return this.compilePut(statement)
     } else if (type === 'Delete') {
       return this.compileChunkUpdate('deleteChunk', statement.target, null)
     } else if (type === 'Go') {
-      return `${this.use('go')}(${this.compileExpression(statement.target)})`
+      // A movie without a frame starts at its first:
+      const { target, movie } = statement
+      return `${this.use('go')}(${
+        [target ?? { type: 'Number', value: 1, isFloat: false }, movie]
+          .filter(Boolean)
+          .map(node => this.compileExpression(node))
+          .join(', ')
+      })`
     } else if (type === 'Return') {
       return statement.value
         ? `return ${this.compileExpression(statement.value)}`
@@ -680,7 +694,19 @@ class ScriptCompiler {
       args.splice(1, 0, `'${node.kind}'`)
       return `${this.use('chunk')}(${args.join(', ')})`
     } else if (type === 'CallExpression') {
-      return this.compileCall(node.callee, node.args, node)
+      // `field x` writes to the member, and reads its text:
+      return node.callee.toLowerCase() === 'field'
+        ? `${this.compileCall('member', node.args, node)}${
+            isTarget ? '' : '.text'
+          }`
+        : this.compileCall(node.callee, node.args, node)
+    } else if (
+      type === 'MethodCall' &&
+      node.name.toLowerCase() === 'count' &&
+      !node.args.length
+    ) {
+      // `list.count()` is `list.count`:
+      return this.compileExpression({ ...node, type: 'Property' })
     } else if (type === 'MethodCall') {
       return this.compilePausing(
         node.name,
@@ -720,19 +746,28 @@ class ScriptCompiler {
   compileCall(name, args, node = null) {
     const key = name.toLowerCase()
     const spelling = this.names.spell(name)
-    let items = this.compileItems(args, node)
+    // `scrollTo me, 2` calls the handler on me, which it takes as `this`:
+    const isOwnCall = (
+      this.isClass &&
+      this.handlerNames.has(key) &&
+      args[0]?.type === 'Me'
+    )
+    let items = this.compileItems(isOwnCall ? args.slice(1) : args, node)
     if (key === 'value') {
       items += `, ${this.use('globals')}`
     }
-    // `new()` makes an object, also in scripts with their own `new` handler:
+    // `new()` makes an object, also in scripts with their own `new` handler,
+    // and `do` runs Lingo, under a name JS allows:
     const callee =
       key === 'new'
         ? this.use('newObject')
-        : this.handlerNames.has(key)
-          ? `${this.isClass ? 'this' : this.use('movie')}.${spelling}`
-          : this.movieHandlers.has(key)
-            ? `${this.use('movie')}.${spelling}`
-            : this.use(spelling)
+        : key === 'do'
+          ? this.use('doLingo')
+          : this.handlerNames.has(key)
+            ? `${this.isClass ? 'this' : this.use('movie')}.${spelling}`
+            : this.movieHandlers.has(key)
+              ? `${this.use('movie')}.${spelling}`
+              : this.use(spelling)
     return this.compilePausing(name, `${callee}(${items})`)
   }
 

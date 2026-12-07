@@ -7,6 +7,7 @@ import {
   chunks,
   concat,
   deleteChunk,
+  deleteOne,
   divide,
   equals,
   float,
@@ -52,6 +53,15 @@ test('divides integers like Lingo', () => {
   assert.equal(string(divide(5, float(2))), '2.5000')
   assertEquals(divide(point(10, 20), 4), point(2, 5))
   assert.throws(() => divide(1, 0), /Division by zero/)
+})
+
+test('tells whether deleteOne found the value', () => {
+  // The playground only updates its user bar when the user was in the list:
+  const users = list('anna', 'bert')
+  assert.deepEqual(
+    [deleteOne(users, 'bert'), deleteOne(users, 'carl'), users],
+    [1, 0, list('anna')]
+  )
 })
 
 test('adds points and lists element-wise', () => {
@@ -217,6 +227,75 @@ test('makes white images and reads their pixels', () => {
   assert.deepEqual([picture.width, picture.height], [3, 2])
   assert.ok(equals(picture.rect, rect(0, 0, 3, 2)))
   assert.ok(equals(picture.getPixel(2, 1), rgb(255, 255, 255)))
+})
+
+test('fills rects of images', () => {
+  const picture = image(3, 2, 32)
+  picture.fill(rect(1, 0, 3, 1), rgb(255, 0, 0))
+  assertEquals(picture.getPixel(0, 0), rgb(255, 255, 255))
+  assertEquals(picture.getPixel(2, 0), rgb(255, 0, 0))
+  assertEquals(picture.getPixel(2, 1), rgb(255, 255, 255))
+})
+
+test('copies pixels with background transparent ink, leaving out white', () => {
+  const source = image(2, 1, 32)
+  source.rgba.set([0, 0, 0, 255], 0)
+  const picture = image(2, 1, 32)
+  picture.fill(picture.rect, rgb(255, 0, 0))
+  picture.copyPixels(
+    source,
+    picture.rect,
+    source.rect,
+    propList([symbol('ink'), 36])
+  )
+  assertEquals(picture.getPixel(0, 0), rgb(0, 0, 0))
+  assertEquals(picture.getPixel(1, 0), rgb(255, 0, 0))
+})
+
+test('blends the pixels of 32-bit images by their alpha', () => {
+  const source = image(3, 1, 32)
+  source.rgba.set([0, 0, 0, 255, 240, 240, 240, 0, 0, 0, 0, 128])
+  const picture = image(3, 1, 32)
+  picture.copyPixels(source, picture.rect, source.rect)
+  assertEquals(picture.getPixel(0, 0), rgb(0, 0, 0))
+  assertEquals(picture.getPixel(1, 0), rgb(255, 255, 255))
+  assertEquals(picture.getPixel(2, 0), rgb(127, 127, 127))
+  assert.equal(picture.rgba[2 * 4 + 3], 255)
+})
+
+test('copies pixels to the whole pixels of rects', () => {
+  const source = image(2, 2, 32)
+  source.rgba.set([255, 0, 0, 255], 0)
+  const picture = image(4, 4, 32)
+  // As rect(0, 0, 3, 3):
+  picture.copyPixels(source, rect(0.4, 0.4, 2.6, 2.6), source.rect)
+  assert.equal(picture.rgba.length, 4 * 4 * 4)
+  assertEquals(picture.getPixel(0, 0), rgb(255, 0, 0))
+  assertEquals(picture.getPixel(1, 1), rgb(255, 255, 255))
+})
+
+test('averages the pixels it shrinks, unless its ink is background transparent', () => {
+  // Fever's sound samples the quarters of its screen this way:
+  const source = image(4, 2, 32)
+  source.fill(rect(0, 0, 1, 2), rgb(0, 0, 0))
+  source.fill(rect(2, 0, 3, 1), rgb(0, 0, 0))
+  const picture = image(2, 1, 32)
+  picture.copyPixels(source, picture.rect, source.rect)
+  assertEquals(picture.getPixel(0, 0), rgb(128, 128, 128))
+  assertEquals(picture.getPixel(1, 0), rgb(191, 191, 191))
+  // Its screen copies itself slightly smaller with background transparent
+  // ink, and stays black and white:
+  const colors = image(2, 1, 32)
+  colors.fill(rect(0, 0, 1, 1), rgb(0, 0, 0))
+  colors.fill(rect(1, 0, 2, 1), rgb(255, 0, 0))
+  const pixel = image(1, 1, 32)
+  pixel.copyPixels(
+    colors,
+    pixel.rect,
+    colors.rect,
+    propList([symbol('ink'), 36])
+  )
+  assertEquals(pixel.getPixel(0, 0), rgb(255, 0, 0))
 })
 
 test('copies pixels between images, scaled to the destination', () => {

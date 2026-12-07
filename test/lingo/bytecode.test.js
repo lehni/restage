@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../../src/Movie.js'
-import { readCompiledScripts } from '../../src/lingo/bytecode.js'
+import {
+  getScriptIndex,
+  readCompiledScripts,
+  writeScript
+} from '../../src/lingo/bytecode.js'
 import { parseScript } from '../../src/lingo/parse.js'
 import { corpus, readMovie } from '../corpus.js'
 
@@ -44,3 +48,38 @@ test('reads the handlers, properties and globals of compiled scripts', () => {
     }
   }
 })
+
+test('writes compiled scripts back as Director wrote them', () => {
+  for (const key of Object.keys(corpus)) {
+    const movie = new Movie(readMovie(key))
+    const { container } = movie
+    for (const [member, script] of readCompiledScripts(movie)) {
+      assert.deepEqual(
+        Buffer.from(writeScript(script)),
+        clearStringPadding(
+          container.getPayload(getScriptIndex(container, member))
+        ),
+        `${key}: ${member.name}`
+      )
+    }
+  }
+})
+
+// Director pads strings of odd length with whatever was in memory, where we
+// write a zero:
+function clearStringPadding(payload) {
+  const bytes = Buffer.from(payload)
+  const count = bytes.readUInt16BE(78)
+  const records = bytes.readUInt32BE(80)
+  const data = bytes.readUInt32BE(88)
+  for (let i = 0; i < count; i++) {
+    if (bytes.readUInt32BE(records + i * 8) === 1) {
+      const start = data + bytes.readUInt32BE(records + i * 8 + 4)
+      const length = bytes.readUInt32BE(start)
+      if (length % 2) {
+        bytes[start + 4 + length] = 0
+      }
+    }
+  }
+  return bytes
+}

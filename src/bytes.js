@@ -26,11 +26,14 @@ export function readText(bytes) {
   return bytes ? new TextDecoder('macintosh').decode(bytes) : ''
 }
 
-export function writeText(text) {
+// A replacement stands in for the characters MacRoman lacks, if given:
+export function writeText(text, replacement) {
   return Uint8Array.from(text, char => {
     const code = macRoman.indexOf(char)
     if (code !== -1) {
       return code
+    } else if (replacement) {
+      return macRoman.indexOf(replacement)
     } else {
       throw new Error(`Unable to encode '${char}' in MacRoman.`)
     }
@@ -50,8 +53,26 @@ export function getView(bytes) {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
 }
 
-// The characters of MacRoman, by their codes:
+// Flash 5 keeps text in Windows Latin-1 on every platform, where Director on
+// the Mac reads and writes the same bytes as MacRoman:
+export function convertFlashText(text) {
+  return convertText(text, windowsLatin, macRoman)
+}
+
+export function convertDirectorText(text) {
+  return convertText(text, macRoman, windowsLatin)
+}
+
+// The characters of MacRoman and Windows Latin-1, by their codes:
 const macRoman = readText(Uint8Array.from({ length: 256 }, (_, code) => code))
+const windowsLatin = new TextDecoder('windows-1252').decode(
+  Uint8Array.from({ length: 256 }, (_, code) => code)
+)
+
+// Characters without a code in the other character set stay as they are:
+function convertText(text, from, to) {
+  return Array.from(text, char => to[from.indexOf(char)] ?? char).join('')
+}
 
 export function concat(arrays) {
   const result = new Uint8Array(

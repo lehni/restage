@@ -117,6 +117,45 @@ test('types into the input field it focuses', () => {
   assert.notEqual(flash.version, version)
 })
 
+test('types only what the embedded font of the field has', () => {
+  const flash = createFlash('message window')
+  flash.updateMouse([50, 40], true)
+  flash.updateMouse([50, 40], false)
+  // Its font has no capitals, which type as small letters, and no 'ß':
+  for (const key of 'Grüße!') {
+    flash.typeKey(key)
+  }
+  assert.equal(flash.root.getVariable('message'), 'grüe!')
+})
+
+test('edits its focused field at the caret and the selection', () => {
+  const flash = createFlash('message window')
+  const { root } = flash
+  const type = (keys, modifiers) => {
+    for (const key of keys) {
+      flash.typeKey(key, modifiers)
+    }
+  }
+  root.setVariable('message', 'hello')
+  // A click at the field's left edge puts the caret before the text:
+  flash.updateMouse([15, 40], true)
+  flash.updateMouse([15, 40], false)
+  type('x')
+  assert.equal(root.getVariable('message'), 'xhello')
+  // A drag to its right selects all of it:
+  flash.updateMouse([15, 40], true)
+  flash.updateMouse([150, 40], true)
+  flash.updateMouse([150, 40], false)
+  assert.equal(flash.getSelectedText(), 'xhello')
+  type(['ArrowRight', 'ArrowLeft'])
+  type(['ArrowLeft'], { shiftDown: true })
+  type('y')
+  assert.equal(root.getVariable('message'), 'xhelyo')
+  type('a', { commandDown: true })
+  flash.pasteText('Grüße')
+  assert.equal(root.getVariable('message'), 'grüe')
+})
+
 test('keeps masks out of hits', () => {
   // Vectorama's text items mask their text, which fills 48 pixels across:
   const flash = createFlash('-3')
@@ -346,6 +385,16 @@ test('measures clips by what they show', async () => {
   assert.ok(
     Math.abs(flash.root.getClip('item').getProperty('scaleX') - scale) < 0.5
   )
+})
+
+test('selects all with Command-A, also in fields without the letter', async () => {
+  // The scale field's font only has digits and a few letters, not 'a':
+  const flash = createEditor({ scale: '0.75' })
+  await playUntil(flash, () => flash.getFieldAt(50, 215))
+  flash.updateMouse([50, 215], true)
+  flash.updateMouse([50, 215], false)
+  flash.typeKey('a', { commandDown: true })
+  assert.equal(flash.getSelectedText(), '0.75')
 })
 
 test('stops clips that go to frames, unless they play on', async () => {

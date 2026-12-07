@@ -39,7 +39,7 @@ export function readRichText(bytes) {
 // pass the box, and align in it. Paragraphs have their own formats, and space
 // before and after them:
 export function layoutText(
-  { text, runs, paragraphs, rect: [left, , right] },
+  { text, runs, paragraphs, rect: [left, , right], wordWrap = true },
   getFont
 ) {
   // A font's ascent and descent at a size, or the size for browser fonts:
@@ -72,6 +72,8 @@ export function layoutText(
       // Paragraphs start at their first indent, from the left indent:
       let x = leftIndent + (start === 0 ? firstIndent : 0)
       let pieces = []
+      // The x of each position, for carets and selections:
+      let positions = []
       let end = paragraph.length
       // Lines wrap after their last space that fits in the box:
       let wrap = null
@@ -83,6 +85,7 @@ export function layoutText(
         const glyphs = font?.strikes.get(size)
         const outlines = !glyphs && font?.glyphs.size > 0 ? font.glyphs : null
         const [runAscent, runDescent] = getMetrics(run)
+        positions.push(x)
         ascent = Math.max(ascent, runAscent)
         descent = Math.max(descent, runDescent)
         if (char === '\t') {
@@ -94,9 +97,15 @@ export function layoutText(
           const advance = glyphs
             ? glyph?.advance ?? 0
             : (outlines.get(code)?.width ?? 0) * size / font.unitsPerEm
-          if (wrap && char !== ' ' && x + advance > right - left) {
+          if (
+            wordWrap &&
+            wrap &&
+            char !== ' ' &&
+            x + advance > right - left
+          ) {
             ;({ end, x } = wrap)
             pieces = pieces.slice(0, wrap.count)
+            positions = positions.slice(0, end - start)
             break
           }
           if (glyph?.path) {
@@ -117,6 +126,7 @@ export function layoutText(
           }
         }
       }
+      positions.push(x)
       // A fixed line space puts the larger half of what it adds above the
       // line, as Director's screenshots show:
       const height = fixedLineSpace || ascent + descent
@@ -130,10 +140,13 @@ export function layoutText(
             ? space
             : 0
       lines.push({
+        start: position + start,
+        end: position + end,
         y: top + leading + ascent,
         ascent,
         descent,
         width: offset + x,
+        positions: positions.map(position => offset + position),
         pieces: pieces.map(piece => ({ ...piece, x: offset + piece.x }))
       })
       top += height
@@ -144,6 +157,83 @@ export function layoutText(
   }
   return { lines, height: top }
 }
+
+// Flash fields lay out their variable's text with the font's advances, in
+// lines that wrap at the field's width, inside a gutter of 2 pixels. Lines
+// have the x of each of their positions, which caret and selection use:
+export function layoutFlashField(field, text, font) {
+  const { rect, height, align, leftMargin, rightMargin, isWordWrap } = field
+  const [left, top, right] = rect
+  const scale = height / emSize
+  const width = right - left - 4 - leftMargin - rightMargin
+  font.indexByCode ??= new Map(font.codes.map((code, index) => [code, index]))
+  const getAdvance = char => (
+    (font.advances?.[font.indexByCode.get(char.charCodeAt(0))] ?? 0) * scale
+  )
+  const getWidth = string =>
+    [...string].reduce((sum, char) => sum + getAdvance(char), 0)
+  // Paragraphs and their positions, then the lines they wrap into:
+  const paragraphs = []
+  let position = 0
+  for (const match of text.matchAll(/\r\n|\r|\n/g)) {
+    paragraphs.push([position, text.slice(position, match.index)])
+    position = match.index + match[0].length
+  }
+  paragraphs.push([position, text.slice(position)])
+  const pieces = paragraphs.flatMap(([start, paragraph]) => {
+    if (isWordWrap) {
+      const wrapped = []
+      let current = ''
+      let currentStart = start
+      for (const word of paragraph.split(/(?<= )/)) {
+        if (current && getWidth(current + word.trimEnd()) > width) {
+          wrapped.push([currentStart, current])
+          currentStart += current.length
+          current = word
+        } else {
+          current += word
+        }
+      }
+      return [...wrapped, [currentStart, current]]
+    } else {
+      return [[start, paragraph]]
+    }
+  })
+  const ascent = font.ascent * scale
+  const descent = font.descent * scale
+  const lineHeight = ascent + descent + field.leading
+  return pieces.map(([start, string], row) => {
+    const lineWidth = getWidth(string)
+    let x = (
+      left +
+      2 +
+      leftMargin + (
+        align === 'right'
+          ? width - lineWidth
+          : align === 'center'
+            ? (width - lineWidth) / 2
+            : 0
+      )
+    )
+    const positions = [x]
+    for (const char of string) {
+      x += getAdvance(char)
+      positions.push(x)
+    }
+    return {
+      start,
+      end: start + string.length,
+      text: string,
+      positions,
+      y: top + 2 + ascent + row * lineHeight,
+      ascent,
+      descent
+    }
+  })
+}
+
+// Flash fonts draw their glyphs on an em square of 1024 twips:
+export const emSize = 1024 / 20
 
 // The loc after the text before a character's position, on its baseline:
 export function getCharLoc(member, position, getFont) {

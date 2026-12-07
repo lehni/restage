@@ -8,7 +8,8 @@ const patterns = [
   ['space', /[ \t]+/y],
   ['comment', /--(.*)/y],
   ['number', /\d+(\.\d+)?/y],
-  ['string', /"([^"\r\n]*)"/y],
+  // Strings continue on the next line the same way:
+  ['string', /"((?:[^"\r\n]|[¬\\][ \t]*(?:\r\n|\r|\n))*)"/y],
   ['symbol', /#([\p{L}\p{N}_]+)/uy],
   ['identifier', /[\p{L}_][\p{L}\p{N}_]*/uy],
   ['operator', /\.\.|&&|<>|<=|>=|[-+*/&=<>()[\],:.]/y]
@@ -35,10 +36,13 @@ export function tokenize(source) {
         ...(type === 'number' && { isFloat: match[1] !== undefined })
       })
     }
+    const start = index
     index += match[0].length
-    if (type === 'newline' || type === 'continuation') {
+    for (const { index: breakIndex, 0: lineBreak } of match[0].matchAll(
+      /\r\n|\r|\n/g
+    )) {
       line++
-      lineStart = index
+      lineStart = start + breakIndex + lineBreak.length
     }
   }
   tokens.push({ type: 'end', value: null, line, column: index - lineStart + 1 })
@@ -59,9 +63,11 @@ function matchToken(source, index) {
 function getValue(type, match) {
   return type === 'number'
     ? Number(match[0])
-    : type === 'comment' || type === 'string' || type === 'symbol'
-      ? match[1]
-      : type === 'newline'
-        ? null
-        : match[0]
+    : type === 'string'
+      ? match[1].replace(/[¬\\][ \t]*(\r\n|\r|\n)/g, '')
+      : type === 'comment' || type === 'symbol'
+        ? match[1]
+        : type === 'newline'
+          ? null
+          : match[0]
 }

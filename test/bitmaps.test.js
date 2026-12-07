@@ -67,6 +67,16 @@ test('System Mac palette', () => {
   assert.deepEqual(getColor(255), [0, 0, 0])
 })
 
+test('Web 216 palette', () => {
+  const palette = getPalette(null, { id: -8 })
+  const getColor = index => [...palette.subarray(index * 3, index * 3 + 3)]
+  // The 6×6×6 cube from white to black, then black:
+  assert.deepEqual(getColor(0), [255, 255, 255])
+  assert.deepEqual(getColor(1), [255, 255, 204])
+  assert.deepEqual(getColor(215), [0, 0, 0])
+  assert.deepEqual(getColor(255), [0, 0, 0])
+})
+
 test('member palette', () => {
   const movie = new Movie(readMovie('legoProjector'))
   const bitmaps = movie.members.filter(

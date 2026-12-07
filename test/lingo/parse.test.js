@@ -151,7 +151,8 @@ test('put and delete chunks', () => {
     object: identifier('s'),
     kind: 'char',
     index: identifier('a'),
-    end: identifier('b')
+    end: identifier('b'),
+    isDotSyntax: true
   }
   assert.deepEqual(into, {
     type: 'Put',
@@ -163,6 +164,111 @@ test('put and delete chunks', () => {
   assert.deepEqual(after.value.right, { type: 'Constant', name: 'return' })
   assert.equal(deletion.type, 'Delete')
   assert.deepEqual(deletion.target.index, number(1))
+})
+
+test('chunks of the syntax before dots', () => {
+  assert.deepEqual(strip(parseExpression('char 1 to n of s')), {
+    type: 'Chunk',
+    object: identifier('s'),
+    kind: 'char',
+    index: number(1),
+    end: identifier('n')
+  })
+  assert.deepEqual(strip(parseExpression('word 2 of line 3 of s')).object, {
+    type: 'Chunk',
+    object: identifier('s'),
+    kind: 'line',
+    index: number(3),
+    end: null
+  })
+  // The chunk takes the `of` after a property in its index:
+  assert.deepEqual(
+    strip(parseExpression('char the maxInteger of s')).index,
+    { type: 'The', name: 'maxInteger', of: null }
+  )
+  const [deletion] = parseBody('delete char 1 to n of s')
+  assert.equal(deletion.target.type, 'Chunk')
+})
+
+test('counts chunks as before dot syntax, which compiles differently', () => {
+  const parse = source => strip(parseExpression(source))
+  assert.deepEqual(parse('the number of chars of s'), {
+    ...parse('s.char.count'),
+    isThe: true
+  })
+  assert.deepEqual(parse('the last word of s'), {
+    type: 'Chunk',
+    object: identifier('s'),
+    kind: 'word',
+    index: parse('the number of words of s'),
+    end: null,
+    isThe: true
+  })
+})
+
+test('fields without parens', () => {
+  assert.deepEqual(strip(parseExpression('field "x"')), {
+    type: 'CallExpression',
+    callee: 'field',
+    args: [{ type: 'String', value: 'x' }]
+  })
+})
+
+test('go to frames and movies', () => {
+  const string = value => ({ type: 'String', value })
+  assert.deepEqual(
+    parseBody('go frame 5\ngo movie "m"\ngo to frame "a" of movie "m"'),
+    [
+      { type: 'Go', target: number(5), movie: null },
+      { type: 'Go', target: null, movie: string('m') },
+      { type: 'Go', target: string('a'), movie: string('m') }
+    ]
+  )
+  // `go next` compiles to a symbol, as `go #next`:
+  assert.deepEqual(parseBody('go next\ngo to previous'), [
+    { type: 'Go', target: { type: 'Symbol', name: 'next' }, movie: null },
+    { type: 'Go', target: { type: 'Symbol', name: 'previous' }, movie: null }
+  ])
+})
+
+test('deletes chunks, and calls a delete handler with anything else', () => {
+  assert.equal(parseBody('delete char 1 of x')[0].type, 'Delete')
+  assert.deepEqual(parseBody('delete me'), parseBody('delete(me)'))
+  assert.deepEqual(parseBody('delete me')[0], {
+    type: 'Command',
+    name: 'delete',
+    args: [{ type: 'Me' }]
+  })
+})
+
+test('set as assignment', () => {
+  assert.deepEqual(
+    parseBody('set the itemDelimiter to "."\nset x = 1'),
+    parseBody('the itemDelimiter = "."\nx = 1')
+  )
+})
+
+test('put several values', () => {
+  assert.deepEqual(parseBody('put a, b'), [
+    {
+      type: 'Call',
+      expression: {
+        type: 'CallExpression',
+        callee: 'put',
+        args: [identifier('a'), identifier('b')]
+      }
+    }
+  ])
+})
+
+test('ignores what follows the name after end', () => {
+  const { handlers } = parseScript(
+    'on beginSprite me\n  x = 1\nend beginSprite me\non b\nend'
+  )
+  assert.deepEqual(
+    handlers.map(({ name }) => name),
+    ['beginSprite', 'b']
+  )
 })
 
 test('commands without parens', () => {
@@ -311,8 +417,8 @@ test('parses every corpus script', () => {
   for (const source of sources) {
     handlers += parseScript(source).handlers.length
   }
-  assert.equal(sources.size, 109)
-  assert.equal(handlers, 965)
+  assert.equal(sources.size, 134)
+  assert.equal(handlers, 1083)
 })
 
 test('nests else like Director indents it', () => {

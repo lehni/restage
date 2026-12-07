@@ -29,6 +29,18 @@ test('joins continued lines', () => {
   )
 })
 
+test('continues strings on the next line', () => {
+  const tokens = tokenize('"a \u{ac}\nb" & "\\\nc"\nd')
+  assert.deepEqual(
+    tokens.filter(({ type }) => type === 'string').map(({ value }) => value),
+    ['a b', 'c']
+  )
+  assert.deepEqual(
+    tokens.at(-2),
+    { type: 'identifier', value: 'd', line: 4, column: 1 }
+  )
+})
+
 test('keeps comments', () => {
   assert.deepEqual(getValues('a = 1 -- one').at(-2), ['comment', ' one'])
 })

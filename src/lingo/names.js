@@ -40,5 +40,9 @@ export const builtInNames = [
   'enterFrame', 'beginSprite', 'endSprite', 'mouseUp', 'mouseUpOutside',
   'mouseEnter', 'mouseLeave', 'mouseWithin', 'keyDown', 'keyUp', 'stepFrame',
   'getPropertyDescriptionList', 'ancestor', 'getLast', 'append', 'setAt',
-  'setaProp', 'setProp', 'list', 'rollOver'
+  'setaProp', 'setProp', 'list', 'rollOver', 'boxType', 'boxDropShadow',
+  'wordWrap', 'lineHeight', 'margin', 'border', 'alignment', 'mouseMember',
+  'mouseH', 'mouseV', 'clickOn', 'labelList', 'currentSpriteNum', 'marker',
+  'puppetSprite', 'puppetSound', 'numberOfMembers', 'skew', 'clickMode',
+  'fadeTo', 'volume', 'loopCount'
 ]

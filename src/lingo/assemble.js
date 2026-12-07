@@ -1,0 +1,923 @@
+import { parseScript } from './parse.js'
+import {
+  animationProperties,
+  chunkKinds,
+  memberProperties,
+  movieProperties,
+  putPositions,
+  spriteProperties
+} from './decompile.js'
+
+// Compile Lingo to the bytecode Director runs, as Director compiles it. The
+// handlers become what readScript() reads, so writeScript() can write them.
+// Names come from the cast's shared name list, which takes new ones at its
+// end:
+export function assembleScript(source, { names, compilerVersion }) {
+  const script = parseScript(source)
+  const literals = []
+  const handlerNames = script.handlers.map(({ name }) => name.toLowerCase())
+  // Until Director 8.5, variables and literals are numbered in steps of 8:
+  const step = compilerVersion >= 8.5 ? 1 : 8
+  const context = {
+    script,
+    names,
+    compilerVersion,
+    step,
+    literals,
+    handlerNames
+  }
+  return {
+    properties: script.properties,
+    globals: script.globals,
+    handlers: script.handlers.map(handler =>
+      new HandlerAssembler(handler, context).assemble()
+    ),
+    literals,
+    names,
+    compilerVersion,
+    step
+  }
+}
+
+// Lingo ignores case, and names keep the spelling they were first given:
+export function getNameIndex(names, name) {
+  const word = name.toLowerCase()
+  const index = names.findIndex(other => other.toLowerCase() === word)
+  return index >= 0 ? index : names.push(name) - 1
+}
+
+class HandlerAssembler {
+  constructor(handler, context) {
+    this.handler = handler
+    this.context = context
+    this.instructions = []
+    this.locals = []
+    const { script } = context
+    const lowerCase = list => list.map(name => name.toLowerCase())
+    this.params = lowerCase(handler.params)
+    this.globals = lowerCase([...script.globals, ...handler.globals])
+    this.properties = lowerCase(script.properties)
+  }
+
+  assemble() {
+    const { name, params, globals, body } = this.handler
+    this.assembleBlock(body)
+    this.emit('ret')
+    this.resolveJumps()
+    const getSpelling = name => this.getSpelling(name)
+    return {
+      name: getSpelling(name),
+      params: params.map(getSpelling),
+      locals: this.locals,
+      globals: globals.map(getSpelling),
+      instructions: this.instructions
+    }
+  }
+
+  // Arguments take one byte below 32, as numbers in steps of 8 did, and in
+  // MX 2004 below 256:
+  emit(name, argument = null, size = null) {
+    this.instructions.push({
+      name,
+      argument,
+      size: size ?? (argument === null ? 0 : this.getSize(argument))
+    })
+  }
+
+  getSize(number) {
+    return number < (this.context.compilerVersion >= 10 ? 256 : 32) ? 1 : 2
+  }
+
+  // Director 7 pushes integers in two bytes with pushInt8's opcode, 8.5 with
+  // pushInt16's, both keeping larger ones as literals, and MX 2004 in as few
+  // bytes as they need:
+  emitInteger(value) {
+    const { compilerVersion } = this.context
+    if (value === 0) {
+      this.emit('pushZero')
+    } else if (
+      compilerVersion < 10 &&
+      (value < -0x8000 || value >= 0x8000)
+    ) {
+      this.emitLiteral('integer', value)
+    } else if (compilerVersion < 8.5) {
+      this.emit('pushInt8', value, 2)
+    } else if (compilerVersion < 10) {
+      this.emit('pushInt16', value, 2)
+    } else if (value >= -0x80 && value < 0x80) {
+      this.emit('pushInt8', value, 1)
+    } else if (value >= -0x8000 && value < 0x8000) {
+      this.emit('pushInt16', value, 2)
+    } else {
+      this.emit('pushInt32', value, 4)
+    }
+  }
+
+  // Jumps go to labels, which mark the index of the instruction they lead to:
+  createLabel() {
+    return { index: null }
+  }
+
+  placeLabel(label) {
+    label.index = this.instructions.length
+  }
+
+  // Forward jumps take two bytes, as the compiler doesn't know how far they
+  // go when it writes them. endRepeat jumps back by as many bytes:
+  emitJump(name, label) {
+    this.instructions.push({ name, argument: null, size: 2, label })
+  }
+
+  getOffset() {
+    return this.instructions.reduce(
+      (offset, { size }) => offset + 1 + size,
+      0
+    )
+  }
+
+  // endRepeat jumps back to the start of its loop:
+  emitEndRepeat(label) {
+    const offsets = this.instructions
+      .slice(0, label.index)
+      .reduce((offset, { size }) => offset + 1 + size, 0)
+    const distance = this.getOffset() - offsets
+    this.emit('endRepeat', distance)
+  }
+
+  resolveJumps() {
+    const offsets = []
+    let offset = 0
+    for (const instruction of this.instructions) {
+      offsets.push(offset)
+      offset += 1 + instruction.size
+    }
+    offsets.push(offset)
+    this.instructions.forEach((instruction, index) => {
+      const { label } = instruction
+      if (label) {
+        const distance = offsets[label.index] - offsets[index]
+        instruction.argument = distance
+        delete instruction.label
+      }
+    })
+  }
+
+  getName(name) {
+    return getNameIndex(this.context.names, name)
+  }
+
+  // Names keep the spelling they first had in the cast:
+  getSpelling(name) {
+    return this.context.names[this.getName(name)]
+  }
+
+  // Each use of a literal adds one, while MX 2004 shares them:
+  emitLiteral(type, value) {
+    const { literals, compilerVersion } = this.context
+    const index =
+      compilerVersion >= 10
+        ? literals.findIndex(
+            literal => literal.type === type && literal.value === value
+          )
+        : -1
+    this.emitNumbered(
+      'pushCons',
+      index >= 0 ? index : literals.push({ type, value }) - 1
+    )
+  }
+
+  // MX 2004 pushes floats in place that 32 bits hold exactly:
+  emitFloat(value) {
+    if (this.context.compilerVersion >= 10 && Math.fround(value) === value) {
+      const view = new DataView(new ArrayBuffer(4))
+      view.setFloat32(0, value)
+      this.emit('pushFloat32', view.getInt32(0), 4)
+    } else {
+      this.emitLiteral('float', value)
+    }
+  }
+
+  // Variables and literals are numbered in steps of 8 before Director 8.5,
+  // and take one byte for the first 32:
+  emitNumbered(name, number) {
+    this.emit(name, number * this.context.step, this.getSize(number))
+  }
+
+  // Variables are the handler's params, the globals it or its script
+  // declares, its script's properties, or else its locals:
+  emitVariable(prefix, name) {
+    const [kind, number] = this.getVariable(name)
+    if (kind === 'Param' || kind === 'Local') {
+      this.emitNumbered(prefix + kind, number)
+    } else {
+      this.emit(prefix + kind, number)
+    }
+  }
+
+  getVariable(name) {
+    const word = name.toLowerCase()
+    const paramIndex = this.params.indexOf(word)
+    if (paramIndex >= 0) {
+      return ['Param', paramIndex]
+    } else if (this.globals.includes(word)) {
+      return ['Global', this.getName(name)]
+    } else if (this.properties.includes(word)) {
+      return ['Prop', this.getName(name)]
+    } else {
+      let localIndex = this.locals.findIndex(
+        local => local.toLowerCase() === word
+      )
+      if (localIndex < 0) {
+        localIndex = this.locals.push(this.getSpelling(name)) - 1
+      }
+      return ['Local', localIndex]
+    }
+  }
+
+  assembleBlock(statements) {
+    for (const statement of statements) {
+      this.assembleStatement(statement)
+    }
+  }
+
+  assembleStatement(statement) {
+    switch (statement.type) {
+      case 'Global':
+      case 'Comment':
+        break
+      case 'Assign':
+        this.assembleAssign(statement)
+        break
+      case 'Call':
+        this.assembleCall(statement.expression, true)
+        break
+      case 'Return':
+        // From Director 8, returns from inside a case drop its subject first:
+        if (this.stackDepth && this.context.compilerVersion >= 8) {
+          this.emit('pop', this.stackDepth)
+        }
+        if (statement.value) {
+          this.assembleExpression(statement.value)
+        }
+        this.emit('pushArgListNoRet', statement.value ? 1 : 0)
+        this.emit('extCall', this.getName('return'))
+        break
+      case 'Exit':
+        // Exits from inside a case drop its subject first:
+        if (this.stackDepth) {
+          this.emit('pop', this.stackDepth)
+        }
+        this.emit('ret')
+        break
+      case 'If':
+        this.assembleIf(statement)
+        break
+      case 'RepeatWhile':
+      case 'RepeatWith':
+      case 'RepeatIn':
+        this.assembleRepeat(statement)
+        break
+      case 'ExitRepeat':
+        this.emitJump('jmp', this.loop.exit)
+        break
+      case 'NextRepeat':
+        this.emitJump('jmp', this.loop.next)
+        break
+      case 'Go': {
+        // A movie without a frame starts at its first:
+        const { target, movie } = statement
+        const args = [
+          target ?? { type: 'Number', value: 1, isFloat: false },
+          ...(movie ? [movie] : [])
+        ]
+        this.assembleCall({ type: 'CallExpression', callee: 'go', args }, true)
+        break
+      }
+      case 'Put':
+        this.assemblePut(statement)
+        break
+      case 'Delete':
+        this.assembleDelete(statement)
+        break
+      case 'Case':
+        this.assembleCase(statement)
+        break
+      case 'Tell': {
+        this.assembleExpression(statement.target)
+        this.emit('startTell')
+        const { isInTell } = this
+        this.isInTell = true
+        this.assembleBlock(statement.body)
+        this.isInTell = isInTell
+        this.emit('endTell')
+        break
+      }
+      case 'Command':
+        this.assembleCall(
+          {
+            type: 'CallExpression',
+            callee: statement.name,
+            args: statement.args
+          },
+          true
+        )
+        break
+      default:
+        throw new Error(`Unsupported Lingo construct: '${statement.type}'.`)
+    }
+  }
+
+  assembleIf({ condition, then, else: otherwise }) {
+    const elseLabel = this.createLabel()
+    this.assembleExpression(condition)
+    this.emitJump('jmpIfZ', elseLabel)
+    this.assembleBlock(then)
+    if (otherwise?.length) {
+      const endLabel = this.createLabel()
+      this.emitJump('jmp', endLabel)
+      this.placeLabel(elseLabel)
+      this.assembleBlock(otherwise)
+      this.placeLabel(endLabel)
+    } else {
+      this.placeLabel(elseLabel)
+    }
+  }
+
+  // Loops test at their start and jump out with jmpIfZ, and end in an
+  // endRepeat back to their start. `repeat with` counts its variable up or
+  // down, and `repeat with x in list` keeps the list, its count and the
+  // index on the stack:
+  assembleRepeat(statement) {
+    const { type, variable } = statement
+    const outer = this.loop
+    const start = this.createLabel()
+    const loop = { next: this.createLabel(), exit: this.createLabel() }
+    this.loop = loop
+    if (type === 'RepeatWhile') {
+      this.placeLabel(start)
+      this.assembleExpression(statement.condition)
+      this.emitJump('jmpIfZ', loop.exit)
+      this.assembleBlock(statement.body)
+      this.placeLabel(loop.next)
+      this.emitEndRepeat(start)
+      this.placeLabel(loop.exit)
+    } else if (type === 'RepeatWith') {
+      this.assembleExpression(statement.from)
+      this.emitVariable('set', variable)
+      this.placeLabel(start)
+      this.emitVariable('get', variable)
+      this.assembleExpression(statement.to)
+      this.emit(statement.down ? 'gtEq' : 'ltEq')
+      this.emitJump('jmpIfZ', loop.exit)
+      this.assembleBlock(statement.body)
+      this.placeLabel(loop.next)
+      this.emitInteger(statement.down ? -1 : 1)
+      this.emitVariable('get', variable)
+      this.emit('add')
+      this.emitVariable('set', variable)
+      this.emitEndRepeat(start)
+      this.placeLabel(loop.exit)
+    } else {
+      this.assembleExpression(statement.list)
+      this.emit('peek', 0)
+      this.emit('pushArgList', 1)
+      this.emit('extCall', this.getName('count'))
+      this.emit('pushInt8', 1, 1)
+      this.placeLabel(start)
+      this.emit('peek', 0)
+      this.emit('peek', 2)
+      this.emit('ltEq')
+      this.emitJump('jmpIfZ', loop.exit)
+      this.emit('peek', 2)
+      this.emit('peek', 1)
+      this.emit('pushArgList', 2)
+      this.emit('extCall', this.getName('getAt'))
+      this.emitVariable('set', variable)
+      this.assembleBlock(statement.body)
+      this.placeLabel(loop.next)
+      this.emit('pushInt8', 1, 1)
+      this.emit('add')
+      this.emitEndRepeat(start)
+      this.placeLabel(loop.exit)
+      this.emit('pop', 3)
+    }
+    this.loop = outer
+  }
+
+  // A case keeps its subject on the stack, and each label peeks at it to
+  // compare. Labels that share a branch compare with <> and jump into it, the
+  // last one with = and past it. Branches end in a jump to the `pop` that
+  // drops the subject, before which an otherwise branch may come:
+  assembleCase({ subject, branches, otherwise }) {
+    const end = this.createLabel()
+    this.assembleExpression(subject)
+    this.stackDepth = (this.stackDepth ?? 0) + 1
+    branches.forEach(({ labels, body }, index) => {
+      const bodyLabel = this.createLabel()
+      const next = this.createLabel()
+      labels.forEach((label, labelIndex) => {
+        const isLast = labelIndex === labels.length - 1
+        this.emit('peek', 0)
+        this.assembleExpression(label)
+        this.emit(isLast ? 'eq' : 'ntEq')
+        this.emitJump('jmpIfZ', isLast ? next : bodyLabel)
+      })
+      this.placeLabel(bodyLabel)
+      this.assembleBlock(body)
+      if (otherwise || index < branches.length - 1) {
+        this.emitJump('jmp', end)
+      }
+      this.placeLabel(next)
+    })
+    if (otherwise) {
+      this.assembleBlock(otherwise)
+    }
+    this.placeLabel(end)
+    this.stackDepth--
+    this.emit('pop', 1)
+  }
+
+  // `put x after s` and `put x into char 1 of s` write to variables and
+  // fields, numbering params and locals in single steps:
+  assemblePut({ value, position, target }) {
+    if (!position) {
+      this.assembleCall(
+        { type: 'CallExpression', callee: 'put', args: [value] },
+        true
+      )
+    } else if (position === 'into' && target.type === 'Identifier') {
+      this.assembleAssign({ target, value })
+    } else if (isPropertyIndex(target)) {
+      // `put x after s.word[2]` sets the contents of the chunk by reference,
+      // swapped in front of the value:
+      this.assembleExpression(value)
+      this.emit('pushArgList', this.assembleIndexArgs(target, true))
+      this.emit('objCall', this.getName('getPropRef'))
+      this.emit('swap')
+      this.emit('pushArgListNoRet', 2)
+      this.emit('objCall', this.getName(putMethods[position]))
+    } else {
+      this.assembleExpression(value)
+      const isChunk = target.type === 'Chunk' && !target.isDotSyntax
+      const object = isChunk ? this.assembleChunkRanges(target) : target
+      const kind = this.assembleReference(object, 1)
+      this.emit(
+        isChunk ? 'putChunk' : 'put',
+        (putPositions.indexOf(position) << 4) | kind
+      )
+    }
+  }
+
+  // `delete word 2 of s` numbers params and locals as getParam does, and
+  // `delete s.word[2]` takes the chunk by reference:
+  assembleDelete({ target }) {
+    if (target.isDotSyntax) {
+      this.emit('pushArgList', this.assembleIndexArgs(target, true))
+      this.emit('objCall', this.getName('getPropRef'))
+      this.emit('pushArgListNoRet', 1)
+      this.emit('objCall', this.getName('delete'))
+    } else {
+      const object = this.assembleChunkRanges(target)
+      this.emit(
+        'deleteChunk',
+        this.assembleReference(object, this.context.step)
+      )
+    }
+  }
+
+  // Variables and fields that put and chunk commands write to, by their kind:
+  assembleReference(object, step) {
+    if (object.type === 'Identifier' || object.type === 'Me') {
+      const [kind, number] = this.getVariable(
+        object.type === 'Me' ? 'me' : object.name
+      )
+      if (kind === 'Param' || kind === 'Local') {
+        this.emitInteger(number * step)
+      } else {
+        this.emit('pushVarRef', number)
+      }
+      return referenceKinds[kind]
+    } else if (
+      object.type === 'CallExpression' &&
+      object.callee.toLowerCase() === 'field'
+    ) {
+      this.assembleMember(object)
+      return 6
+    } else {
+      throw new Error(
+        `Unsupported Lingo construct: 'Reference ${object.type}'.`
+      )
+    }
+  }
+
+  // Members push their name or number and their cast library, 0 for any:
+  assembleMember({ args: [id, castLib] }) {
+    this.assembleExpression(id)
+    if (castLib) {
+      this.assembleExpression(castLib)
+    } else {
+      this.emitInteger(0)
+    }
+  }
+
+  assembleAssign({ target, value }) {
+    if (target.type === 'Identifier' || target.type === 'Me') {
+      this.assembleExpression(value)
+      this.emitVariable('set', target.type === 'Me' ? 'me' : target.name)
+    } else if (target.type === 'The') {
+      this.assembleExpression(value)
+      this.assembleThe(target, 'set')
+    } else if (target.type === 'Index' || target.type === 'Chunk') {
+      // `list[i] = x` sets an item, `object.prop[i] = x` and
+      // `s.char[i] = x` one of the property:
+      // setProp returns, even as a statement:
+      const args = this.assembleIndexArgs(target)
+      const isSetProp = args > 2 || target.type === 'Chunk'
+      this.assembleExpression(value)
+      this.emit(isSetProp ? 'pushArgList' : 'pushArgListNoRet', args + 1)
+      this.emit('objCall', this.getName(isSetProp ? 'setProp' : 'setAt'))
+    } else if (target.type === 'Property') {
+      this.assembleObject(target.object)
+      this.assembleExpression(value)
+      this.emit('setObjProp', this.getName(target.name))
+    } else {
+      throw new Error(`Unsupported Lingo construct: 'Assign ${target.type}'.`)
+    }
+  }
+
+  assembleCall(expression, isStatement) {
+    if (
+      isStatement &&
+      expression.type === 'CallExpression' &&
+      expression.callee.toLowerCase() === 'hilite' &&
+      expression.args[0]?.type === 'Chunk'
+    ) {
+      // `hilite char 1 to 3 of field "x"`:
+      this.assembleMember(this.assembleChunkRanges(expression.args[0]))
+      this.emit('hiliteChunk')
+      return
+    }
+    const pushArgs = count =>
+      this.emit(isStatement ? 'pushArgListNoRet' : 'pushArgList', count)
+    if (expression.type === 'CallExpression') {
+      const { callee, args } = expression
+      for (const arg of args) {
+        this.assembleExpression(arg)
+      }
+      pushArgs(args.length)
+      // `new` calls the built-in one, which calls the script's own:
+      const handlerIndex =
+        callee.toLowerCase() === 'new'
+          ? -1
+          : this.context.handlerNames.indexOf(callee.toLowerCase())
+      if (this.isInTell) {
+        this.emit('tellCall', this.getName(callee))
+      } else if (handlerIndex >= 0) {
+        this.emit('localCall', handlerIndex)
+      } else {
+        this.emit('extCall', this.getName(callee))
+      }
+    } else if (expression.type === 'MethodCall') {
+      const { object, name, args } = expression
+      this.assembleExpression(object)
+      for (const arg of args) {
+        this.assembleExpression(arg)
+      }
+      pushArgs(args.length + 1)
+      this.emit('objCall', this.getName(name))
+    } else {
+      throw new Error(`Unsupported Lingo construct: '${expression.type}'.`)
+    }
+  }
+
+  // Some constants are numbers and strings, the others calls:
+  assembleConstant(name) {
+    if (name === 'true' || name === 'false') {
+      this.emitInteger(name === 'true' ? 1 : 0)
+    } else if (name in constantStrings) {
+      this.emitLiteral('string', constantStrings[name])
+    } else {
+      this.emit('pushArgList', 0)
+      this.emit('extCall', this.getName(name))
+    }
+  }
+
+  // `the` properties of the movie are built-in functions, numbered properties
+  // or named ones. Those of sprites, sounds, cast libraries and members follow
+  // what they belong to, by their number and the kind of their owner:
+  assembleThe({ name, of }, prefix) {
+    const word = name.toLowerCase()
+    const getId = properties =>
+      properties.findIndex(property => property?.toLowerCase() === word)
+    const emitProperty = (type, id) => {
+      this.emitInteger(id)
+      this.emit(prefix, type)
+    }
+    if (!of) {
+      if (prefix === 'get' && theBuiltins.includes(word)) {
+        this.emit('pushArgList', 0)
+        this.emit('theBuiltin', this.getName(name))
+      } else if (getId(movieProperties) >= 0) {
+        emitProperty(0x00, getId(movieProperties))
+      } else if (getId(animationProperties) >= 0) {
+        emitProperty(0x07, getId(animationProperties))
+      } else {
+        this.emit(`${prefix}MovieProp`, this.getName(name))
+      }
+    } else if (
+      of.type === 'CallExpression' &&
+      of.args.length === 1 && (
+        of.callee.toLowerCase() === 'sprite' && getId(spriteProperties) >= 0 ||
+        of.callee.toLowerCase() === 'sound' && word === 'volume'
+      )
+    ) {
+      this.assembleExpression(of.args[0])
+      emitProperty(
+        of.callee.toLowerCase() === 'sprite' ? 0x06 : 0x04,
+        of.callee.toLowerCase() === 'sprite' ? getId(spriteProperties) : 1
+      )
+    } else if (word === 'numberofmembers') {
+      this.assembleExpression(of.args[0])
+      emitProperty(0x08, 0x02)
+    } else if (word === 'number' && of.type === 'Identifier') {
+      // `the number of castMembers`, in any cast:
+      this.emitInteger(0)
+      emitProperty(0x08, 0x02)
+    } else if (getId(memberProperties) >= 0) {
+      const isChunk = of.type === 'Chunk'
+      const member = isChunk ? this.assembleChunkRanges(of) : of
+      const kind = member.callee.toLowerCase()
+      this.assembleMember(member)
+      emitProperty(
+        (kind === 'field' ? 0x0b : kind === 'script' ? 0x14 : 0x09) +
+        (isChunk ? 1 : 0),
+        getId(memberProperties)
+      )
+    } else {
+      throw new Error(`Unsupported Lingo construct: 'The ${name}'.`)
+    }
+  }
+
+  // Chunks push the first and last of chars, words, items and lines, with 0
+  // for those not asked for, and the last 0 for single ones. Returns what the
+  // chunks are of:
+  assembleChunkRanges(chunk) {
+    if (chunk.isThe) {
+      // `the last word of s` gives its first char as -30001, counting down
+      // from -30000 for the last char:
+      this.emitInteger(-30000 - chunkKinds.indexOf(chunk.kind))
+      for (let i = 0; i < 7; i++) {
+        this.emitInteger(0)
+      }
+      return chunk.object
+    }
+    const ranges = new Map()
+    let object = chunk
+    while (object.type === 'Chunk') {
+      ranges.set(object.kind, object)
+      object = object.object
+    }
+    for (const kind of chunkKinds) {
+      const range = ranges.get(kind)
+      if (range) {
+        this.assembleExpression(range.index)
+        if (range.end) {
+          this.assembleExpression(range.end)
+        } else {
+          this.emitInteger(0)
+        }
+      } else {
+        this.emitInteger(0)
+        this.emitInteger(0)
+      }
+    }
+    return object
+  }
+
+  // Push what `list[i]`, `object.prop[i..j]` and `s.char[i]` call their
+  // method with, and return how many:
+  assembleIndexArgs(node, isReference = false) {
+    const { object, index, end } = node
+    const isProperty = node.type === 'Chunk' || object.type === 'Property'
+    if (isProperty) {
+      this.assembleOwner(
+        node.type === 'Chunk' ? object : object.object,
+        isReference
+      )
+      this.emit(
+        'pushSymb',
+        this.getName(node.type === 'Chunk' ? node.kind : object.name)
+      )
+    } else {
+      this.assembleObject(object)
+    }
+    this.assembleExpression(index)
+    if (end) {
+      this.assembleExpression(end)
+    }
+    return (isProperty ? 3 : 2) + (end ? 1 : 0)
+  }
+
+  // What chunks and items belong to: chunks and items of other ones are
+  // taken by reference, as are the variables of chunks that are changed:
+  assembleOwner(owner, isReference) {
+    if (isPropertyIndex(owner)) {
+      this.emit('pushArgList', this.assembleIndexArgs(owner, isReference))
+      this.emit('objCall', this.getName('getPropRef'))
+    } else if (isReference && isVariable(owner)) {
+      const [kind, number] = this.getVariable(getVariableName(owner))
+      if (kind === 'Param' || kind === 'Local') {
+        this.emitInteger(number)
+      } else {
+        this.emit('pushVarRef', number)
+      }
+      this.emit('pushChunkVarRef', referenceKinds[kind])
+    } else {
+      this.assembleObject(owner)
+    }
+  }
+
+  assembleIndex(node) {
+    const args = this.assembleIndexArgs(node)
+    this.emit('pushArgList', args)
+    this.emit('objCall', this.getName(args > 2 ? 'getProp' : 'getAt'))
+  }
+
+  // `char 1 to 3 of s` pushes its ranges, then what they are of:
+  assembleChunk(node) {
+    if (node.isThe) {
+      // `the last word of s` follows the movie's numbered properties:
+      this.assembleExpression(node.object)
+      this.emitInteger(12 + chunkKinds.indexOf(node.kind))
+      this.emit('get', 0x00)
+    } else if (node.isDotSyntax) {
+      this.assembleIndex(node)
+    } else {
+      const object = this.assembleChunkRanges(node)
+      this.assembleExpression(object)
+      this.emit('getChunk')
+    }
+  }
+
+  // MX 2004 gets the properties that others are read from or set on with
+  // getChainedProp:
+  assembleObject(node) {
+    if (isPropertyIndex(node)) {
+      this.assembleOwner(node, false)
+    } else if (
+      node.type === 'Property' &&
+      this.context.compilerVersion >= 10 &&
+      !(node.name.toLowerCase() === 'count' && node.object.type === 'Property')
+    ) {
+      this.assembleObject(node.object)
+      this.emit('getChainedProp', this.getName(node.name))
+    } else {
+      this.assembleExpression(node)
+    }
+  }
+
+  assembleExpression(node) {
+    switch (node.type) {
+      case 'Number':
+        if (node.isFloat) {
+          this.emitFloat(node.value)
+        } else {
+          this.emitInteger(node.value)
+        }
+        break
+      case 'String':
+        this.emitLiteral('string', node.value)
+        break
+      case 'Symbol':
+        this.emit('pushSymb', this.getName(node.name))
+        break
+      case 'Identifier':
+      case 'Me':
+        this.emitVariable('get', node.type === 'Me' ? 'me' : node.name)
+        break
+      case 'Binary':
+        this.assembleExpression(node.left)
+        this.assembleExpression(node.right)
+        this.emit(binaryOpcodes[node.operator.toLowerCase()])
+        break
+      case 'Unary':
+        // Unary plus compiles to nothing:
+        this.assembleExpression(node.operand)
+        if (node.operator !== '+') {
+          this.emit(node.operator === '-' ? 'inv' : 'not')
+        }
+        break
+      case 'List':
+        for (const item of node.items) {
+          this.assembleExpression(item)
+        }
+        this.emit('pushArgList', node.items.length)
+        this.emit('pushList')
+        break
+      case 'PropList':
+        for (const [key, value] of node.entries) {
+          this.assembleExpression(key)
+          this.assembleExpression(value)
+        }
+        this.emit('pushArgList', node.entries.length * 2)
+        this.emit('pushPropList')
+        break
+      case 'Constant':
+        this.assembleConstant(node.name.toLowerCase())
+        break
+      case 'Index':
+        this.assembleIndex(node)
+        break
+      case 'The':
+        this.assembleThe(node, 'get')
+        break
+      case 'Chunk':
+        this.assembleChunk(node)
+        break
+      case 'Property':
+        // `object.prop.count` counts with a method of the object:
+        if (node.isThe) {
+          // `the number of words of s`:
+          this.assembleExpression(node.object.object)
+          this.emitInteger(chunkKinds.indexOf(node.object.name) + 1)
+          this.emit('get', 0x01)
+        } else if (
+          node.name.toLowerCase() === 'count' &&
+          node.object.type === 'Property'
+        ) {
+          this.assembleOwner(node.object.object, false)
+          this.emit('pushSymb', this.getName(node.object.name))
+          this.emit('pushArgList', 2)
+          this.emit('objCall', this.getName('count'))
+        } else {
+          this.assembleObject(node.object)
+          this.emit('getObjProp', this.getName(node.name))
+        }
+        break
+      case 'CallExpression':
+      case 'MethodCall':
+        this.assembleCall(node, false)
+        break
+      default:
+        throw new Error(`Unsupported Lingo construct: '${node.type}'.`)
+    }
+  }
+}
+
+const binaryOpcodes = {
+  '*': 'mul',
+  '+': 'add',
+  '-': 'sub',
+  '/': 'div',
+  'mod': 'mod',
+  '&': 'joinStr',
+  '&&': 'joinPadStr',
+  '<': 'lt',
+  '<=': 'ltEq',
+  '<>': 'ntEq',
+  '=': 'eq',
+  '>': 'gt',
+  '>=': 'gtEq',
+  'and': 'and',
+  'or': 'or',
+  'contains': 'containsStr',
+  'starts': 'contains0Str'
+}
+
+const constantStrings = {
+  empty: '',
+  return: '\r',
+  tab: '\t',
+  quote: '"'
+}
+
+// The `the` properties that are built-in functions:
+const theBuiltins = [
+  'clickloc', 'clickon', 'commanddown', 'controldown', 'doubleclick', 'frame',
+  'key', 'keycode', 'labellist', 'machinetype', 'maxinteger', 'mousedown',
+  'mouseh', 'mousemember', 'mousev', 'optiondown', 'shiftdown', 'systemdate',
+  'ticks'
+]
+
+function isPropertyIndex(node) {
+  return (
+    node.type === 'Chunk' && node.isDotSyntax ||
+    node.type === 'Index' && node.object.type === 'Property'
+  )
+}
+
+function isVariable(node) {
+  return node.type === 'Identifier' || node.type === 'Me'
+}
+
+function getVariableName(node) {
+  return node.type === 'Me' ? 'me' : node.name
+}
+
+const putMethods = {
+  into: 'setContents',
+  after: 'setContentsAfter',
+  before: 'setContentsBefore'
+}
+
+const referenceKinds = { Global: 1, Prop: 3, Param: 4, Local: 5 }

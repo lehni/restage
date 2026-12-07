@@ -63,6 +63,29 @@ test('calls a handler on all behaviours that have it', () => {
   assert.deepEqual(calls, [['window', true], ['chooser', true]])
 })
 
+test('takes members by their number or name, as Director 4 did', () => {
+  const player = new Player(new Movie(readMovie('autobahn')))
+  const sprite = player.getSprite(3)
+  sprite.member = 10
+  assert.equal(sprite.member.number, 10)
+  assert.ok(sprite.member.width > 0)
+  sprite.member = 'shot'
+  assert.equal(sprite.member.name, 'shot')
+})
+
+test('skews sprites from Lingo', () => {
+  const player = new Player(new Movie(readMovie('autobahn')))
+  const sprite = player.getSprite(3)
+  sprite.member = 10
+  const { rect } = sprite
+  sprite.skew = 180
+  // Upside down around its registration point, in the same rect:
+  assert.equal(sprite.skew, 180)
+  assert.deepEqual(sprite.rect, rect)
+  sprite.skew = 45
+  assert.ok(sprite.rect.width > rect.width)
+})
+
 test('keeps rotation and blend as numbers', () => {
   const player = new Player(new Movie(readMovie('legoEps')))
   const sprite = player.getSprite(5)
@@ -134,6 +157,12 @@ test('hits Flash sprites on their shapes', async () => {
   sprite.member.clickMode = symbol('boundingBox')
   assert.equal(sprite.member.clickMode, symbol('boundingBox'))
   assert.deepEqual([isHit(1, 1), isHit(19, 9)], [true, true])
+  // A sprite's own click mode wins over its member's:
+  sprite.member.clickMode = symbol('opaque')
+  assert.equal(sprite.clickMode, symbol('opaque'))
+  sprite.clickMode = symbol('boundingBox')
+  assert.equal(sprite.member.clickMode, symbol('opaque'))
+  assert.deepEqual([isHit(1, 1), isHit(19, 9)], [true, true])
 })
 
 test('bounds rotated sprites in their rect', async () => {
@@ -204,6 +233,43 @@ test('drives Flash sprites from Lingo', async () => {
   sprite.setFlashProperty('', symbol('scaleX'), 50)
   sprite.frame = 1
   assert.equal(sprite.frame, 1)
+})
+
+test('passes text to Flash as Director did on the Mac', async () => {
+  const consoleSwf = new Movie(readMovie('playground')).members.find(
+    member => member.name === 'console'
+  ).swf
+  const target = new Movie(readMovie('legoEps'))
+  const movie = new Movie(await replaceAsset(target, 'am black 1', consoleSwf))
+  const player = await Player.load(movie)
+  player.tick()
+  const sprite = player.getSprite(5)
+  sprite.setMemberData(
+    movie.members.find(member => member.name === 'am black 1')
+  )
+  // Flash 5 keeps text in Windows Latin-1, where Director reads the same
+  // bytes as MacRoman, so a typed 'ü' (0xfc) reaches Lingo as '¸', which the
+  // playground converts back, and Lingo's 'ü' (0x9f) shows as 'Ÿ':
+  const { root } = sprite.getFlash()
+  root.setVariable('text', 'ü')
+  assert.equal(sprite.getVariable('text'), '¸')
+  sprite.setVariable('text', 'ü')
+  assert.equal(root.getVariable('text'), 'Ÿ')
+})
+
+test('keeps the registration point of scaled Flash members in place', async () => {
+  // Autobahn's shots scale their member, and still fly down the lane:
+  const player = await Player.load(new Movie(readMovie('autobahn')))
+  const shot = player.lingo.member('shot')
+  shot.scale = 100 / 1.75
+  assert.deepEqual(
+    [shot.width, shot.height, shot.regPoint],
+    [33, 23, point(16, 11)]
+  )
+  // A registration point set at a scale scales with the member:
+  shot.regPoint = point(8, 4)
+  shot.scale = 200 / 1.75
+  assert.deepEqual(shot.regPoint, point(16, 8))
 })
 
 test('sets the line size of shapes', () => {

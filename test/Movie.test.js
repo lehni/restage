@@ -61,10 +61,12 @@ test('members by cast library', () => {
 test('stage colour and default palette', () => {
   assert.deepEqual(getMovie('legoProjector').config.stageColor, [255, 255, 255])
   assert.deepEqual(getMovie('rubik').config.stageColor, [153, 153, 153])
+  // System - Win, but System - Mac and Web 216 in the 1999 features:
+  const palettes = { autobahn: -8, playDesign: -1 }
   for (const key of Object.keys(corpus)) {
     assert.deepEqual(
       getMovie(key).config.defaultPalette,
-      { castLib: -1, id: -102 },
+      { castLib: -1, id: palettes[key] ?? -102 },
       key
     )
   }
@@ -152,6 +154,37 @@ test('decodes every member', () => {
       }
     }
   }
+})
+
+test('decodes fields with their box and style runs', () => {
+  const field = getMemberByName(getMovie('playDesign'), 'background list')
+  assert.equal(field.text, ' none\r kitchen\r office\r house\r')
+  assert.deepEqual(field.runs, [
+    {
+      position: 0,
+      font: 'Andale Mono *',
+      size: 10,
+      color: [0, 0, 0],
+      bold: false,
+      italic: false,
+      underline: false
+    }
+  ])
+  assert.deepEqual(field.rect, [0, 0, 71, 13])
+  assert.deepEqual(
+    [field.border, field.margin, field.boxDropShadow, field.boxType],
+    [1, 2, 0, 'fixed']
+  )
+  assert.deepEqual(field.paragraphs[0].alignment, 'left')
+  assert.deepEqual(field.bgColor, [255, 255, 255])
+})
+
+test('decodes buttons as fields with their type', () => {
+  const button = getMemberByName(getMovie('playDesign'), 'rotate check')
+  assert.equal(button.text, 'rotate')
+  assert.deepEqual(button.rect, [0, 0, 43, 12])
+  assert.equal(button.buttonType, 'checkBox')
+  assert.equal(button.hilite, false)
 })
 
 test('decodes sounds as their samples', () => {

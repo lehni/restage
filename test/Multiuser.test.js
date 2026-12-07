@@ -113,6 +113,13 @@ test('writes messages in the format of the Multiuser Xtra', () => {
   ])
 })
 
+test('sends strings as their MacRoman bytes, as the Xtra did on the Mac', () => {
+  const bytes = writeMessage('message', '*', '*', 'üß', 0, 0)
+  // The content comes last, after its length:
+  assert.deepEqual([...bytes.subarray(-2)], [0x9f, 0xa7])
+  assert.equal(readMessage(bytes).message.content, 'üß')
+})
+
 test('waits for messages that arrive in parts', () => {
   const bytes = writeMessage('status', '*', '*', undefined, 0, 0)
   assert.equal(readMessage(bytes.subarray(0, bytes.length - 1)), null)

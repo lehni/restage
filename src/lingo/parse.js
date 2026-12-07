@@ -16,9 +16,13 @@ const constants = [
 
 const chunkKinds = ['char', 'word', 'item', 'line']
 
+const goSymbols = ['previous', 'loop', 'next']
+
 // Functions that also take their argument without parens: `script "x"`,
 // `xtra "fileio"`, `the number of member aName`:
-const referenceFunctions = ['script', 'xtra', 'castlib', 'member', 'sprite']
+const referenceFunctions = [
+  'script', 'xtra', 'castlib', 'member', 'sprite', 'field'
+]
 
 // Words that end an expression, so they are never a reference's argument:
 const keywords = [
@@ -44,11 +48,36 @@ export function parseExpression(source) {
   return expression
 }
 
+// `the number of words of s`, as `s.word.count`:
+export function getChunkCount(object, kind, line) {
+  return {
+    type: 'Property',
+    object: { type: 'Property', object, name: kind, line },
+    name: 'count',
+    isThe: true,
+    line
+  }
+}
+
+// `the last word of s`, as `s.word[s.word.count]`:
+export function getLastChunk(object, kind, line) {
+  return {
+    type: 'Chunk',
+    object,
+    kind,
+    index: getChunkCount(object, kind, line),
+    end: null,
+    isThe: true,
+    line
+  }
+}
+
 class Parser {
   constructor(source) {
     this.tokens = tokenize(source)
     this.index = 0
     this.globals = null
+    this.isChunkIndex = false
   }
 
   get token() {
@@ -181,8 +210,9 @@ class Parser {
     this.globals = []
     const body = this.parseBlock(['end'])
     const endLine = this.next().line
-    // `end` may repeat the handler's name:
-    if (!this.isLineEnd()) {
+    // `end` may repeat the handler's name, and Director ignores what
+    // follows it, as in `end beginSprite me`:
+    while (!this.isLineEnd()) {
       this.next()
     }
     this.endLine()
@@ -247,16 +277,56 @@ class Parser {
     const { line } = this.token
     if (this.acceptWord('put')) {
       const value = this.parseExpression()
+      // `put a, b` shows several values, as a call to `put`:
+      if (this.isOperator(',')) {
+        const args = [value]
+        while (this.acceptOperator(',')) {
+          args.push(this.parseExpression())
+        }
+        return {
+          type: 'Call',
+          expression: { type: 'CallExpression', callee: 'put', args, line },
+          line
+        }
+      }
       const position = ['into', 'after', 'before'].find(
         word => this.acceptWord(word)
       ) ?? null
       const target = position ? this.parseExpression() : null
       return { type: 'Put', value, position, target, line }
+    } else if (this.acceptWord('set')) {
+      // `set x to 1`, the assignment before `x = 1`:
+      const target = this.parsePostfix()
+      if (!this.acceptWord('to')) {
+        this.expectOperator('=')
+      }
+      return { type: 'Assign', target, value: this.parseExpression(), line }
     } else if (this.acceptWord('delete')) {
-      return { type: 'Delete', target: this.parseExpression(), line }
+      // `delete` deletes chunks, and calls a `delete` handler on all else,
+      // as in `delete me`:
+      const target = this.parseExpression()
+      return target.type === 'Chunk'
+        ? { type: 'Delete', target, line }
+        : { type: 'Command', name: 'delete', args: [target], line }
     } else if (this.acceptWord('go')) {
+      // `go to frame f of movie m`, with the frame or the movie left out:
       this.acceptWord('to')
-      return { type: 'Go', target: this.parseExpression(), line }
+      let target = null
+      let movie = null
+      if (goSymbols.some(word => this.isWord(word))) {
+        // `go next` is `go #next`:
+        target = { type: 'Symbol', name: this.next().value.toLowerCase(), line }
+      } else if (!this.isWord('movie')) {
+        this.acceptWord('frame')
+        target = this.parseExpression()
+        if (this.isWord('of') && this.isNextWord('movie')) {
+          this.next()
+        }
+      }
+      if (this.acceptWord('movie')) {
+        movie = this.parseExpression()
+      }
+      return { type: 'Go', target, movie, line }
     } else if (this.acceptWord('tell')) {
       const target = this.parseExpression()
       this.expectWord('to')
@@ -507,6 +577,7 @@ class Parser {
             object: expression,
             kind,
             ...this.parseRange(),
+            isDotSyntax: true,
             line
           }
         } else if (this.isOperator('(')) {
@@ -600,6 +671,8 @@ class Parser {
           args: [this.parsePrimary()],
           line
         }
+      } else if (chunkKinds.includes(word) && this.isReferenceArgument()) {
+        return this.parseChunk(word, line)
       } else {
         return { type: 'Identifier', name: value, line }
       }
@@ -612,21 +685,66 @@ class Parser {
     const { type, value } = this.token
     return (
       type === 'string' ||
+      type === 'number' ||
       type === 'identifier' && !keywords.includes(value.toLowerCase())
     )
   }
 
+  // `char 1 to n of s`, the chunks of Lingo before dot syntax:
+  parseChunk(kind, line) {
+    const index = this.parseChunkIndex()
+    const end = this.acceptWord('to') ? this.parseChunkIndex() : null
+    this.expectWord('of')
+    return {
+      type: 'Chunk',
+      object: this.parsePostfix(),
+      kind,
+      index,
+      end,
+      line
+    }
+  }
+
+  // A property in a chunk's index leaves the `of` after it to the chunk, as
+  // in `char the maxInteger of field f`:
+  parseChunkIndex() {
+    const { isChunkIndex } = this
+    this.isChunkIndex = true
+    const index = this.parseExpression()
+    this.isChunkIndex = isChunkIndex
+    return index
+  }
+
   parseThe(line) {
+    // `the last word of s`, as `s.word[s.word.count]` before dot syntax:
+    if (this.isWord('last') && chunkKinds.some(kind => this.isNextWord(kind))) {
+      this.next()
+      const kind = this.parseName().toLowerCase()
+      this.expectWord('of')
+      return getLastChunk(this.parsePostfix(), kind, line)
+    }
     let name = this.parseName()
     let of = null
     // `case the keyCode of` ends with an `of` of its own:
     const following = this.tokens[this.index + 1]
-    if (this.isWord('of') && !['newline', 'comment'].includes(following.type)) {
+    if (
+      !this.isChunkIndex &&
+      this.isWord('of') &&
+      !['newline', 'comment'].includes(following.type)
+    ) {
       this.next()
       // `the number of members of castLib "x"`:
       if (this.isWord('members') && this.isNextWord('of')) {
         this.index += 2
         name = 'numberOfMembers'
+      } else if (
+        // `the number of chars of s`, as `s.char.count`:
+        chunkKinds.some(kind => this.isWord(`${kind}s`)) &&
+        this.isNextWord('of')
+      ) {
+        const kind = this.next().value.toLowerCase().slice(0, -1)
+        this.next()
+        return getChunkCount(this.parsePostfix(), kind, line)
       }
       of = this.parsePostfix()
     }

@@ -1,8 +1,10 @@
+import { getChunkCount, getLastChunk } from './parse.js'
+
 // Turn compiled Lingo back into source, as Shockwave movies only keep the
 // bytecode. The handlers become the nodes that parseScript() produces, and
 // printing them gives Lingo that it reads back the same.
 
-const binaryOperators = {
+export const binaryOperators = {
   mul: '*',
   add: '+',
   sub: '-',
@@ -24,12 +26,12 @@ const binaryOperators = {
 
 // The names of `the` properties by their kind and number, as `get` and `set`
 // address them:
-const movieProperties = [
+export const movieProperties = [
   'floatPrecision', 'mouseDownScript', 'mouseUpScript', 'keyDownScript',
   'keyUpScript', 'timeoutScript', 'short time', 'abbr time', 'long time',
   'short date', 'abbr date', 'long date'
 ]
-const spriteProperties = [
+export const spriteProperties = [
   null,
   'type',
   'backColor',
@@ -74,7 +76,7 @@ const spriteProperties = [
   'tweened',
   'name'
 ]
-const animationProperties = [
+export const animationProperties = [
   null,
   'beepOn',
   'buttonStyle',
@@ -117,7 +119,7 @@ const animationProperties = [
   'soundKeepDevice',
   'soundMixMedia'
 ]
-const memberProperties = [
+export const memberProperties = [
   null,
   'name',
   'text',
@@ -139,8 +141,8 @@ const memberProperties = [
   'backColor',
   'type'
 ]
-const putPositions = [null, 'into', 'after', 'before']
-const chunkKinds = ['char', 'word', 'item', 'line']
+export const putPositions = [null, 'into', 'after', 'before']
+export const chunkKinds = ['char', 'word', 'item', 'line']
 const putPositionsByMethod = {
   setcontents: 'into',
   setcontentsafter: 'after',
@@ -519,10 +521,21 @@ class HandlerDecompiler {
           target
         })
       }
+      case 'hiliteChunk':
+        return add({
+          type: 'Call',
+          expression: {
+            type: 'CallExpression',
+            callee: 'hilite',
+            args: [this.getChunk(this.getMember('field'))]
+          }
+        })
       case 'deleteChunk':
         return add({
           type: 'Delete',
-          target: this.getChunk(this.getReference(argument))
+          target: this.getChunk(
+            this.getReference(argument, this.script.step)
+          )
         })
       case 'localCall':
         return this.call(
@@ -589,7 +602,14 @@ class HandlerDecompiler {
     const word = name.toLowerCase()
     const getPropertyIndex = ([symbol, index, end = null]) =>
       chunkKinds.includes(symbol.name.toLowerCase())
-        ? { type: 'Chunk', object, kind: symbol.name.toLowerCase(), index, end }
+        ? {
+            type: 'Chunk',
+            object,
+            kind: symbol.name.toLowerCase(),
+            index,
+            end,
+            isDotSyntax: true
+          }
         : {
             type: 'Index',
             object: { type: 'Property', object, name: symbol.name },
@@ -646,6 +666,12 @@ class HandlerDecompiler {
   getProperty(type, id) {
     if (type === 0x00 && id < movieProperties.length) {
       return { type: 'The', name: movieProperties[id], of: null }
+    } else if (type === 0x00 && id - 11 <= chunkKinds.length) {
+      // `the last char of s` follows the movie's properties:
+      return getLastChunk(this.pop(), chunkKinds[id - 12])
+    } else if (type === 0x01 && id >= 1 && id <= chunkKinds.length) {
+      // `the number of lines of s`, as `s.line.count`:
+      return getChunkCount(this.pop(), chunkKinds[id - 1])
     } else if (type === 0x04) {
       return this.getThe('volume', 'sound', [this.pop()])
     } else if (type === 0x06) {
@@ -696,15 +722,16 @@ class HandlerDecompiler {
     }
   }
 
-  // Variables that `put` and chunk expressions write to, by their kind:
-  getReference(kind) {
+  // Variables that `put` and chunk expressions write to, by their kind.
+  // `put` numbers params and locals in single steps, `delete` in the steps
+  // of getParam:
+  getReference(kind, step = 1) {
     if (kind >= 1 && kind <= 3) {
       return this.pop()
     } else if (kind === 4 || kind === 5) {
-      // These numbers count in single steps, unlike those of getParam:
       const { value } = this.pop()
       const { params, locals } = this.handler
-      const name = (kind === 4 ? params : locals)[value]
+      const name = (kind === 4 ? params : locals)[value / step]
       return name.toLowerCase() === 'me'
         ? { type: 'Me' }
         : { type: 'Identifier', name }
@@ -723,6 +750,13 @@ class HandlerDecompiler {
       const last = this.pop()
       const first = this.pop()
       ranges.push([kind, first, last])
+    }
+    // `the last word of s` gives its first char as -30001, counting down from
+    // -30000 for the last char:
+    const [, first] = ranges.at(-1)
+    const lastKind = chunkKinds[-30000 - first.value]
+    if (first.type === 'Number' && lastKind) {
+      return getLastChunk(object, lastKind)
     }
     const isZero = node => node.type === 'Number' && node.value === 0
     let chunk = object
@@ -887,8 +921,20 @@ function printStatement(statement, indent, lines) {
   switch (statement.type) {
     case 'Assign':
       return line(`${print(statement.target)} = ${print(statement.value)}`)
-    case 'Call':
-      return line(print(statement.expression))
+    case 'Call': {
+      // `put a, b` shows several values, `hilite` its chunk as a command,
+      // and `go` the movie it goes to:
+      const { expression } = statement
+      const callee = expression.callee?.toLowerCase()
+      const { args } = expression
+      return line(
+        callee === 'put' || callee === 'hilite'
+          ? `${callee} ${args.map(arg => print(arg)).join(', ')}`
+          : callee === 'go' && args.length === 2
+            ? `go to frame ${print(args[0])} of movie ${print(args[1])}`
+            : print(expression)
+      )
+    }
     case 'Put': {
       const { value, position, target } = statement
       return line(
@@ -1030,11 +1076,21 @@ function printNode(node) {
     case 'MethodCall':
       return `${printObject(node.object)}.${node.name}(${printList(node.args)})`
     case 'Property':
-      return `${printObject(node.object)}.${node.name}`
+      return node.isThe
+        ? `the number of ${node.object.name}s of ${
+            printObject(node.object.object)
+          }`
+        : `${printObject(node.object)}.${node.name}`
     case 'Index':
       return `${printObject(node.object)}[${printRange(node)}]`
     case 'Chunk':
-      return `${printObject(node.object)}.${node.kind}[${printRange(node)}]`
+      return node.isThe
+        ? `the last ${node.kind} of ${printObject(node.object)}`
+        : node.isDotSyntax
+          ? `${printObject(node.object)}.${node.kind}[${printRange(node)}]`
+          : `${node.kind} ${print(node.index)}${
+              node.end ? ` to ${print(node.end)}` : ''
+            } of ${printObject(node.object)}`
     case 'List':
       return `[${printList(node.items)}]`
     case 'PropList':
