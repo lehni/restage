@@ -55,6 +55,11 @@ test('divides integers like Lingo', () => {
   assert.throws(() => divide(1, 0), /Division by zero/)
 })
 
+test('refuses to divide floats by zero, as Director does', () => {
+  assert.throws(() => divide(float(2), 0), /Division by zero/)
+  assert.throws(() => divide(float(2), list(0, 0)), /Division by zero/)
+})
+
 test('tells whether deleteOne found the value', () => {
   // The playground only updates its user bar when the user was in the list:
   const users = list('anna', 'bert')

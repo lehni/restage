@@ -614,10 +614,11 @@ export function multiply(a, b) {
   return calculate(a, b, (x, y) => x * y)
 }
 
-// Integer division truncates toward zero:
+// Integer division truncates toward zero. Director refuses to divide by zero,
+// floats too:
 export function divide(a, b) {
   return calculate(a, b, (x, y, isFloat) => {
-    if (!isFloat && y === 0) {
+    if (y === 0) {
       throw new Error('Division by zero.')
     }
     return isFloat ? x / y : Math.trunc(x / y)
