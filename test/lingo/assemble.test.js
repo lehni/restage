@@ -62,6 +62,17 @@ test('calls methods of properties through getChainedProp in MX 2004', () => {
   assert.ok(!getNames(8.5).includes('getChainedProp'))
 })
 
+test('puts jumps on the line where the statement before them starts', () => {
+  // The jump over the else belongs to the assignment, not to its continuation:
+  const source =
+    'on test\n  if x then\n    y = [1, \\\n      2]\n  else\n    y = 0\n  end if\nend'
+  const [{ lineTable }] = assembleScript(source, {
+    names: [],
+    compilerVersion: 10
+  }).handlers
+  assert.equal(lineTable[2], 0)
+})
+
 test('places event handlers in the handler vector', () => {
   const source = [
     'keyUp', 'idle', 'closeWindow', 'openWindow', 'rightMouseDown',

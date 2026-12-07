@@ -169,6 +169,21 @@ class HandlerAssembler {
     })
   }
 
+  // Jumps that end a block belong to the line before the one that ends it,
+  // or to where its statement starts, when that line continues another:
+  getLineBefore(line) {
+    const { source, lineStarts } = this.context
+    const isContinued = line =>
+      /[¬\\][ \t]*(\r\n|\r|\n)$/.test(
+        source.slice(lineStarts[line - 1], lineStarts[line])
+      )
+    let before = line - 1
+    while (isContinued(before - 1)) {
+      before--
+    }
+    return before
+  }
+
   getOffset() {
     return this.instructions.reduce(
       (offset, { size }) => offset + 1 + size,
@@ -377,9 +392,7 @@ class HandlerAssembler {
     // Director jumps over an else even when it's empty:
     if (otherwise) {
       const endLabel = this.createLabel()
-      // Jumps that end a block belong to the line before the one that ends
-      // it:
-      this.line = elseLine - 1
+      this.line = this.getLineBefore(elseLine)
       this.emitJump('jmp', endLabel)
       this.placeLabel(elseLabel)
       this.assembleBlock(otherwise)
@@ -478,7 +491,9 @@ class HandlerAssembler {
       this.placeLabel(bodyLabel)
       this.assembleBlock(body)
       if (otherwise || index < branches.length - 1) {
-        this.line = (branches[index + 1]?.line ?? otherwiseLine) - 1
+        this.line = this.getLineBefore(
+          branches[index + 1]?.line ?? otherwiseLine
+        )
         this.emitJump('jmp', end)
       }
       this.placeLabel(next)
