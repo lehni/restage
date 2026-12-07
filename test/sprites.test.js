@@ -256,10 +256,11 @@ test('places checkboxes to the left of their text', () => {
   const sprite = playDesign.score.frames[0].sprites.find(
     sprite => sprite.channel === 18
   )
-  // The 43 by 12 of 'rotate', after a box 16 pixels wide:
+  // The 43 by 12 of 'rotate', after a box 16 pixels wide, and a pixel taller
+  // for the text that Director draws a pixel lower:
   assert.deepEqual(
     getBounds(getSpriteBox(playDesign, sprite)),
-    [9, 271, 68, 283]
+    [9, 271, 68, 284]
   )
 })
 

@@ -172,9 +172,10 @@ export function isTextMember(member) {
   return member.xtraName === 'text' || ['field', 'button'].includes(member.type)
 }
 
-// Checkboxes and radio buttons draw their box to the left of their text:
-export function getButtonWidth({ buttonType }) {
-  return ['checkBox', 'radioButton'].includes(buttonType) ? 16 : 0
+// Checkboxes and radio buttons draw their box to the left of their text, and
+// their text a pixel lower than fields do:
+export function getButtonOffset({ buttonType }) {
+  return ['checkBox', 'radioButton'].includes(buttonType) ? [16, 1] : [0, 0]
 }
 
 // Fields draw their border and margin around their box, and their shadow
@@ -187,9 +188,10 @@ function getTextSize(member) {
     boxDropShadow = 0
   } = member
   const frame = (border + margin) * 2 + boxDropShadow
+  const [buttonX, buttonY] = getButtonOffset(member)
   return {
-    width: right - left + frame + getButtonWidth(member),
-    height: bottom - top + frame,
+    width: right - left + frame + buttonX,
+    height: bottom - top + frame + buttonY,
     regPoint: [0, 0]
   }
 }

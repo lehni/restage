@@ -2,7 +2,7 @@ import { decodeBitmap } from './bitmaps.js'
 import { paintStage } from './paintStage.js'
 import { multiplyMatrices } from './matrix.js'
 import {
-  getButtonWidth,
+  getButtonOffset,
   getFlashRect,
   getSpriteBox,
   getSpriteColor,
@@ -700,11 +700,13 @@ function createText(movie, sprite, member, isFocused) {
   // Fields frame their text with a border and a margin, and drop a shadow.
   // Checkboxes and radio buttons draw their box to the left of the text:
   const inset = border + margin
-  const buttonWidth = getButtonWidth(member)
-  const boxWidth = width + inset * 2 + buttonWidth
-  const boxHeight = height + inset * 2
+  const [buttonX, buttonY] = getButtonOffset(member)
+  const boxWidth = width + inset * 2 + buttonX
+  const boxHeight = height + inset * 2 + buttonY
+  // Director draws a checkbox's box past a rect lower than it:
   const svg = createSvgElement('svg', {
-    viewBox: `0 0 ${boxWidth + shadow} ${boxHeight + shadow}`
+    viewBox: `0 0 ${boxWidth + shadow} ${boxHeight + shadow}`,
+    overflow: 'visible'
   })
   if (shadow) {
     svg.append(
@@ -739,13 +741,13 @@ function createText(movie, sprite, member, isFocused) {
       })
     )
   }
-  if (buttonWidth) {
-    svg.append(createButtonBox(member, boxHeight))
+  if (buttonX) {
+    svg.append(createButtonBox(member))
   }
   // The text scrolls in its box, which clips it:
   const box = createSvgElement('svg', {
-    x: inset + buttonWidth,
-    y: inset,
+    x: inset + buttonX,
+    y: inset + buttonY,
     width,
     height,
     viewBox: `0 ${scrollTop} ${width} ${height}`
@@ -790,13 +792,12 @@ function createText(movie, sprite, member, isFocused) {
 }
 
 // A checkbox is a square that a cross checks, a radio button a circle that a
-// dot checks, 12 pixels wide and centred on the text:
-function createButtonBox({ buttonType, hilite }, height) {
-  const top = Math.floor((height - 12) / 2)
+// dot checks, 12 pixels wide and 2 below the top, whatever the text's size:
+function createButtonBox({ buttonType, hilite }) {
   const group = createSvgElement('g', {
     fill: 'white',
     stroke: 'black',
-    transform: `translate(0 ${top})`
+    transform: 'translate(0 2)'
   })
   if (buttonType === 'checkBox') {
     group.append(
