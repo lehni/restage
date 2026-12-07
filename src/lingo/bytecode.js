@@ -11,28 +11,42 @@ export function readCompiledScripts(movie) {
   const isRecent = config.directorVersion >= 1700
   const scriptsByMember = new Map()
   for (const cast of container.casts) {
-    const context = container
-      .getChildren(cast.id)
-      .find(({ tag }) => tag === 'Lctx' || tag === 'LctX')
+    const context = getScriptContext(container, cast.number)
     if (context) {
-      const payload = container.getPayload(context.index)
-      const view = getView(payload)
-      const names = readNames(container.getPayload(view.getInt32(32)))
-      const entriesOffset = view.getUint16(16)
+      // The names all scripts share (Lnam):
+      const names = readNames(
+        container.getPayload(getView(context).getInt32(32))
+      )
       for (const member of members) {
         if (member.type === 'script' && member.castLib === cast.number) {
-          const index = view.getInt32(
-            entriesOffset + (member.scriptNumber - 1) * 12 + 4
-          )
           scriptsByMember.set(
             member,
-            readScript(container.getPayload(index), names, isRecent)
+            readScript(
+              container.getPayload(getScriptIndex(container, member)),
+              names,
+              isRecent
+            )
           )
         }
       }
     }
   }
   return scriptsByMember
+}
+
+// The resource index of a script member's compiled script, listed by number
+// in its cast's script context:
+export function getScriptIndex(container, { castLib, scriptNumber }) {
+  const view = getView(getScriptContext(container, castLib))
+  return view.getInt32(view.getUint16(16) + (scriptNumber - 1) * 12 + 4)
+}
+
+function getScriptContext(container, castLib) {
+  const { id } = container.casts[castLib - 1]
+  const context = container
+    .getChildren(id)
+    .find(({ tag }) => tag === 'Lctx' || tag === 'LctX')
+  return context ? container.getPayload(context.index) : null
 }
 
 function readNames(payload) {

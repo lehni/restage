@@ -2,7 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { decodeBitmap } from '../src/bitmaps.js'
-import { copyMembers, replaceAsset, replaceText } from '../src/editMovie.js'
+import { readCompiledScripts } from '../src/lingo/bytecode.js'
+import { decompileScript } from '../src/lingo/decompile.js'
+import {
+  copyMembers,
+  replaceAsset,
+  replaceLiteral
+} from '../src/editMovie.js'
 import { rectangleSwf } from './helpers/swf.js'
 import { readFileSync } from 'node:fs'
 import { historyShockwave, playgroundShockwave, readMovie } from './corpus.js'
@@ -65,16 +71,26 @@ test('refuses members it cannot copy', async () => {
   )
 })
 
-test('replaces text in scripts', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const script = target.members.find(
-    member => member.type === 'script' && member.source.includes('end')
-  )
+test('replaces a string literal in a compiled script', async () => {
+  const target = new Movie(readMovie('legoProjector'))
+  const script = target.members.find(member => member.name === 'Play Ground')
   const movie = new Movie(
-    await replaceText(target, script.name, 'end', 'end -- é')
+    await replaceLiteral(target, script.name, '__BOX__', '__BOX__\t')
   )
   const replaced = movie.getMember(script.slot, script.castLib)
-  assert.equal(replaced.source, script.source.replaceAll('end', 'end -- é'))
+  const compiled = readCompiledScripts(movie).get(replaced)
+  const original = readCompiledScripts(target).get(script)
+  assert.ok(original.literals.some(({ value }) => value === '__BOX__'))
+  assert.deepEqual(
+    compiled.literals,
+    original.literals.map(literal =>
+      literal.value === '__BOX__' ? { ...literal, value: '__BOX__\t' } : literal
+    )
+  )
+  assert.deepEqual(compiled.handlers, original.handlers)
+  // Without source text, the movie decompiles the script:
+  assert.equal(replaced.source, decompileScript(compiled))
+  assert.notEqual(replaced.source, script.source)
   // Everything else stays as it was:
   assert.deepEqual(
     movie.members.filter(member => member !== replaced),
@@ -82,15 +98,14 @@ test('replaces text in scripts', async () => {
   )
 })
 
-test('refuses text it cannot replace', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const { name } = target.members.find(member => member.type === 'script')
+test('refuses literals it cannot replace', async () => {
+  const target = new Movie(readMovie('legoProjector'))
   await assert.rejects(
-    () => replaceText(target, name, 'nope', ''),
-    /^Error: Unknown text: 'nope'\.$/
+    () => replaceLiteral(target, 'Play Ground', 'nope', ''),
+    /^Error: Unknown literal: 'nope'\.$/
   )
   await assert.rejects(
-    () => replaceText(target, name, 'end', '→'),
+    () => replaceLiteral(target, 'Play Ground', '__BOX__', '→'),
     /^Error: Unable to encode '→' in MacRoman\.$/
   )
 })

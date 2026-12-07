@@ -4,7 +4,11 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
-import { copyMembers, replaceAsset, replaceText } from '../src/editMovie.js'
+import {
+  copyMembers,
+  replaceAsset,
+  replaceLiteral
+} from '../src/editMovie.js'
 import { exportMovie } from '../src/export.js'
 
 const [command, file, ...options] = process.argv.slice(2)
@@ -24,12 +28,12 @@ if (command === 'export' && file) {
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
   writeFileSync(out, await copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
-} else if (command === 'replace-text' && options.length === 4) {
-  // Write a copy of the movie with text replaced in a script's source:
-  const [out, name, text, replacement] = options
+} else if (command === 'replace-literal' && options.length === 4) {
+  // Write a copy of the movie with a string literal replaced in a script:
+  const [out, name, literal, replacement] = options
   const movie = new Movie(new Uint8Array(readFileSync(file)))
-  writeFileSync(out, await replaceText(movie, name, text, replacement))
-  console.log(`Replaced '${text}' in ${name} into ${out}`)
+  writeFileSync(out, await replaceLiteral(movie, name, literal, replacement))
+  console.log(`Replaced '${literal}' in ${name} into ${out}`)
 } else if (
   command === 'replace-asset' &&
   options.length >= 3 &&
@@ -92,7 +96,7 @@ if (command === 'export' && file) {
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
     '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
-    '       restage replace-text <movie.dir> <out.dir> <member> <text> <replacement>\n' +
+    '       restage replace-literal <movie.dir> <out.dir> <member> <literal> <replacement>\n' +
     '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…'
   )
   process.exit(1)
