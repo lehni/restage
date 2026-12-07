@@ -6,7 +6,12 @@ import {
   newObject
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
-import { createField, createFlash } from '../members.js'
+import {
+  createBitmap,
+  createField,
+  createFlash,
+  createText
+} from '../members.js'
 import {
   LingoDate,
   LingoImage,
@@ -853,17 +858,11 @@ export class Player {
           ? { type: 'xtra', ...createFlash() }
           : type === 'field'
             ? { type: 'field', ...createField() }
-            : type === 'bitmap'
-              ? {
-                  type: 'bitmap',
-                  image: { width: 0, height: 0, rgba: new Uint8ClampedArray() },
-                  width: 0,
-                  height: 0,
-                  depth: 32,
-                  rect: [0, 0, 0, 0],
-                  regPoint: [0, 0]
-                }
-              : null
+            : type === 'text'
+              ? { type: 'xtra', ...createText() }
+              : type === 'bitmap'
+                ? { type: 'bitmap', ...createBitmap() }
+                : null
     if (data) {
       const member = this.movie.addMember({
         castLib: castLib.number,

@@ -730,6 +730,17 @@ test('makes fields as Director 8.5 does', async () => {
   assert.equal(member.editable, false)
 })
 
+test('makes text members as Director 8.5 does', async () => {
+  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  const member = player.createObject(player.lingo.symbol('text'))
+  assert.equal(member.type.name, 'text')
+  assert.deepEqual([member.width, member.height], [500, 15])
+  assert.equal(member.text, '')
+  assert.equal(member.editable, false)
+  member.text = 'hello'
+  assert.equal(member.text, 'hello')
+})
+
 test('reads and sets the selection of the focused field', async () => {
   const movie = new Movie(readMovie('rubik2005'))
   const player = await Player.load(movie)

@@ -278,6 +278,45 @@ function getName(names, number, kind) {
 // What `new(#field)` makes, as Director 8.5 does on Windows:
 export function createField() {
   return {
+    ...createEmptyText(),
+    rect: [0, 0, 200, 16],
+    border: 0,
+    margin: 0,
+    boxDropShadow: 0,
+    boxType: 'adjust',
+    editable: false,
+    autoTab: false,
+    wordWrap: true,
+    scrollTop: 0
+  }
+}
+
+// What `new(#text)` makes, as Director 8.5 does on Windows:
+export function createText() {
+  return {
+    xtraName: 'text',
+    ...createEmptyText(),
+    rect: [0, 0, 500, 15],
+    editable: false,
+    autoTab: false
+  }
+}
+
+// What `new(#bitmap)` makes, until an image is set:
+export function createBitmap() {
+  return {
+    image: { width: 0, height: 0, rgba: new Uint8ClampedArray() },
+    width: 0,
+    height: 0,
+    depth: 32,
+    rect: [0, 0, 0, 0],
+    regPoint: [0, 0]
+  }
+}
+
+// New fields and text members start empty, in black Arial 12 on white:
+function createEmptyText() {
+  return {
     text: '',
     runs: [
       {
@@ -302,16 +341,7 @@ export function createField() {
         tabs: []
       }
     ],
-    rect: [0, 0, 200, 16],
-    bgColor: [255, 255, 255],
-    border: 0,
-    margin: 0,
-    boxDropShadow: 0,
-    boxType: 'adjust',
-    editable: false,
-    autoTab: false,
-    wordWrap: true,
-    scrollTop: 0
+    bgColor: [255, 255, 255]
   }
 }
 
