@@ -113,6 +113,18 @@ test('keeps strings that are no numbers in float()', () => {
   assert.equal(float(''), '')
 })
 
+test('reads whole numbers from the start of strings in integer()', () => {
+  assert.equal(integer(' 5'), 5)
+  assert.equal(integer('3 4'), 3)
+  assert.equal(integer('1)'), 1)
+  assert.equal(integer('-7'), -7)
+  for (const text of ['2.7', '12abc', '+7', '', 'abc', '2e3']) {
+    assert.equal(integer(text), undefined, text)
+  }
+  // Wrapped to 32 bits:
+  assert.equal(integer('99999999999'), 1215752191)
+})
+
 test('keeps VOID in integer()', () => {
   assert.equal(integer(undefined), undefined)
 })

@@ -633,12 +633,18 @@ export function float(value) {
     : new LingoFloat(toNumber(value))
 }
 
-// Lingo rounds to the nearest integer, halves away from zero, and keeps VOID:
+// Lingo rounds to the nearest integer, halves away from zero, and keeps VOID.
+// Strings give the whole number they start with, in 32 bits, or VOID:
 export function integer(value) {
-  const number = value === undefined ? NaN : toNumber(value)
-  return Number.isNaN(number)
-    ? undefined
-    : Math.sign(number) * Math.round(Math.abs(number))
+  if (typeof value === 'string') {
+    const match = /^\s*(-?\d+)(?![\w.])/.exec(value)
+    return match ? Number(BigInt.asIntN(32, BigInt(match[1]))) : undefined
+  } else {
+    const number = value === undefined ? NaN : toNumber(value)
+    return Number.isNaN(number)
+      ? undefined
+      : Math.sign(number) * Math.round(Math.abs(number))
+  }
 }
 
 export function string(value) {
