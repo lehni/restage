@@ -443,7 +443,11 @@ class ScriptCompiler {
         `${indent}})`
       ]
     } else {
-      return [`${indent}${this.compileSimpleStatement(statement)}${comment}`]
+      // Without semicolons, a statement that starts with a parenthesis or a
+      // bracket would continue the line before:
+      const text = this.compileSimpleStatement(statement)
+      const separator = /^[([]/.test(text) ? ';' : ''
+      return [`${indent}${separator}${text}${comment}`]
     }
   }
 

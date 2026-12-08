@@ -263,6 +263,17 @@ test('pauses callers of pausing handlers', () => {
   assert.match(code, /\(yield\* runHandler\(sprite\(1\)\.drag\(\)\)\)/)
 })
 
+test('keeps pausing calls apart from the line before them', () => {
+  const movieScript = {
+    name: 'Movie',
+    scriptType: 'movie',
+    source: 'on enterFrame\r  a = 1\r  sprite(1).drag()\rend'
+  }
+  const [, { code }] = compileScripts([dragBehavior, movieScript])
+  // Without a semicolon, the parenthesis would call the 1 before it:
+  assert.match(code, /^ {6};\(yield\* runHandler\(sprite\(1\)\.drag\(\)\)\)$/m)
+})
+
 test('leaves other loops alone', () => {
   const code = compile(
     [
