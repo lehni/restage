@@ -407,9 +407,10 @@ export class LingoImage {
 
   fill(rect, { red, green, blue }) {
     const [left, top, right, bottom] = this.getPixelRect(rect)
+    const pixel = [red, green, blue, 255]
     for (let y = top; y < bottom; y++) {
       for (let x = left; x < right; x++) {
-        this.rgba.set([red, green, blue, 255], (y * this.width + x) * 4)
+        this.rgba.set(pixel, (y * this.width + x) * 4)
       }
     }
   }
@@ -430,35 +431,42 @@ export class LingoImage {
       !isTransparent
     )
     const [left, top, right, bottom] = this.getPixelRect(destRect)
+    const { rgba, width } = this
+    // Movies copy whole stages every frame, so allocate nothing per pixel and
+    // loop by index, which Safari runs several times faster:
     for (let y = top; y < bottom; y++) {
+      const samplesY = rows[y - destTop]
       for (let x = left; x < right; x++) {
-        const sum = [0, 0, 0, 0]
+        const samplesX = columns[x - destLeft]
+        let red = 0
+        let green = 0
+        let blue = 0
+        let alpha = 0
         let total = 0
-        for (const [sourceY, weightY] of rows[y - destTop]) {
-          for (const [sourceX, weightX] of columns[x - destLeft]) {
+        for (let j = 0; j < samplesY.length; j++) {
+          const [sourceY, weightY] = samplesY[j]
+          for (let i = 0; i < samplesX.length; i++) {
+            const [sourceX, weightX] = samplesX[i]
             const offset = (sourceY * source.width + sourceX) * 4
             const weight = weightX * weightY
-            for (let i = 0; i < 4; i++) {
-              sum[i] += source.rgba[offset + i] * weight
-            }
+            red += source.rgba[offset] * weight
+            green += source.rgba[offset + 1] * weight
+            blue += source.rgba[offset + 2] * weight
+            alpha += source.rgba[offset + 3] * weight
             total += weight
           }
         }
         if (total) {
-          const [red, green, blue, alpha] = sum.map(value =>
-            Math.round(value / total)
-          )
+          red = Math.round(red / total)
+          green = Math.round(green / total)
+          blue = Math.round(blue / total)
+          alpha = Math.round(alpha / total)
           const isWhite = red === 255 && green === 255 && blue === 255
           if (alpha && !(isTransparent && isWhite)) {
-            const target = (y * this.width + x) * 4
-            const blend = (value, index) =>
-              Math.round(
-                (value * alpha + this.rgba[target + index] * (255 - alpha)) /
-                255
-              )
-            this.rgba[target] = blend(red, 0)
-            this.rgba[target + 1] = blend(green, 1)
-            this.rgba[target + 2] = blend(blue, 2)
+            const target = (y * width + x) * 4
+            rgba[target] = blend(red, rgba[target], alpha)
+            rgba[target + 1] = blend(green, rgba[target + 1], alpha)
+            rgba[target + 2] = blend(blue, rgba[target + 2], alpha)
           }
         }
       }
@@ -508,6 +516,11 @@ function getSamples([start, end, size], [destStart, destEnd], isAveraged) {
       return index >= 0 && index < size ? [[index, 1]] : []
     }
   })
+}
+
+// Blend a channel over the one below it, by the source's alpha:
+function blend(value, below, alpha) {
+  return Math.round((value * alpha + below * (255 - alpha)) / 255)
 }
 
 // Constructors
