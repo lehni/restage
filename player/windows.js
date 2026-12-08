@@ -347,6 +347,7 @@ html, body {
   border-width: 22px 6px 6px;
   border-image: ${getImage('frame-inactive')} 22 6 6 repeat;
   image-rendering: pixelated;
+  user-select: none;
 }
 .restage-window.restage-active {
   border-image-source: ${getImage('frame')};
@@ -377,7 +378,6 @@ html, body {
   align-items: center;
   font: bold 12px Charcoal, Chicago, system-ui, sans-serif;
   color: #888;
-  user-select: none;
 }
 .restage-collapsed .restage-title {
   top: -18px;
