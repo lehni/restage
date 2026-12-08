@@ -7,7 +7,8 @@ import {
   getSpriteImage,
   getSpriteShape,
   getSpriteTint,
-  getFlashRect
+  getFlashRect,
+  getViewRect
 } from '../src/sprites.js'
 import { FlashMovie } from '../src/runtime/FlashMovie.js'
 import { replaceMember } from '../src/editMovie.js'
@@ -326,4 +327,17 @@ test('shows Flash members without scaling around their origin point', () => {
   assert.deepEqual(getRect('func message'), [0, 0, 16, 16])
   // Others stretch their whole movie to their rect:
   assert.deepEqual(getRect('draw window'), [0, 0, 166, 90.5])
+})
+
+test('fits members into their sprites by their scale mode', () => {
+  // A 20 × 10 Flash movie in a sprite of 200 × 200, as Director 8.5 shows it:
+  const rect = [0, 0, 20, 10]
+  const size = { width: 20, height: 10 }
+  const box = { width: 200, height: 200 }
+  const getRect = scaleMode => getViewRect(rect, size, box, scaleMode)
+  assert.deepEqual(getRect('autoSize'), [0, 0, 20, 10])
+  assert.deepEqual(getRect('exactFit'), [0, 0, 20, 10])
+  assert.deepEqual(getRect('showAll'), [0, -5, 20, 15])
+  assert.deepEqual(getRect('noBorder'), [5, 0, 15, 10])
+  assert.deepEqual(getRect('noScale'), [-90, -95, 110, 105])
 })

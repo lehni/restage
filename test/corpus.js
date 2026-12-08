@@ -31,7 +31,9 @@ export const corpus = {
   fever: join(fever, 'fever final 8.5.dir'),
   // Director 7, with Macromedia's library behaviors:
   autobahn: join(features, 'feature (autobahn)/feature.dir'),
-  playDesign: join(features, 'feature (play design!)/feature.dir')
+  playDesign: join(features, 'feature (play design!)/feature.dir'),
+  // A sketch whose line doesn't scale with its sprite:
+  feverMouse: join(fever, 'Mouse 3.dir')
 }
 
 // Casino Fontwatch from scratchdisk.com, a Flash 5 movie whose cells are

@@ -33,6 +33,12 @@ function paintNode(context, node, width, height) {
   } else if (tag === 'div') {
     paintStage(context, node.children)
   } else if (tag === 'svg') {
+    // Sprites show only their box, as the page clips their SVG:
+    if (node.getAttribute('overflow') !== 'visible') {
+      context.beginPath()
+      context.rect(0, 0, width, height)
+      context.clip()
+    }
     paintViewBox(context, node, width, height, node)
   } else {
     throw new Error(`Unsupported stage element: '${tag}'.`)

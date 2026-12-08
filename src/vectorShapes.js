@@ -9,6 +9,16 @@ import { getView, readText } from './bytes.js'
 
 const fillModes = ['none', 'solid', 'gradient']
 
+// How Flash members and vector shapes fit into their sprites, by the numbers
+// their files store:
+export const scaleModes = [
+  'showAll',
+  'noBorder',
+  'exactFit',
+  'autoSize',
+  'noScale'
+]
+
 export function readVectorShape(bytes) {
   const view = getView(bytes)
   const field = index => view.getInt32(12 + index * 4)
@@ -36,6 +46,7 @@ export function readVectorShape(bytes) {
     closed: !!field(30),
     strokeWidth,
     fillMode: fillModes[field(32)],
+    scaleMode: scaleModes[field(24)],
     strokeColor,
     fillColor,
     bgColor,
@@ -54,6 +65,7 @@ export function createVectorShape() {
     regPointVertex: 0,
     strokeWidth: 1,
     fillMode: 'solid',
+    scaleMode: 'autoSize',
     strokeColor: [0, 0, 0],
     fillColor: [255, 255, 255],
     bgColor: [255, 255, 255],

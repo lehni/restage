@@ -12,7 +12,7 @@ import {
 import { readFont } from './fonts.js'
 import { getPaletteId } from './palettes.js'
 import { readRichText } from './texts.js'
-import { readVectorShape } from './vectorShapes.js'
+import { readVectorShape, scaleModes } from './vectorShapes.js'
 import { Score } from './Score.js'
 
 const typeNames = {
@@ -359,6 +359,7 @@ export function createFlash() {
     movieRegPoint: [0, 0],
     origin: null,
     scale: 100,
+    scaleMode: 'autoSize',
     clickMode: 'opaque'
   }
 }
@@ -389,6 +390,7 @@ function readFlashSpec(data) {
     rect: [left, top, right, bottom],
     movieRect: [left, top, right, bottom],
     scale: 100,
+    scaleMode: scaleModes[view.getInt32(152)],
     clickMode: 'opaque',
     width: right - left,
     height: bottom - top,

@@ -9,6 +9,7 @@ import {
   getSpriteShape,
   getSpriteTint,
   getTextInset,
+  getViewRect,
   isTextMember
 } from './sprites.js'
 import { writeFont } from './opentype.js'
@@ -20,7 +21,7 @@ import {
   getRange,
   getSelectionRects
 } from './editing.js'
-import { getShapeBox, getShapePath } from './vectorShapes.js'
+import { getShapeBox, getShapePath, getShapeSize } from './vectorShapes.js'
 
 // The stage in the browser: one element per drawn sprite, laid out in the
 // movie's own pixels and shown zoomed, as are its cursors.
@@ -103,6 +104,15 @@ export class Stage {
     const { movie } = this.player
     const { state } = sprite
     const member = sprite.getMemberData()
+    // Flash movies and vector shapes show the part of them their scale mode
+    // fits into the sprite's box:
+    const getView = (rect, size) =>
+      getViewRect(
+        rect,
+        size,
+        getSpriteBox(movie, state),
+        state.scaleMode ?? member.scaleMode
+      )
     const node =
       member.type === 'bitmap'
         ? createBitmap(sprite.getImage())
@@ -111,11 +121,15 @@ export class Stage {
           : member.type === 'filmLoop'
             ? this.createFilmLoop(sprite)
             : member.xtraName === 'vectorShape'
-              ? createVectorShape(member, getSpriteTint(movie, state))
+              ? createVectorShape(
+                  member,
+                  getView(getShapeBox(member), getShapeSize(member)),
+                  getSpriteTint(movie, state)
+                )
               : member.xtraName === 'flash'
                 ? createFlash(
                     sprite.getFlash(),
-                    getFlashRect(member, sprite.getFlash()),
+                    getView(getFlashRect(member, sprite.getFlash()), member),
                     state.ink,
                     getSpriteTint(movie, state)
                   )
@@ -292,6 +306,8 @@ function getSpriteKey(sprite, isFocused) {
     state.width,
     state.height,
     state.lineSize,
+    state.scaleMode,
+    member.scaleMode,
     // Lingo gives bitmaps new images:
     member.imageVersion,
     // Lingo changes vector shapes in place:
@@ -346,12 +362,13 @@ function placeNode(node, box, zIndex, blend) {
   })
 }
 
-// Vector shapes draw in vertex space, the box around them as the view box.
+// Vector shapes draw in vertex space, the part of the box around them that
+// their sprite shows as the view box.
 // Like Flash, they draw thinner strokes a pixel wide, as Vectorama's 0.1
 // pixel connector lines show, and take the sprite's tint:
-function createVectorShape(member, tint) {
+function createVectorShape(member, rect, tint) {
   const { fillMode, fillColor, strokeColor, strokeWidth } = member
-  const [left, top, right, bottom] = getShapeBox(member)
+  const [left, top, right, bottom] = rect
   const svg = createSvgElement('svg', {
     viewBox: `${left} ${top} ${right - left} ${bottom - top}`,
     preserveAspectRatio: 'none'

@@ -328,3 +328,23 @@ test('draws the image Lingo gives a bitmap member', async () => {
   preview.image = picture
   assert.deepEqual([...spr.getImage().rgba.subarray(0, 4)], [255, 0, 0, 255])
 })
+
+test('reads and sets the scale modes of members and sprites', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  const { member, sprite } = player.lingo
+  assert.equal(member('func message').scaleMode, symbol('noScale'))
+  assert.equal(member('draw window').scaleMode, symbol('autoSize'))
+  const mouse = await Player.load(new Movie(readMovie('feverMouse')))
+  assert.equal(mouse.lingo.member('line').scaleMode, symbol('noScale'))
+  const shape = player.createObject(symbol('vectorShape'))
+  assert.equal(shape.scaleMode, symbol('autoSize'))
+  shape.scaleMode = symbol('showAll')
+  assert.equal(shape.scaleMode, symbol('showAll'))
+  // Sprites take their member's, until they get their own:
+  const window = sprite(1)
+  window.member = member('draw window')
+  assert.equal(window.scaleMode, symbol('autoSize'))
+  window.scaleMode = symbol('exactFit')
+  assert.equal(window.scaleMode, symbol('exactFit'))
+  assert.equal(member('draw window').scaleMode, symbol('autoSize'))
+})

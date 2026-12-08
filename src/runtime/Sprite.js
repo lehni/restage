@@ -104,6 +104,7 @@ export class Sprite {
       rotation: 0,
       skew: 0,
       clickMode: null,
+      scaleMode: null,
       stretch: false,
       ...record,
       // Visibility belongs to the channel, not to the sprite in it:
@@ -444,6 +445,15 @@ export class Sprite {
   set height(height) {
     this.state.height = toPixel(height)
     this.state.stretch = true
+  }
+
+  // The member's, until the sprite has its own:
+  get scaleMode() {
+    return symbol(this.state.scaleMode ?? this.getMemberData()?.scaleMode)
+  }
+
+  set scaleMode(scaleMode) {
+    this.state.scaleMode = scaleMode.name
   }
 
   get visible() {

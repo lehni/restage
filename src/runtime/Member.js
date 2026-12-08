@@ -522,6 +522,15 @@ export class Member {
     scaleFlash(this.member)
   }
 
+  // Flash members and vector shapes fit into their sprites by it:
+  get scaleMode() {
+    return symbol(this.member.scaleMode)
+  }
+
+  set scaleMode(scaleMode) {
+    this.member.scaleMode = scaleMode.name
+  }
+
   // Flash members take clicks on their shapes, or anywhere in their box:
   get clickMode() {
     return symbol(this.member.clickMode)

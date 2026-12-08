@@ -83,6 +83,33 @@ export function getFlashRect(member, flash) {
   }
 }
 
+// The part of a member's rect that its sprite's box shows by its scale mode:
+// all of it stretched, all of it within the box (#showAll), as much as fills
+// the box (#noBorder), or at the member's own size (#noScale), centred, as
+// Director 8.5 shows Flash movies and vector shapes:
+export function getViewRect(rect, size, box, scaleMode) {
+  const [left, top, right, bottom] = rect
+  const [scaleX, scaleY] = [
+    box.width / (right - left),
+    box.height / (bottom - top)
+  ]
+  const scale =
+    scaleMode === 'showAll'
+      ? Math.min(scaleX, scaleY)
+      : scaleMode === 'noBorder'
+        ? Math.max(scaleX, scaleY)
+        : scaleMode === 'noScale'
+          ? size.width / (right - left)
+          : null
+  if (scale) {
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2]
+    const [width, height] = [box.width / scale, box.height / scale]
+    return [x - width / 2, y - height / 2, x + width / 2, y + height / 2]
+  } else {
+    return rect
+  }
+}
+
 // Bitmaps, Flash movies and film loops have a size and a registration point
 // of their own, which sprites stretch:
 export function hasOwnSize(member) {
