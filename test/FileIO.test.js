@@ -105,3 +105,20 @@ test('returns nothing when the user cancels', async () => {
   const reader = await openUserFile(null)
   assert.equal(reader.name, '')
 })
+
+test('names the files and folders in folders of the movie', async () => {
+  const storage = createStorage()
+  for (const path of ['/movie/b.txt', '/movie/A.txt', '/movie/sub/x.txt']) {
+    storage.setItem(path, '')
+  }
+  const player = await Player.load(new Movie(readMovie('legoEps')), {
+    moviePath: '/movie/',
+    storage
+  })
+  const { getNthFileNameInFolder } = player.lingo
+  // In the Mac's order, by name:
+  const names = [1, 2, 3, 4].map(n => getNthFileNameInFolder('/movie', n))
+  assert.deepEqual(names, ['A.txt', 'b.txt', 'sub', ''])
+  assert.equal(getNthFileNameInFolder('/movie/sub/', 1), 'x.txt')
+  assert.equal(getNthFileNameInFolder('/nope', 1), '')
+})

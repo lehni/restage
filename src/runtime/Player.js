@@ -984,6 +984,22 @@ export class Player {
     }
   }
 
+  // The names of the files and folders in a folder of the movie's files, in
+  // the Mac's order:
+  getFileNames(folder) {
+    const prefix = folder.endsWith('/') ? folder : `${folder}/`
+    const names = new Set()
+    for (let index = 0; index < this.storage.length; index++) {
+      const path = this.storage.key(index)
+      if (path.startsWith(prefix)) {
+        names.add(path.slice(prefix.length).split('/')[0])
+      }
+    }
+    return [...names].sort((a, b) =>
+      a.localeCompare(b, 'en', { sensitivity: 'base' })
+    )
+  }
+
   // Without an id, the last fetch:
   getNetTask(id = this.netTasks.length) {
     return this.netTasks[id - 1]
@@ -1437,6 +1453,9 @@ export class Player {
       getNetText: (url, props) => this.getNetText(string(url), props),
       postNetText: (url, props) => this.postNetText(string(url), props),
       netAbort: idOrUrl => this.abortNet(idOrUrl),
+      getNthFileNameInFolder: (folder, number) => (
+        this.getFileNames(string(folder))[number - 1] ?? ''
+      ),
       netDone: id => this.getNetTask(id).isDone,
       netError: id => this.getNetTask(id).error,
       netTextResult: id => this.getNetTask(id).text,

@@ -46,5 +46,5 @@ export const builtInNames = [
   'puppetSprite', 'puppetSound', 'numberOfMembers', 'skew', 'clickMode',
   'fadeTo', 'volume', 'loopCount', 'findPos', 'findPosNear', 'movieName',
   'frameTempo', 'title', 'abort', 'forget',
-  'machineType'
+  'machineType', 'getNthFileNameInFolder'
 ]
