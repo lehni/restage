@@ -66,6 +66,13 @@ describe('placeWindow()', () => {
     })
   })
 
+  test('stacks a window without a position on the topmost one', () => {
+    assert.deepEqual(
+      placeWindow({ width: 300, height: 200 }, screen, { left: 100, top: 50 }),
+      { left: 120, top: 70 }
+    )
+  })
+
   test('places a window larger than the screen at its corner', () => {
     assert.deepEqual(
       placeWindow({ left: 100, top: 100, width: 1200, height: 900 }, screen),

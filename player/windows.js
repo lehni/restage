@@ -26,20 +26,24 @@ export function parseFeatures(features = '') {
   }
 }
 
-// Place a window where it asks to be, or else in the middle, but always
-// inside the screen:
-export function placeWindow({ left, top, width, height }, screen) {
-  const place = (position, size, screenSize) =>
+// Place a window where it asks to be, or else stacked on the topmost one
+// as the Finder did, or in the middle, but always inside the screen:
+export function placeWindow({ left, top, width, height }, screen, topWindow) {
+  const place = (position, size, screenSize, topPosition) =>
     Math.max(
       0,
       Math.min(
-        position ?? Math.round((screenSize - size) / 2),
+        position ?? (
+          topWindow
+            ? topPosition + 20
+            : Math.round((screenSize - size) / 2)
+        ),
         screenSize - size
       )
     )
   return {
-    left: place(left, width, screen.width),
-    top: place(top, height, screen.height)
+    left: place(left, width, screen.width, topWindow?.left),
+    top: place(top, height, screen.height, topWindow?.top)
   }
 }
 
@@ -118,6 +122,7 @@ export function createScreen() {
       })
       this.frame.append(this.iframe)
       document.body.append(this.frame)
+      const topFrame = windows.at(-1)?.frame
       const { left, top } = placeWindow(
         {
           left: features.left,
@@ -125,7 +130,8 @@ export function createScreen() {
           width: this.frame.offsetWidth,
           height: this.frame.offsetHeight
         },
-        { width: innerWidth, height: innerHeight }
+        { width: innerWidth, height: innerHeight },
+        topFrame && { left: topFrame.offsetLeft, top: topFrame.offsetTop }
       )
       this.moveTo(left, top)
       this.setupTitle()
