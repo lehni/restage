@@ -1229,15 +1229,9 @@ function getSpans(text, kind) {
       spans.push({ start: match.index, end: match.index + match[0].length })
     }
   } else if (text) {
-    const delimiter =
-      kind === 'item'
-        ? settings.itemDelimiter
-        : /\r\n|\r|\n/g
+    const delimiter = kind === 'item' ? settings.itemDelimiter : '\r'
     let start = 0
-    const pattern =
-      delimiter instanceof RegExp
-        ? delimiter
-        : new RegExp(escapeRegExp(delimiter), 'g')
+    const pattern = new RegExp(escapeRegExp(delimiter), 'g')
     for (const match of text.matchAll(pattern)) {
       spans.push({ start, end: match.index })
       start = match.index + match[0].length

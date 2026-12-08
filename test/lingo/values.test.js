@@ -142,6 +142,8 @@ test('reads chunks', () => {
   assert.equal(chunk('one two  three', 'word', 3), 'three')
   assert.equal(chunk('abcdef', 'char', 2, 4), 'bcd')
   assert.equal(chunks('a\rb', 'line').count, 2)
+  // Lines end at returns only, as in Director 8.5:
+  assert.equal(chunk('a\nb\r\nc', 'line', 2), '\nc')
   assert.equal(chunks('', 'item').count, 0)
   assert.equal(chunks('a,b', 'items').count, 2)
   assert.equal(putInto('abc', 'X', ['char', 2]), 'aXc')

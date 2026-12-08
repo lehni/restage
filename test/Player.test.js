@@ -798,11 +798,12 @@ test('sends keys to the buttons of Flash sprites', async () => {
 })
 
 test('gets and posts text, with properties as form fields', async () => {
+  // The servers answer with lines that end as on Unix and Windows:
   const server = createServer((request, response) => {
     let body = ''
     request.on('data', data => (body += data))
     request.on('end', () =>
-      response.end(`${request.method} ${request.url} ${body}`)
+      response.end(`${request.method} ${request.url} ${body}\n\r\n`)
     )
   })
   await new Promise(resolve => server.listen(0, resolve))
@@ -810,7 +811,8 @@ test('gets and posts text, with properties as form fields', async () => {
   try {
     const player = await Player.load(new Movie(readMovie('legoEps')))
     const { getNetText, postNetText, netDone, netTextResult } = player.lingo
-    // Lingo may encode spaces as pluses itself, which stay as they are:
+    // Director 8.5 encodes the pluses that Lingo writes for spaces itself,
+    // and gives the text with returns at the ends of its lines:
     const get = getNetText(
       url,
       propList(['action', 'get'], ['date', '2001-01-01+12:00'])
@@ -821,9 +823,9 @@ test('gets and posts text, with properties as form fields', async () => {
     }
     assert.equal(
       netTextResult(get),
-      'GET /servlet?action=get&date=2001-01-01+12%3A00 '
+      'GET /servlet?action=get&date=2001-01-01%2B12%3A00 \r\r'
     )
-    assert.equal(netTextResult(post), 'POST /servlet message=a+b+c')
+    assert.equal(netTextResult(post), 'POST /servlet message=a+b%2Bc\r\r')
   } finally {
     server.close()
   }

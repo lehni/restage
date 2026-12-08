@@ -740,7 +740,7 @@ export class Player {
   }
 
   pasteText(string) {
-    const text = string.replace(/\r\n|\n/g, '\r')
+    const text = convertLineBreaks(string)
     const flash = this.getFocusedFlash()
     const member = this.getFocusedSprite()?.member
     if (flash) {
@@ -908,7 +908,8 @@ export class Player {
     })
   }
 
-  // getNetText() sends its properties in the URL, postNetText() as a form:
+  // getNetText() sends its properties in the URL, postNetText() as a form.
+  // Both end the lines of the text they get with returns:
   getNetText(url, props) {
     const query = getFormData(props)
     const separator = url.includes('?') ? '&' : '?'
@@ -916,7 +917,7 @@ export class Player {
       query ? url + separator + query : url,
       {},
       async (response, task) => {
-        task.text = await response.text()
+        task.text = convertLineBreaks(await response.text())
       }
     )
   }
@@ -928,7 +929,7 @@ export class Player {
       body: getFormData(props)
     }
     return this.fetchNet(url, options, async (response, task) => {
-      task.text = await response.text()
+      task.text = convertLineBreaks(await response.text())
     })
   }
 
@@ -1336,12 +1337,14 @@ export class Player {
   }
 }
 
-// Net Lingo sends property lists as form fields. Director left pluses as they
-// were, which Vectorama writes for the spaces in its dates:
+// Net Lingo sends property lists as form fields:
 function getFormData(props) {
   return new URLSearchParams(
     (props?.entries ?? []).map(([key, value]) => [string(key), string(value)])
-  )
-    .toString()
-    .replaceAll('%2B', '+')
+  ).toString()
+}
+
+// Lingo's lines end with returns:
+function convertLineBreaks(text) {
+  return text.replace(/\r\n|\n/g, '\r')
 }
