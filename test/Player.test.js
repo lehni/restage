@@ -322,6 +322,64 @@ test('titles the stage', async () => {
   assert.equal(player.lingo.the.stage.title, 'Vectorama')
 })
 
+test('aborts the handlers that call abort', async t => {
+  const { player } = await loadPlayer()
+  // The player logs the errors of handlers, which abort isn't:
+  const error = t.mock.method(console, 'error', () => {})
+  await player.doLingo('global gMarks\rgMarks = ["a"]\rabort\rgMarks.add("b")')
+  assert.ok(equals(player.lingo.globals.gMarks, list('a')))
+  assert.equal(error.mock.callCount(), 0)
+})
+
+test('stops the movie and its handler on halt', async () => {
+  const target = new Movie(readMovie('legoEps'))
+  const source = 'global gStopped\ron stopMovie\r  gStopped = 1\rend'
+  const player = await Player.load(
+    new Movie(await replaceMember(target, 'initPieces', source))
+  )
+  await player.doLingo('global gMarks\rgMarks = ["a"]\rhalt\rgMarks.add("b")')
+  assert.ok(equals(player.lingo.globals.gMarks, list('a')))
+  assert.equal(player.lingo.globals.gStopped, 1)
+})
+
+test('plays frames until play done returns to where play was', async () => {
+  const { player } = await loadPlayer()
+  // Director ends the handlers that call play, until play done:
+  await player.doLingo(
+    'global gMarks\rgMarks = ["a"]\rplay frame 3\rgMarks.add("b")'
+  )
+  assert.equal(player.frame, 3)
+  assert.ok(equals(player.lingo.globals.gMarks, list('a')))
+  player.tick()
+  await player.doLingo('play done')
+  assert.equal(player.frame, 1)
+})
+
+test('aborts net operations by their id and their URL', async () => {
+  // A server that never answers keeps the fetches going:
+  const server = createServer(() => {})
+  await new Promise(resolve => server.listen(0, resolve))
+  const url = `http://localhost:${server.address().port}/`
+  try {
+    const player = await Player.load(new Movie(readMovie('legoEps')))
+    const { getNetText, netAbort, netDone, netError } = player.lingo
+    const id = getNetText(url)
+    netAbort(id)
+    assert.equal(netDone(id), true)
+    assert.equal(netError(id), 'OK')
+    const other = getNetText(url + 'other')
+    netAbort(url + 'other')
+    assert.equal(netDone(other), true)
+    assert.equal(netError(other), 4242)
+    // The aborted fetches keep what netAbort() gave them:
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(netError(id), 'OK')
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
 test('colours the background of text members', async () => {
   // As Vectorama's user bar marks the user under the mouse:
   const player = await Player.load(new Movie(readMovie('playground')))

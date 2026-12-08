@@ -45,6 +45,8 @@ const xtras = { fileio: FileIO, multiuser: Multiuser }
 
 // What handlers return when they `pass` the event on:
 const pass = Symbol('pass')
+// What `abort` throws to end the handlers that run, not an error:
+const aborted = Symbol('abort')
 
 // A sprite takes the mouse when a behaviour of it handles one of these:
 const mouseEvents = [
@@ -199,6 +201,8 @@ export class Player {
     this.keyUpScript = ''
     // The fetches of net Lingo, their ids counting from 1:
     this.netTasks = []
+    // The frames that `play` came from, which `play done` returns to:
+    this.playedFrames = []
     this.focusedChannel = null
     this.modifiers = {}
     this.startTime = Date.now()
@@ -503,6 +507,9 @@ export class Player {
           this.startTask(result, name)
         }
       } catch (error) {
+        if (error === aborted) {
+          return true
+        }
         const scriptName =
           target === this.lingo.movie
             ? 'movie'
@@ -538,7 +545,9 @@ export class Player {
       }
     } catch (error) {
       this.task = null
-      console.error(`Task: ${error.message}`, error)
+      if (error !== aborted) {
+        console.error(`Task: ${error.message}`, error)
+      }
     }
   }
 
@@ -898,11 +907,15 @@ export class Player {
   // Fetch a URL and tell the id of the fetch, which netDone(), netError() and
   // netTextResult() ask about. Errors are Director's codes:
   fetchNet(url, options, handleResponse) {
-    const task = { isDone: false, error: '', text: '' }
+    const controller = new AbortController()
+    const task = { url, controller, isDone: false, error: '', text: '' }
     this.netTasks.push(task)
     const load = async () => {
       try {
-        const response = await fetch(this.getNetURL(url), options)
+        const response = await fetch(this.getNetURL(url), {
+          ...options,
+          signal: controller.signal
+        })
         if (response.ok) {
           await handleResponse(response, task)
           task.error = 'OK'
@@ -911,8 +924,11 @@ export class Player {
           task.error = 4165
         }
       } catch {
-        // Connection could not be established with the remote host:
-        task.error = 4146
+        // Aborted fetches keep the error netAbort() gave them, others could
+        // not connect to the remote host:
+        if (!controller.signal.aborted) {
+          task.error = 4146
+        }
       }
       task.isDone = true
     }
@@ -950,6 +966,22 @@ export class Player {
     return this.fetchNet(url, options, async (response, task) => {
       task.text = convertLineBreaks(await response.text())
     })
+  }
+
+  // Fetches end when aborted, by id as if they were done, by URL with the
+  // error Director gives them:
+  abortNet(idOrUrl) {
+    const isUrl = typeof idOrUrl === 'string'
+    const tasks = isUrl
+      ? this.netTasks.filter(task => task.url === idOrUrl)
+      : [this.getNetTask(idOrUrl)]
+    for (const task of tasks) {
+      if (!task.isDone) {
+        task.isDone = true
+        task.error = isUrl ? 4242 : 'OK'
+        task.controller.abort()
+      }
+    }
   }
 
   // Without an id, the last fetch:
@@ -1343,6 +1375,29 @@ export class Player {
           throw new Error(`Unsupported movie: '${string(movie)}'.`)
         }
       },
+      // `play` goes as `go` does, but ends the handlers that call it, as
+      // Director holds them until `play done`, which Restage can't resume.
+      // `play done` returns to the frame `play` came from:
+      play: (...args) => {
+        if (args.length) {
+          const { frame } = this
+          this.lingo.go(...args)
+          this.playedFrames.push(frame)
+        } else if (this.playedFrames.length) {
+          this.goTo(this.playedFrames.pop())
+        }
+        throw aborted
+      },
+      abort: () => {
+        throw aborted
+      },
+      // In a projector, `halt` quits:
+      halt: () => {
+        this.stop()
+        throw aborted
+      },
+      // Without movies in windows, the stage is the only window, and stays:
+      forget: () => {},
       cursor: value => {
         this.cursorValue = value
       },
@@ -1377,6 +1432,7 @@ export class Player {
       preloadNetThing: url => this.preloadNetThing(string(url)),
       getNetText: (url, props) => this.getNetText(string(url), props),
       postNetText: (url, props) => this.postNetText(string(url), props),
+      netAbort: idOrUrl => this.abortNet(idOrUrl),
       netDone: id => this.getNetTask(id).isDone,
       netError: id => this.getNetTask(id).error,
       netTextResult: id => this.getNetTask(id).text,
