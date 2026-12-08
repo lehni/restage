@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
@@ -12,7 +13,7 @@ import {
   symbol
 } from '../src/lingo/values.js'
 import { replaceMember } from '../src/editMovie.js'
-import { readMovie } from './corpus.js'
+import { feverMouse, readMovie } from './corpus.js'
 import { rectangleSwf } from './helpers/swf.js'
 
 test('rounds locZ to whole layers', () => {
@@ -334,7 +335,9 @@ test('reads and sets the scale modes of members and sprites', async () => {
   const { member, sprite } = player.lingo
   assert.equal(member('func message').scaleMode, symbol('noScale'))
   assert.equal(member('draw window').scaleMode, symbol('autoSize'))
-  const mouse = await Player.load(new Movie(readMovie('feverMouse')))
+  const mouse = await Player.load(
+    new Movie(new Uint8Array(readFileSync(feverMouse)))
+  )
   assert.equal(mouse.lingo.member('line').scaleMode, symbol('noScale'))
   const shape = player.createObject(symbol('vectorShape'))
   assert.equal(shape.scaleMode, symbol('autoSize'))

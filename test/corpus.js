@@ -31,9 +31,7 @@ export const corpus = {
   fever: join(fever, 'fever final 8.5.dir'),
   // Director 7, with Macromedia's library behaviors:
   autobahn: join(features, 'feature (autobahn)/feature.dir'),
-  playDesign: join(features, 'feature (play design!)/feature.dir'),
-  // A sketch whose line doesn't scale with its sprite:
-  feverMouse: join(fever, 'Mouse 3.dir')
+  playDesign: join(features, 'feature (play design!)/feature.dir')
 }
 
 // Casino Fontwatch from scratchdisk.com, a Flash 5 movie whose cells are
@@ -54,6 +52,9 @@ export const libraryItem = join(site, 'items/466.swf')
 // A sketch whose 3D ConvexHull source has a stray parenthesis that
 // Director compiled around:
 export const rubik3d2 = join(rubik, '3d2.dir')
+
+// A sketch whose line doesn't scale with its sprite:
+export const feverMouse = join(fever, 'Mouse 3.dir')
 
 // The history as the site published it, saved as Shockwave:
 export const historyShockwave = join(site, 'history.dcr')
