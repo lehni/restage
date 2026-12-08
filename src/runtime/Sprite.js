@@ -44,11 +44,21 @@ export class Sprite {
     // Flash sprites draw when they change, and take clicks on their buttons:
     this.static = false
     this.buttonsEnabled = true
+    // Since Director MX 2004, properties of Flash sprites that no behaviour
+    // has are the movie's variables:
+    this.propDirectAccess = true
     this.reset(null)
+    const isFlashVariable = key => (
+      this.propDirectAccess &&
+      !!this.getMemberData()?.swf &&
+      this.getFlash().root.getVariable(key) !== undefined
+    )
     return new Proxy(this, {
       get(target, key, receiver) {
         if (typeof key === 'symbol' || key in target) {
           return Reflect.get(target, key, receiver)
+        } else if (!target.getInstance(key) && isFlashVariable(key)) {
+          return target.getVariable(key)
         } else {
           const value = target.getInstance(key)?.[key]
           return typeof value === 'function'
@@ -64,6 +74,9 @@ export class Sprite {
           const instance = target.getInstance(key)
           if (instance) {
             instance[key] = value
+            return true
+          } else if (isFlashVariable(key)) {
+            target.setVariable(key, value)
             return true
           } else {
             throw new Error(`Unknown sprite property: '${key}'.`)

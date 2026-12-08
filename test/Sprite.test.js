@@ -235,6 +235,29 @@ test('drives Flash sprites from Lingo', async () => {
   assert.equal(sprite.frame, 1)
 })
 
+test('reaches Flash variables directly, as Director MX 2004 does', async () => {
+  const consoleSwf = new Movie(readMovie('playground')).members.find(
+    member => member.name === 'console'
+  ).swf
+  const target = new Movie(readMovie('legoEps'))
+  const movie = new Movie(await replaceAsset(target, 'am black 1', consoleSwf))
+  const player = await Player.load(movie)
+  player.tick()
+  const sprite = player.getSprite(5)
+  sprite.setMemberData(
+    movie.members.find(member => member.name === 'am black 1')
+  )
+  sprite.setVariable('text', 'hello')
+  assert.equal(sprite.propDirectAccess, true)
+  assert.equal(sprite.text, 'hello')
+  sprite.text = 'there'
+  assert.equal(sprite.getVariable('text'), 'there')
+  sprite.propDirectAccess = false
+  assert.throws(() => {
+    sprite.text = 'again'
+  }, /Unknown sprite property/)
+})
+
 test('passes text to Flash as Director did on the Mac', async () => {
   const consoleSwf = new Movie(readMovie('playground')).members.find(
     member => member.name === 'console'
