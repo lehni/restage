@@ -61,7 +61,12 @@ export async function replaceMember(movie, name, content) {
 // Add a member with a Flash movie, in the first free slot of its cast.
 // Scripts would also need their compiled forms and a place in the cast's
 // script context, which only replacing them has:
-export async function addMember(movie, name, content, castLib = 1) {
+export async function addMember(
+  movie,
+  name,
+  content,
+  { castLib = 1, regPoint = [0, 0] } = {}
+) {
   if (movie.members.some(member => member.name === name)) {
     throw new Error(`Unable to add '${name}': the movie has it.`)
   } else if (typeof content === 'string') {
@@ -71,7 +76,7 @@ export async function addMember(movie, name, content, castLib = 1) {
       addedMembers: [
         {
           castLib,
-          payload: createFlashMember(createNewMember(name), [0, 0], content),
+          payload: createFlashMember(createNewMember(name), regPoint, content),
           children: [{ tag: 'XMED', payload: createFlashMedia(content) }]
         }
       ]

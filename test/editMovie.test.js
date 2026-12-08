@@ -233,6 +233,15 @@ test('adds Flash members in the first free slot', async () => {
   )
 })
 
+test('adds Flash members with their registration points', async () => {
+  const target = new Movie(readMovie('legoEps'))
+  const movie = new Movie(
+    await addMember(target, 'rectangle', rectangleSwf, { regPoint: [0, 8] })
+  )
+  const flash = movie.members.find(member => member.name === 'rectangle')
+  assert.deepEqual(flash.regPoint, [0, 8])
+})
+
 test('refuses members it cannot add', async () => {
   const target = new Movie(readMovie('legoEps'))
   const { name } = target.members.find(member => member.type === 'bitmap')
