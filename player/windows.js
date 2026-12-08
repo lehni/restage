@@ -177,24 +177,29 @@ export function createScreen() {
           this.frame.classList.toggle('restage-collapsed')
         )
       this.frame.addEventListener('pointerdown', () => this.focus())
-      // Drag the window by its title bar. The windows' pages would swallow
-      // the pointer while it crosses them:
-      title.addEventListener('pointerdown', event => {
-        if (event.target === title || event.target.matches('.restage-name')) {
-          const { offsetLeft, offsetTop } = this.frame
+      // Drag the window by its title bar and its frame, as on the Mac. The
+      // windows' pages would swallow the pointer while it crosses them:
+      const { frame } = this
+      frame.addEventListener('pointerdown', event => {
+        if (
+          event.target === frame ||
+          event.target === title ||
+          event.target.matches('.restage-name')
+        ) {
+          const { offsetLeft, offsetTop } = frame
           const { clientX, clientY, pointerId } = event
           const drag = event =>
             this.moveTo(
               offsetLeft + event.clientX - clientX,
               offsetTop + event.clientY - clientY
             )
-          title.setPointerCapture(pointerId)
+          frame.setPointerCapture(pointerId)
           document.body.classList.add('restage-dragging')
-          title.addEventListener('pointermove', drag)
-          title.addEventListener(
+          frame.addEventListener('pointermove', drag)
+          frame.addEventListener(
             'lostpointercapture',
             () => {
-              title.removeEventListener('pointermove', drag)
+              frame.removeEventListener('pointermove', drag)
               document.body.classList.remove('restage-dragging')
             },
             { once: true }
