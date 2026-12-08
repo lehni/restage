@@ -305,6 +305,23 @@ test('makes dates apart from telling the date', async () => {
   assert.equal(player.lingo.globals.gDate.year, 2006)
 })
 
+test('names the movie and tells its tempo', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')), {
+    movieName: 'playground.dir'
+  })
+  const { the } = player.lingo
+  assert.equal(the.movieName, 'playground.dir')
+  // Without a tempo in the score, the movie plays at its own:
+  assert.equal(the.frameTempo, 60)
+})
+
+test('titles the stage', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  assert.equal(player.lingo.the.stage.title, '')
+  await player.doLingo('(the activeWindow).title = "Vectorama"')
+  assert.equal(player.lingo.the.stage.title, 'Vectorama')
+})
+
 test('colours the background of text members', async () => {
   // As Vectorama's user bar marks the user under the mouse:
   const player = await Player.load(new Movie(readMovie('playground')))

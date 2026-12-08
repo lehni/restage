@@ -136,6 +136,7 @@ export class Player {
       alert = console.log,
       storage = createStorage(),
       moviePath = '',
+      movieName = '',
       saveFile = () => {},
       openFile = () => Promise.resolve(null),
       hosts = {},
@@ -154,6 +155,7 @@ export class Player {
     this.alert = alert
     this.storage = storage
     this.moviePath = moviePath
+    this.movieName = movieName
     this.saveFile = saveFile
     this.openFile = openFile
     // The servers of hosts the movie names, by host name:
@@ -1033,6 +1035,8 @@ export class Player {
     const player = this
     const { stageWidth, stageHeight } = this.movie.config
     const stage = {
+      // The title of the stage's window, empty until Lingo gives it one:
+      title: '',
       drawRect: rect(0, 0, stageWidth, stageHeight),
       rect: rect(0, 0, stageWidth, stageHeight),
       // The stage draws into a new image each time Lingo reads it:
@@ -1119,6 +1123,12 @@ export class Player {
       get 'moviePath'() {
         return player.moviePath
       },
+      get 'movieName'() {
+        return player.movieName
+      },
+      // Restage doesn't play the score's tempo channel, so frames follow the
+      // movie's own tempo:
+      'frameTempo': this.movie.config.frameRate,
       'platform': 'Macintosh,PowerPC',
       get 'clickOn'() {
         return player.clickOn

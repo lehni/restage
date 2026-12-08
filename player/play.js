@@ -48,6 +48,7 @@ export async function playMovie(
     // and picked, in MacRoman as Director wrote them:
     storage: localStorage,
     moviePath: new URL('.', new URL(url, location.href)).pathname,
+    movieName: decodeURIComponent(url.split('/').at(-1)),
     saveFile: (name, text) => {
       const link = document.createElement('a')
       link.href = URL.createObjectURL(new Blob([writeText(text)]))

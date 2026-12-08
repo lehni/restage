@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { dirname, extname, join, normalize } from 'node:path'
+import { basename, dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import {
@@ -126,13 +126,15 @@ if (command === 'export' && file) {
   }
 } else if (command === 'play' && existsSync(file ?? '')) {
   // Serve the player and the modules it imports from this repository, and the
-  // movie as movie.dir:
+  // movie under its own name, which Lingo reads as `the movieName`:
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const contentTypes = { '.html': 'text/html', '.js': 'text/javascript' }
   const port = +(getOption('-p') ?? 8080)
-  // The page's settings, which go into its URL: the zoom, and the servers
-  // of hosts the movie names, as -n <host>=<server>:
+  // The page's settings, which go into its URL: the movie, the zoom, and the
+  // servers of hosts the movie names, as -n <host>=<server>:
+  const movieName = basename(file)
   const settings = new URLSearchParams([
+    ['movie', movieName],
     ...(getOption('-z') ? [['zoom', getOption('-z')]] : []),
     ...options
       .filter((option, index) => options[index - 1] === '-n')
@@ -142,14 +144,14 @@ if (command === 'export' && file) {
     try {
       const url = new URL(request.url, 'http://localhost')
       const path = normalize(decodeURIComponent(url.pathname))
-      if (path === '/' && settings.size > 0 && !url.search) {
+      if (path === '/' && !url.search) {
         response.writeHead(302, { Location: `/?${settings}` })
         response.end()
       } else {
         const target =
           path === '/'
             ? join(root, 'player/index.html')
-            : path === '/movie.dir'
+            : path === `/${movieName}`
               ? file
               : /^\/(src|player)\//.test(path)
                 ? join(root, path)
