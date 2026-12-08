@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
-import { replaceScript } from '../src/editMovie.js'
+import { replaceMember } from '../src/editMovie.js'
 import { Player } from '../src/runtime/Player.js'
 import { getCoverage } from '../src/coverage.js'
 import { readMovie } from './corpus.js'
@@ -21,7 +21,7 @@ test('counts the Lingo scripts use, with what the runtime provides', async () =>
     '  x = sprite(1).noSuchProperty',
     'end'
   ].join('\r')
-  const movie = new Movie(await replaceScript(target, script.name, source))
+  const movie = new Movie(await replaceMember(target, script.name, source))
   const { functions, properties, objects } = getCoverage(
     await Player.load(movie)
   )

@@ -101,6 +101,68 @@ test('writes changed chunks at even offsets', async () => {
   assert.deepEqual(result.getPayload(index), container.getPayload(index))
 })
 
+test('adds members to the free slots of a cast', async () => {
+  // XFIR and RIFX:
+  for (const key of ['legoProjector', 'rubik2005']) {
+    const container = new Container(readMovie(key))
+    const [cast] = container.casts
+    const slots = [...cast.indexBySlot.keys()]
+    const freeSlot = Array.from(
+      { length: Math.max(...slots) + 1 },
+      (_, i) => (cast.indexBySlot.get(i + 1) ? null : i + 1)
+    ).find(slot => slot)
+    const payload = container.getPayload(cast.indexBySlot.get(slots[0]))
+    const media = new Uint8Array([1, 2, 3])
+    const result = new Container(
+      await container.replacePayloads(new Map(), {
+        addedMembers: [
+          { castLib: 1, payload, children: [{ tag: 'XMED', payload: media }] }
+        ]
+      })
+    )
+    const index = result.casts[0].indexBySlot.get(freeSlot)
+    assert.equal(index, container.resources.length)
+    assert.equal(result.resources[index].tag, 'CASt')
+    assert.deepEqual(result.getPayload(index), payload)
+    assert.deepEqual(result.getChild(index, 'XMED'), media)
+    assert.deepEqual(
+      result.resources.slice(0, index).map(({ tag }) => tag),
+      container.resources.map(({ tag }) => tag)
+    )
+    // Director searches KEY* by owner:
+    const owners = readKeyOwners(result)
+    assert.deepEqual(
+      owners,
+      owners.toSorted((a, b) => a - b)
+    )
+    // Director loads the media of the members in Sord, which ends with the
+    // new one as cast and slot number:
+    assert.deepEqual(
+      readMemberOrder(result),
+      [...readMemberOrder(container), [1, freeSlot]]
+    )
+  }
+})
+
+test('grows the memory map, the keys and the cast as members need', async () => {
+  const container = new Container(readMovie('legoProjector'))
+  const [cast] = container.casts
+  const payload = container.getPayload([...cast.indexBySlot.values()][0])
+  const addedMembers = Array.from({ length: 1000 }, (_, i) => ({
+    castLib: 1,
+    payload,
+    children: [{ tag: 'XMED', payload: new Uint8Array([i % 256]) }]
+  }))
+  const result = new Container(
+    await container.replacePayloads(new Map(), { addedMembers })
+  )
+  const { indexBySlot } = result.casts[0]
+  assert.equal(indexBySlot.size, cast.indexBySlot.size + 1000)
+  const index = Math.max(...indexBySlot.values())
+  assert.equal(index, container.resources.length + 1998)
+  assert.deepEqual(result.getChild(index, 'XMED'), new Uint8Array([999 % 256]))
+})
+
 test('rejects other files', () => {
   assert.throws(
     () => new Container(new Uint8Array(16)),
@@ -239,3 +301,26 @@ const droppedTags = [
   'GRID',
   'ediM'
 ]
+
+// KEY* lists u32 index, u32 owner and the tag after a header with the
+// count at 8:
+function readKeyOwners(container) {
+  const keys = container.getFirst('KEY*')
+  const view = getView(keys)
+  const { isLittleEndian } = container
+  return Array.from(
+    { length: view.getUint32(8, isLittleEndian) },
+    (_, i) => view.getUint32(16 + i * 12, isLittleEndian)
+  )
+}
+
+// Sord lists u16 cast and u16 slot numbers after a header of 20 bytes,
+// big-endian in both containers:
+function readMemberOrder(container) {
+  const order = container.getFirst('Sord')
+  const view = getView(order)
+  return Array.from({ length: view.getUint32(8) }, (_, i) => [
+    view.getUint16(20 + i * 4),
+    view.getUint16(22 + i * 4)
+  ])
+}

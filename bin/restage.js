@@ -5,10 +5,10 @@ import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import {
+  addMember,
   copyMembers,
   publishMovie,
-  replaceAsset,
-  replaceScript
+  replaceMember
 } from '../src/editMovie.js'
 import { exportMovie } from '../src/export.js'
 import { getCoverage } from '../src/coverage.js'
@@ -31,13 +31,6 @@ if (command === 'export' && file) {
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
   writeFileSync(out, await copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
-} else if (command === 'replace-script' && options.length === 3) {
-  // Write a copy of the movie with the source of a script replaced, compiled:
-  const [out, name, sourceFile] = options
-  const movie = new Movie(new Uint8Array(readFileSync(file)))
-  const source = readFileSync(sourceFile, 'utf8')
-  writeFileSync(out, await replaceScript(movie, name, source))
-  console.log(`Replaced the script of ${name} into ${out}`)
 } else if (command === 'publish' && options.length === 1) {
   // Write the movie as Shockwave:
   const [out] = options
@@ -45,19 +38,32 @@ if (command === 'export' && file) {
   writeFileSync(out, await publishMovie(movie))
   console.log(`Published ${file} as ${out}`)
 } else if (
-  command === 'replace-asset' &&
+  (command === 'replace-members' || command === 'add-members') &&
   options.length >= 3 &&
   options.length % 2 === 1
 ) {
-  // Write a copy of the movie with the media of members replaced by files:
+  // Write a copy of the movie with members replaced or added: Lingo source
+  // from .ls files, Flash movies from the others:
   const [out, ...pairs] = options
+  const isAdding = command === 'add-members'
+  const names = pairs.filter((_, i) => i % 2 === 0)
   let bytes = new Uint8Array(readFileSync(file))
   for (let i = 0; i < pairs.length; i += 2) {
-    const asset = new Uint8Array(readFileSync(pairs[i + 1]))
-    bytes = await replaceAsset(new Movie(bytes), pairs[i], asset)
+    const path = pairs[i + 1]
+    const content =
+      extname(path) === '.ls'
+        ? readFileSync(path, 'utf8')
+        : new Uint8Array(readFileSync(path))
+    bytes = await (isAdding ? addMember : replaceMember)(
+      new Movie(bytes),
+      pairs[i],
+      content
+    )
   }
   writeFileSync(out, bytes)
-  console.log(`Replaced ${pairs.length / 2} members into ${out}`)
+  console.log(
+    `${isAdding ? 'Added' : 'Replaced'} ${names.join(', ')} in ${out}`
+  )
 } else if (command === 'coverage' && file) {
   // How much of the Lingo the movies use the runtime provides, by name and
   // by use, and what is missing, most used first:
@@ -166,8 +172,8 @@ if (command === 'export' && file) {
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
     '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
-    '       restage replace-script <movie.dir> <out.dir> <member> <source.ls>\n' +
-    '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…\n' +
+    '       restage replace-members <movie.dir> <out.dir> <member> <file.swf|.ls>…\n' +
+    '       restage add-members <movie.dir> <out.dir> <member> <file.swf>…\n' +
     '       restage publish <movie.dir> <movie.dcr>\n' +
     '       restage coverage <movie.dir>…'
   )

@@ -11,7 +11,7 @@ import {
   rgb,
   symbol
 } from '../src/lingo/values.js'
-import { replaceAsset } from '../src/editMovie.js'
+import { replaceMember } from '../src/editMovie.js'
 import { readMovie } from './corpus.js'
 import { rectangleSwf } from './helpers/swf.js'
 
@@ -135,7 +135,7 @@ test('hits bitmaps with background transparent ink on their whole box', async ()
 test('hits Flash sprites on their shapes', async () => {
   const target = new Movie(readMovie('legoEps'))
   const movie = new Movie(
-    await replaceAsset(target, 'am black 1', rectangleSwf)
+    await replaceMember(target, 'am black 1', rectangleSwf)
   )
   const player = await Player.load(movie)
   player.tick()
@@ -168,7 +168,7 @@ test('hits Flash sprites on their shapes', async () => {
 test('bounds rotated sprites in their rect', async () => {
   const target = new Movie(readMovie('legoEps'))
   const movie = new Movie(
-    await replaceAsset(target, 'am black 1', rectangleSwf)
+    await replaceMember(target, 'am black 1', rectangleSwf)
   )
   const player = await Player.load(movie)
   player.tick()
@@ -191,7 +191,7 @@ test('tells whether the mouse is over a button of its Flash movie', async () => 
     member => member.name === 'draw window'
   ).swf
   const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceAsset(target, 'am black 1', drawSwf))
+  const movie = new Movie(await replaceMember(target, 'am black 1', drawSwf))
   const player = await Player.load(movie)
   player.tick()
   const sprite = player.getSprite(5)
@@ -216,7 +216,7 @@ test('drives Flash sprites from Lingo', async () => {
     member => member.name === 'console'
   ).swf
   const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceAsset(target, 'am black 1', consoleSwf))
+  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
   const player = await Player.load(movie)
   player.tick()
   const sprite = player.getSprite(5)
@@ -240,7 +240,7 @@ test('reaches Flash variables directly, as Director MX 2004 does', async () => {
     member => member.name === 'console'
   ).swf
   const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceAsset(target, 'am black 1', consoleSwf))
+  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
   const player = await Player.load(movie)
   player.tick()
   const sprite = player.getSprite(5)
@@ -263,7 +263,7 @@ test('passes text to Flash as Director did on the Mac', async () => {
     member => member.name === 'console'
   ).swf
   const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceAsset(target, 'am black 1', consoleSwf))
+  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
   const player = await Player.load(movie)
   player.tick()
   const sprite = player.getSprite(5)

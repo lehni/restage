@@ -10,7 +10,7 @@ import {
   getFlashRect
 } from '../src/sprites.js'
 import { FlashMovie } from '../src/runtime/FlashMovie.js'
-import { replaceAsset } from '../src/editMovie.js'
+import { replaceMember } from '../src/editMovie.js'
 import { getPaletteId } from '../src/palettes.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { transformRect } from '../src/matrix.js'
@@ -277,7 +277,7 @@ test('places stretched sprites on whole pixels', () => {
 
 test('colours and places Flash sprites', async () => {
   const flashMovie = new Movie(
-    await replaceAsset(movie, 'am black 1', rectangleSwf)
+    await replaceMember(movie, 'am black 1', rectangleSwf)
   )
   const sprite = createRecord('am black 1', {
     ink: 8,

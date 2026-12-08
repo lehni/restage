@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { Player } from '../src/runtime/Player.js'
-import { replaceAsset } from '../src/editMovie.js'
+import { replaceMember } from '../src/editMovie.js'
 import { getSpriteBox } from '../src/sprites.js'
 import {
   equals,
@@ -620,7 +620,7 @@ async function loadFlashSprite(name) {
     member => member.name === name
   )
   const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceAsset(target, 'am black 1', swf))
+  const movie = new Movie(await replaceMember(target, 'am black 1', swf))
   const player = await Player.load(movie)
   player.tick()
   const sprite = player.getSprite(5)

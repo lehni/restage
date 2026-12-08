@@ -6,7 +6,7 @@ import { decompileScript } from '../../src/lingo/decompile.js'
 import { parseScript } from '../../src/lingo/parse.js'
 import { corpus, readMovie } from '../corpus.js'
 import { normalize } from '../helpers/lingo.js'
-import { replaceScript } from '../../src/editMovie.js'
+import { replaceMember } from '../../src/editMovie.js'
 
 test('decompiles ifs that end case branches with an empty else', async () => {
   // The jump past the else is the branch's jump past the case:
@@ -24,7 +24,7 @@ test('decompiles ifs that end case branches with an empty else', async () => {
   ].join('\r')
   const target = new Movie(readMovie('playground'))
   const { name } = target.members.find(member => member.type === 'script')
-  const movie = new Movie(await replaceScript(target, name, source))
+  const movie = new Movie(await replaceMember(target, name, source))
   const member = movie.members.find(member => member.name === name)
   assert.deepEqual(
     normalize(

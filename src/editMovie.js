@@ -49,12 +49,43 @@ export async function copyMembers(target, source, names) {
   }
 }
 
-// Replace the source of a script member and compile it as Director does,
-// for the Director that compiled it before. Names new to the cast go to the
-// end of the names its scripts share:
-export async function replaceScript(movie, name, source) {
-  const { container } = movie
+// Replace what a member holds: a script's Lingo source, or the media of a
+// bitmap or Flash member with a Flash movie:
+export async function replaceMember(movie, name, content) {
   const member = getMember(movie, name)
+  return typeof content === 'string'
+    ? replaceSource(movie, member, content)
+    : replaceMedia(movie, member, content)
+}
+
+// Add a member with a Flash movie, in the first free slot of its cast.
+// Scripts would also need their compiled forms and a place in the cast's
+// script context, which only replacing them has:
+export async function addMember(movie, name, content, castLib = 1) {
+  if (movie.members.some(member => member.name === name)) {
+    throw new Error(`Unable to add '${name}': the movie has it.`)
+  } else if (typeof content === 'string') {
+    throw new Error(`Unable to add '${name}': only Flash movies can be added.`)
+  } else if (isFlashMovie(content)) {
+    return movie.container.replacePayloads(new Map(), {
+      addedMembers: [
+        {
+          castLib,
+          payload: createFlashMember(createNewMember(name), [0, 0], content),
+          children: [{ tag: 'XMED', payload: createFlashMedia(content) }]
+        }
+      ]
+    })
+  } else {
+    throw new Error(`Unsupported content for '${name}'.`)
+  }
+}
+
+// Compile a script member's new source as Director does, for the Director
+// that compiled it before. Names new to the cast go to the end of the names
+// its scripts share:
+async function replaceSource(movie, member, source) {
+  const { container } = movie
   const { header, names, compilerVersion } =
     readCompiledScripts(movie).get(member)
   // Director keeps sources with \r line ends:
@@ -92,17 +123,16 @@ export async function publishMovie(movie) {
 
 // Replace the media of a bitmap or Flash member with a Flash movie, keeping
 // its name, slot and registration point. A bitmap becomes a Flash member.
-export async function replaceAsset(movie, name, asset) {
+async function replaceMedia(movie, member, asset) {
   const { container } = movie
-  const { index, regPoint } = getMember(movie, name)
+  const { index, name, regPoint } = member
   const children = container.getChildren(index)
   const media = children.find(({ tag }) => tag === 'BITD' || tag === 'XMED')
   // Flash members have no thumbnail, and Director drops the media of those
   // that keep the bitmap's when it saves the movie:
   const thumbnail = children.find(({ tag }) => tag === 'Thum')
-  const signature = readText(asset.subarray(0, 3))
   if (media) {
-    if (signature === 'FWS' || signature === 'CWS') {
+    if (isFlashMovie(asset)) {
       return container.replacePayloads(
         new Map([
           [
@@ -111,15 +141,22 @@ export async function replaceAsset(movie, name, asset) {
           ],
           [media.index, createFlashMedia(asset)]
         ]),
-        new Map([[media.index, 'XMED']]),
-        thumbnail ? [thumbnail] : []
+        {
+          tagByIndex: new Map([[media.index, 'XMED']]),
+          removedChildren: thumbnail ? [thumbnail] : []
+        }
       )
     } else {
-      throw new Error(`Unsupported asset for '${name}'.`)
+      throw new Error(`Unsupported content for '${name}'.`)
     }
   } else {
     throw new Error(`Unable to replace '${name}': no media.`)
   }
+}
+
+function isFlashMovie(bytes) {
+  const signature = readText(bytes.subarray(0, 3))
+  return signature === 'FWS' || signature === 'CWS'
 }
 
 function getMember(movie, name) {
@@ -175,6 +212,21 @@ function createMemberPayload(payload, { items, type, spec }) {
   }
   result.set(newSpec, offset)
   return result
+}
+
+// The CASt payload of a new member, with the info header Director writes
+// for those and the name as its only item after the empty script source:
+function createNewMember(name) {
+  const header = new Uint8Array(20)
+  getView(header).setUint32(0, header.length)
+  const payload = new Uint8Array(12 + header.length + 6)
+  const view = getView(payload)
+  view.setUint32(4, header.length + 6)
+  payload.set(header, 12)
+  const text = writeText(name)
+  return createMemberPayload(payload, {
+    items: [new Uint8Array(), Uint8Array.of(text.length, ...text)]
+  })
 }
 
 // A copy of a script member's CASt payload without its source:

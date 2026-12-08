@@ -4,9 +4,9 @@ import { Movie } from '../src/Movie.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { readCompiledScripts } from '../src/lingo/bytecode.js'
 import {
+  addMember,
   copyMembers,
-  replaceAsset,
-  replaceScript
+  replaceMember
 } from '../src/editMovie.js'
 import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
@@ -77,7 +77,7 @@ test('replaces the source of a script', async () => {
   const target = new Movie(readMovie('legoProjector'))
   const script = target.members.find(member => member.name === 'Play Ground')
   const source = script.source.replaceAll('"__BOX__"', '"__BOX__\t"')
-  const movie = new Movie(await replaceScript(target, script.name, source))
+  const movie = new Movie(await replaceMember(target, script.name, source))
   const replaced = movie.getMember(script.slot, script.castLib)
   assert.equal(replaced.source, source)
   const compiled = readCompiledScripts(movie).get(replaced)
@@ -106,7 +106,7 @@ test('adds handlers with names new to the cast', async () => {
     script.source +
     '\non mouseUp\n  global gClickLoc\n  gClickLoc = the mouseLoc\nend\n'
   )
-  const movie = new Movie(await replaceScript(target, script.name, source))
+  const movie = new Movie(await replaceMember(target, script.name, source))
   const { names } = readCompiledScripts(movie).get(
     movie.members.find(member => member.type === 'script')
   )
@@ -126,7 +126,7 @@ test('adds handlers with names new to the cast', async () => {
 test('refuses sources it cannot encode', async () => {
   const target = new Movie(readMovie('legoProjector'))
   await assert.rejects(
-    () => replaceScript(target, 'Play Ground', '-- →'),
+    () => replaceMember(target, 'Play Ground', '-- →'),
     /^Error: Unable to encode '→' in MacRoman\.$/
   )
 })
@@ -136,7 +136,9 @@ test('replaces bitmaps with Flash movies', async () => {
   const bitmap = target.members.find(
     member => member.type === 'bitmap' && member.width
   )
-  const movie = new Movie(await replaceAsset(target, bitmap.name, rectangleSwf))
+  const movie = new Movie(
+    await replaceMember(target, bitmap.name, rectangleSwf)
+  )
   const flash = movie.getMember(bitmap.slot, bitmap.castLib)
   assert.deepEqual(
     [flash.name, flash.xtraName, flash.width, flash.height, flash.regPoint],
@@ -163,7 +165,7 @@ test('replaces Flash movies in Shockwave movies', async () => {
     const target = new Movie(new Uint8Array(readFileSync(file)))
     const window = target.members.find(member => member.name === 'mail window')
     const movie = new Movie(
-      await replaceAsset(target, 'mail window', rectangleSwf)
+      await replaceMember(target, 'mail window', rectangleSwf)
     )
     const flash = movie.getMember(window.slot, window.castLib)
     assert.deepEqual(flash.swf, rectangleSwf)
@@ -181,7 +183,9 @@ test('replaces bitmaps in Shockwave movies', async () => {
   const bitmap = target.members.find(
     member => member.type === 'bitmap' && member.width
   )
-  const movie = new Movie(await replaceAsset(target, bitmap.name, rectangleSwf))
+  const movie = new Movie(
+    await replaceMember(target, bitmap.name, rectangleSwf)
+  )
   const flash = movie.getMember(bitmap.slot, bitmap.castLib)
   assert.deepEqual(
     [flash.name, flash.xtraName, flash.swf],
@@ -198,11 +202,51 @@ test('refuses assets it cannot replace', async () => {
   const script = target.members.find(member => member.type === 'script')
   const bitmap = target.members.find(member => member.type === 'bitmap')
   await assert.rejects(
-    () => replaceAsset(target, bitmap.name, new Uint8Array([1, 2, 3])),
-    /^Error: Unsupported asset for '.*'\.$/
+    () => replaceMember(target, bitmap.name, new Uint8Array([1, 2, 3])),
+    /^Error: Unsupported content for '.*'\.$/
   )
   await assert.rejects(
-    () => replaceAsset(target, script.name, rectangleSwf),
+    () => replaceMember(target, script.name, rectangleSwf),
     /^Error: Unable to replace '.*': no media\.$/
+  )
+})
+
+test('adds Flash members in the first free slot', async () => {
+  const target = new Movie(readMovie('legoEps'))
+  const movie = new Movie(await addMember(target, 'rectangle', rectangleSwf))
+  const flash = movie.members.find(member => member.name === 'rectangle')
+  const usedSlots = target.members
+    .filter(member => member.castLib === 1)
+    .map(member => member.slot)
+  const freeSlot = Array.from(
+    { length: usedSlots.length + 1 },
+    (_, i) => i + 1
+  ).find(slot => !usedSlots.includes(slot))
+  assert.deepEqual(
+    [flash.castLib, flash.slot, flash.xtraName, flash.width, flash.height],
+    [1, freeSlot, 'flash', 20, 10]
+  )
+  assert.deepEqual(flash.swf, rectangleSwf)
+  assert.deepEqual(
+    movie.members.filter(member => member !== flash),
+    target.members
+  )
+})
+
+test('refuses members it cannot add', async () => {
+  const target = new Movie(readMovie('legoEps'))
+  const { name } = target.members.find(member => member.type === 'bitmap')
+  await assert.rejects(
+    () => addMember(target, name, rectangleSwf),
+    /^Error: Unable to add '.*': the movie has it\.$/
+  )
+  await assert.rejects(
+    () => addMember(target, 'script', 'on startMovie\rend'),
+    /^Error: Unable to add 'script': only Flash movies can be added\.$/
+  )
+  const shockwave = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  await assert.rejects(
+    () => addMember(shockwave, 'rectangle', rectangleSwf),
+    /^Error: Unable to add members to Shockwave movies\.$/
   )
 })

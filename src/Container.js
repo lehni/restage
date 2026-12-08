@@ -114,78 +114,226 @@ export class Container {
 
   // Write a copy of the movie with new payloads for resources by index.
   // Resources in `tagByIndex` also change their tag, in the map and KEY*,
-  // and the children in `removedChildren` leave KEY*. Everything else stays
-  // as it was.
+  // and the children in `removedChildren` leave KEY*. `addedMembers` go to
+  // the first free slots of their casts, each as { castLib, payload,
+  // children: [{ tag, payload }] }. Everything else stays as it was.
   async replacePayloads(
     payloadByIndex,
-    tagByIndex = new Map(),
-    removedChildren = []
+    { tagByIndex = new Map(), removedChildren = [], addedMembers = [] } = {}
   ) {
+    const { isLittleEndian } = this
     const payloads = new Map(payloadByIndex)
-    const getKeys = key => {
-      if (!payloads.has(key)) {
-        payloads.set(key, this.getPayload(key).slice())
+    const tags = new Map(tagByIndex)
+    // The KEY*, CAS* and MCsL payloads change as copies:
+    const getCopy = index => {
+      if (!payloads.has(index)) {
+        payloads.set(index, this.getPayload(index).slice())
       }
-      return payloads.get(key)
+      return payloads.get(index)
     }
     for (const { index, key, entry } of [
       ...this.childrenByOwner.values()
     ].flat()) {
-      if (tagByIndex.has(index)) {
-        getKeys(key).set(this.getTagBytes(tagByIndex.get(index)), entry + 8)
+      if (tags.has(index)) {
+        getCopy(key).set(this.getTagBytes(tags.get(index)), entry + 8)
       }
     }
     // Remove entries from the last one, so the others stay where they are:
     for (const { key, entry } of removedChildren.toSorted(
       (a, b) => b.entry - a.entry
     )) {
-      const keys = getKeys(key)
+      const keys = getCopy(key)
       const view = getView(keys)
-      const entryLength = view.getUint16(2, this.isLittleEndian)
-      const count = view.getUint32(8, this.isLittleEndian)
-      const end = view.getUint16(0, this.isLittleEndian) + count * entryLength
+      const entryLength = view.getUint16(2, isLittleEndian)
+      const count = view.getUint32(8, isLittleEndian)
+      const end = view.getUint16(0, isLittleEndian) + count * entryLength
       keys.copyWithin(entry, entry + entryLength, end)
       keys.fill(0, end - entryLength, end)
-      view.setUint32(8, count - 1, this.isLittleEndian)
+      view.setUint32(8, count - 1, isLittleEndian)
+    }
+    if (addedMembers.length) {
+      if (this.codec === 'FGDM') {
+        throw new Error('Unable to add members to Shockwave movies.')
+      }
+      // New resources follow the others, members before their children:
+      let nextIndex = this.resources.length
+      const keyEntries = []
+      for (const { castLib, payload, children } of addedMembers) {
+        const index = nextIndex++
+        payloads.set(index, payload)
+        tags.set(index, 'CASt')
+        for (const child of children) {
+          payloads.set(nextIndex, child.payload)
+          tags.set(nextIndex, child.tag)
+          keyEntries.push([nextIndex++, index, child.tag])
+        }
+        this.addToCast(castLib, index, payloads, getCopy)
+      }
+      const [{ index: key }] = this.getResources('KEY*')
+      payloads.set(key, this.addKeys(getCopy(key), keyEntries))
     }
     return this.codec === 'FGDM'
-      ? this.replaceAfterburnerPayloads(payloads, tagByIndex)
-      : this.replaceMemoryMapPayloads(payloads, tagByIndex)
+      ? this.replaceAfterburnerPayloads(payloads, tags)
+      : this.replaceMemoryMapPayloads(payloads, tags)
+  }
+
+  // Put a member resource into the first free slot of its cast's CAS*, or
+  // after the last one, which raises the cast's highest slot in MCsL. The
+  // member also goes into Sord, the order of the members, as with members
+  // imported in Director:
+  addToCast(castLib, index, payloads, getCopy) {
+    const { id } = this.casts[castLib - 1]
+    const cast = this.getChildren(id).find(child => child.tag === 'CAS*')
+    const slots = getCopy(cast.index)
+    const view = getView(slots)
+    // MCsL keeps u16 min, u16 max and u32 id per cast, big-endian:
+    const [{ index: listIndex }] = this.getResources('MCsL')
+    const list = getCopy(listIndex)
+    const listView = getView(list)
+    const itemsPerCast = listView.getUint16(8)
+    const items = readListItems(list, listView.getUint32(0))
+    const range = getView(items[(castLib - 1) * itemsPerCast + 4])
+    const count = slots.length / 4
+    const free = Array.from({ length: count }, (_, i) => i).find(
+      i => view.getInt32(i * 4) === 0
+    )
+    if (free !== undefined) {
+      view.setInt32(free * 4, index)
+    } else {
+      const grown = new Uint8Array(slots.length + 4)
+      grown.set(slots)
+      getView(grown).setInt32(slots.length, index)
+      payloads.set(cast.index, grown)
+      range.setUint16(2, range.getUint16(2) + 1)
+    }
+    // Sord lists u16 cast and u16 slot numbers after a header with the
+    // count twice, big-endian too:
+    const [{ index: orderIndex }] = this.getResources('Sord')
+    const order = getCopy(orderIndex)
+    const length = getView(order).getUint32(8)
+    const grownOrder = new Uint8Array(order.length + 4)
+    grownOrder.set(order)
+    const orderView = getView(grownOrder)
+    orderView.setUint32(8, length + 1)
+    orderView.setUint32(12, length + 1)
+    orderView.setUint16(order.length, castLib)
+    orderView.setUint16(order.length + 2, range.getUint16(0) + (free ?? count))
+    payloads.set(orderIndex, grownOrder)
+  }
+
+  // Add entries of u32 index, u32 owner and the tag to KEY*, growing it
+  // when it has no room left for them. Director searches the entries by
+  // owner, so they stay sorted by it:
+  addKeys(keys, entries) {
+    const { isLittleEndian } = this
+    const view = getView(keys)
+    const headerLength = view.getUint16(0, isLittleEndian)
+    const entryLength = view.getUint16(2, isLittleEndian)
+    const used = view.getUint32(8, isLittleEndian)
+    const count = used + entries.length
+    const added = entries.map(([index, owner, tag]) => {
+      const entry = new Uint8Array(entryLength)
+      getView(entry).setUint32(0, index, isLittleEndian)
+      getView(entry).setUint32(4, owner, isLittleEndian)
+      entry.set(this.getTagBytes(tag), 8)
+      return entry
+    })
+    const existing = Array.from({ length: used }, (_, i) => {
+      const start = headerLength + i * entryLength
+      return keys.subarray(start, start + entryLength)
+    })
+    const getOwner = entry => getView(entry).getUint32(4, isLittleEndian)
+    const sorted = [...existing, ...added].toSorted(
+      (a, b) => getOwner(a) - getOwner(b)
+    )
+    const result = new Uint8Array(
+      Math.max(keys.length, headerLength + count * entryLength)
+    )
+    result.set(keys.subarray(0, headerLength))
+    sorted.forEach((entry, i) => {
+      result.set(entry, headerLength + i * entryLength)
+    })
+    const resultView = getView(result)
+    resultView.setUint32(
+      4,
+      Math.max(resultView.getUint32(4, isLittleEndian), count),
+      isLittleEndian
+    )
+    resultView.setUint32(8, count, isLittleEndian)
+    return result
   }
 
   // Write changed resources as Director leaves them when it saves: their new
   // chunks go to the end of the file, and the memory map points to them
-  // instead of the old ones:
+  // instead of the old ones. New resources take the map's spare entries, and
+  // a map without enough of them moves to the end too, larger:
   replaceMemoryMapPayloads(payloadByIndex, tagByIndex) {
     const { bytes, isLittleEndian } = this
+    const mapOffset = this.getUint32(24)
+    const oldMap = bytes.subarray(
+      mapOffset + 8,
+      mapOffset + 8 + this.getUint32(mapOffset + 4)
+    )
+    const headerLength = this.getUint16(mapOffset + 8)
+    const entryLength = this.getUint16(mapOffset + 10)
+    const capacity = this.getUint32(mapOffset + 12)
+    const count = Math.max(
+      this.resources.length,
+      ...[...payloadByIndex.keys()].map(index => index + 1)
+    )
+    const isMoved = count > capacity
+    const map = new Uint8Array(
+      isMoved ? headerLength + count * entryLength : oldMap.length
+    )
+    map.set(
+      isMoved
+        ? oldMap.subarray(0, headerLength + this.resources.length * entryLength)
+        : oldMap
+    )
+    const mapView = getView(map)
+    mapView.setUint32(4, Math.max(capacity, count), isLittleEndian)
+    mapView.setUint32(8, count, isLittleEndian)
     // Chunks start at even offsets, with their tag and length, also after a
     // file that ends on an odd one:
+    const getChunkLength = payload => 8 + payload.length + (payload.length % 2)
     const start = bytes.length + (bytes.length % 2)
     const size = [...payloadByIndex.values()].reduce(
-      (size, payload) => size + 8 + payload.length + (payload.length % 2),
-      start
+      (size, payload) => size + getChunkLength(payload),
+      start + (isMoved ? getChunkLength(map) : 0)
     )
     const result = new Uint8Array(size)
     result.set(bytes)
     const view = new DataView(result.buffer)
-    const setTag = (offset, tag) => result.set(this.getTagBytes(tag), offset)
-    const map = this.getUint32(24) + 8
-    const headerLength = this.getUint16(map)
-    const entryLength = this.getUint16(map + 2)
-    let offset = start
-    for (const [index, payload] of payloadByIndex) {
-      const entry = map + headerLength + index * entryLength
-      const { offset: oldOffset } = this.resources[index]
-      result.set(bytes.subarray(oldOffset, oldOffset + 4), offset)
+    const writeChunk = (offset, tag, payload) => {
+      result.set(this.getTagBytes(tag), offset)
       view.setUint32(offset + 4, payload.length, isLittleEndian)
       result.set(payload, offset + 8)
-      view.setUint32(entry + 4, payload.length, isLittleEndian)
-      view.setUint32(entry + 8, offset, isLittleEndian)
-      if (tagByIndex.has(index)) {
-        setTag(offset, tagByIndex.get(index))
-        setTag(entry, tagByIndex.get(index))
+    }
+    let offset = start
+    for (const [index, payload] of payloadByIndex) {
+      const tag = tagByIndex.get(index) ?? this.resources[index].tag
+      const entry = headerLength + index * entryLength
+      writeChunk(offset, tag, payload)
+      // Changed resources keep the flags of their entries, new ones start
+      // without any:
+      if (index >= this.resources.length) {
+        map.fill(0, entry, entry + entryLength)
       }
-      offset += 8 + payload.length + (payload.length % 2)
+      map.set(this.getTagBytes(tag), entry)
+      mapView.setUint32(entry + 4, payload.length, isLittleEndian)
+      mapView.setUint32(entry + 8, offset, isLittleEndian)
+      offset += getChunkLength(payload)
+    }
+    if (isMoved) {
+      // The map's own entry and imap point to where it moved:
+      const mapIndex = this.resources.findIndex(({ tag }) => tag === 'mmap')
+      const entry = headerLength + mapIndex * entryLength
+      mapView.setUint32(entry + 4, map.length, isLittleEndian)
+      mapView.setUint32(entry + 8, offset, isLittleEndian)
+      writeChunk(offset, 'mmap', map)
+      view.setUint32(24, offset, isLittleEndian)
+    } else {
+      result.set(map, mapOffset + 8)
     }
     view.setUint32(4, size - 8, isLittleEndian)
     return result
