@@ -49,6 +49,10 @@ export const help = join(site, 'help.swf')
 export const libraryEditor = join(site, 'admin/edit.swf')
 export const libraryItem = join(site, 'items/466.swf')
 
+// A sketch whose 3D ConvexHull source has a stray parenthesis that
+// Director compiled around:
+export const rubik3d2 = join(rubik, '3d2.dir')
+
 // The history as the site published it, saved as Shockwave:
 export const historyShockwave = join(site, 'history.dcr')
 export const playgroundShockwave = join(site, 'playground.dcr')

@@ -7,7 +7,8 @@ import {
   corpus,
   historyShockwave,
   playgroundShockwave,
-  readMovie
+  readMovie,
+  rubik3d2
 } from './corpus.js'
 
 const movies = {}
@@ -245,6 +246,15 @@ test('decompiles the scripts of Shockwave movies', () => {
   for (const script of scripts) {
     const member = movie.members.find(({ name }) => name === script.name)
     assert.deepEqual(getHandlerNames(member), getHandlerNames(script))
+  }
+})
+
+test('runs the compiled form of sources that do not parse', () => {
+  const movie = new Movie(new Uint8Array(readFileSync(rubik3d2)))
+  for (const member of movie.members) {
+    if (member.type === 'script') {
+      assert.doesNotThrow(() => parseScript(member.source), member.name)
+    }
   }
 })
 

@@ -809,7 +809,9 @@ class HandlerDecompiler {
   // branch if there is one:
   decompileIf(index, end, loop, body) {
     const condition = this.pop()
-    const thenEnd = this.getJumpIndex(this.instructions[index])
+    // An if that ends a case branch with an empty else jumps past the branch's
+    // exit, which is its jump past the else too:
+    const thenEnd = Math.min(this.getJumpIndex(this.instructions[index]), end)
     const last = this.instructions[thenEnd - 1]
     const elseEnd =
       last.name === 'jmp' && thenEnd - 1 > index

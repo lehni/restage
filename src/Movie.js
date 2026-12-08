@@ -4,6 +4,7 @@ import { readConfig } from './config.js'
 import { Score } from './Score.js'
 import { readCompiledScripts } from './lingo/bytecode.js'
 import { decompileScript } from './lingo/decompile.js'
+import { parseScript } from './lingo/parse.js'
 
 export class Movie {
   constructor(bytes) {
@@ -19,14 +20,18 @@ export class Movie {
       .getResources('CASt')
       .map(({ index }) => decodeMember(this.container, index))
       .sort((a, b) => getOrder(a) - getOrder(b))
-    // Shockwave movies only keep the compiled scripts:
-    const sourceless = this.members.filter(
-      member => member.type === 'script' && !member.source
+    // Shockwave movies only keep the compiled scripts, and Director runs
+    // those also where it read a source more leniently than we do:
+    const unreadable = this.members.filter(
+      member => member.type === 'script' && !isParsable(member.source)
     )
-    if (sourceless.length) {
+    if (unreadable.length) {
       const compiledScripts = readCompiledScripts(this)
-      for (const member of sourceless) {
-        member.source = decompileScript(compiledScripts.get(member))
+      for (const member of unreadable) {
+        const compiled = compiledScripts.get(member)
+        if (compiled) {
+          member.source = decompileScript(compiled)
+        }
       }
     }
     this.membersByKey = new Map(
@@ -91,4 +96,13 @@ export class Movie {
 
 function getMemberKey(slot, castLib) {
   return castLib * 0x10000 + slot
+}
+
+function isParsable(source) {
+  try {
+    parseScript(source)
+    return !!source
+  } catch {
+    return false
+  }
 }
