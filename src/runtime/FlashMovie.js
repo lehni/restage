@@ -400,12 +400,17 @@ export class Clip {
     return this.timeline.frames.length
   }
 
+  // Clips that the frame places show their first frame until the next one,
+  // as in Flash:
   tick() {
+    const clips = new Set(this.items.values().map(({ clip }) => clip))
     if (this.isPlaying && this.frameCount > 1) {
       this.enterFrame(this.frame < this.frameCount ? this.frame + 1 : 1)
     }
     for (const { clip } of this.items.values()) {
-      clip?.tick()
+      if (clip && clips.has(clip)) {
+        clip.tick()
+      }
     }
   }
 

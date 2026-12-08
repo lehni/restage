@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { FlashMovie } from '../src/runtime/FlashMovie.js'
 import { readFileSync } from 'node:fs'
-import { libraryEditor, libraryItem, readMovie } from './corpus.js'
+import {
+  fontwatch,
+  libraryEditor,
+  libraryItem,
+  readMovie
+} from './corpus.js'
 
 const playground = new Movie(readMovie('playground'))
 
@@ -226,6 +231,16 @@ test('sets properties of named clips', () => {
     ],
     [0.5, false, 50]
   )
+})
+
+test('shows the first frame of the clips it places until the next frame', () => {
+  // Casino Fontwatch places its cells on its second frame. Their next frames
+  // show them without their buttons, which only the corners keep:
+  const flash = new FlashMovie(new Uint8Array(readFileSync(fontwatch)))
+  flash.update(0)
+  flash.update(1000)
+  // The ten cells and the button beside them:
+  assert.equal(flash.root.getButtons().length, 11)
 })
 
 test('runs the actions of the frames it shows', () => {

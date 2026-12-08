@@ -34,6 +34,13 @@ export const corpus = {
   playDesign: join(features, 'feature (play design!)/feature.dir')
 }
 
+// Casino Fontwatch from scratchdisk.com, a Flash 5 movie whose cells are
+// buttons in clips that stop on their first frame:
+export const fontwatch = join(
+  home,
+  'Development/Helma/scratchdisk/files/152.swf'
+)
+
 // The site's own help, a Flash 4 movie with bitmaps:
 export const help = join(site, 'help.swf')
 
