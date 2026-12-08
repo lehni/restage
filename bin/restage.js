@@ -11,6 +11,8 @@ import {
   replaceScript
 } from '../src/editMovie.js'
 import { exportMovie } from '../src/export.js'
+import { getCoverage } from '../src/coverage.js'
+import { Player } from '../src/runtime/Player.js'
 
 const [command, file, ...options] = process.argv.slice(2)
 const getOption = name => {
@@ -56,6 +58,66 @@ if (command === 'export' && file) {
   }
   writeFileSync(out, bytes)
   console.log(`Replaced ${pairs.length / 2} members into ${out}`)
+} else if (command === 'coverage' && file) {
+  // How much of the Lingo the movies use the runtime provides, by name and
+  // by use, and what is missing, most used first:
+  const files = [file, ...options]
+  const kinds = {
+    functions: 'Functions',
+    properties: 'the',
+    objects: 'Objects'
+  }
+  const totals = Object.fromEntries(
+    Object.keys(kinds).map(kind => [kind, new Map()])
+  )
+  const failures = []
+  for (const path of files) {
+    try {
+      const player = await Player.load(
+        new Movie(new Uint8Array(readFileSync(path)))
+      )
+      for (const [kind, entries] of Object.entries(getCoverage(player))) {
+        for (const [key, { name, count, isSupported }] of entries) {
+          const total = (
+            totals[kind].get(key) ?? { name, count: 0, movies: 0, isSupported }
+          )
+          total.count += count
+          total.movies++
+          totals[kind].set(key, total)
+        }
+      }
+    } catch (error) {
+      failures.push(`${path}: ${error.message}`)
+    }
+  }
+  const percent = (part, whole) => `${(part / whole * 100).toFixed(1)}%`
+  console.log(
+    `${files.length - failures.length} of ${files.length} movies loaded`
+  )
+  for (const [kind, label] of Object.entries(kinds)) {
+    const entries = [...totals[kind].values()]
+    const supported = entries.filter(entry => entry.isSupported)
+    const sum = list => list.reduce((sum, { count }) => sum + count, 0)
+    console.log(
+      `${label}: ${supported.length} of ${entries.length} names (${
+        percent(supported.length, entries.length)
+      }), ${percent(sum(supported), sum(entries))} of ${sum(entries)} uses`
+    )
+  }
+  for (const [kind, label] of Object.entries(kinds)) {
+    const missing = [...totals[kind].values()]
+      .filter(entry => !entry.isSupported)
+      .sort((a, b) => b.count - a.count)
+    if (missing.length) {
+      console.log(`\nMissing ${label}:`)
+      for (const { name, count, movies } of missing) {
+        console.log(`  ${name}: ${count} uses in ${movies} movies`)
+      }
+    }
+  }
+  if (failures.length) {
+    console.log(`\nNot loaded:\n  ${failures.join('\n  ')}`)
+  }
 } else if (command === 'play' && existsSync(file ?? '')) {
   // Serve the player and the modules it imports from this repository, and the
   // movie as movie.dir:
@@ -106,7 +168,8 @@ if (command === 'export' && file) {
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
     '       restage replace-script <movie.dir> <out.dir> <member> <source.ls>\n' +
     '       restage replace-asset <movie.dir> <out.dir> <member> <file.swf>…\n' +
-    '       restage publish <movie.dir> <movie.dcr>'
+    '       restage publish <movie.dir> <movie.dcr>\n' +
+    '       restage coverage <movie.dir>…'
   )
   process.exit(1)
 }

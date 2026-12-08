@@ -159,7 +159,7 @@ export class Multiuser {
 }
 
 // Messages as Lingo receives them:
-function createMessage(
+export function createMessage(
   subject,
   senderID,
   recipient,
