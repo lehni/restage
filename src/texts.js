@@ -40,18 +40,21 @@ export function readRichText(bytes) {
 // pass the box, and align in it. Paragraphs have their own formats, and space
 // before and after them:
 export function layoutText(
-  { text, runs, paragraphs, rect: [left, , right], wordWrap = true },
+  { type, text, runs, paragraphs, rect: [left, , right], wordWrap = true },
   getFont
 ) {
-  // A font's ascent and descent at a size, or those of the Mac's system font
-  // of its name for fonts the movie doesn't embed, or else of Helvetica, with
-  // their line gap below the text, as the Mac's leading:
+  // A font's ascent and descent at a size, with a pixel of leading below the
+  // text in fields and buttons, or those of the Mac's system font of its name
+  // for fonts the movie doesn't embed, or else of Helvetica, with their line
+  // gap below the text, as the Mac's leading:
+  const leading = ['field', 'button'].includes(type) ? 1 : 0
   const getMetrics = ({ font: name, size }) => {
     const font = getFont(name)
     if (font) {
-      return [font.ascent, font.descent].map(value =>
+      const [ascent, descent] = [font.ascent, font.descent].map(value =>
         Math.round(value * size / font.unitsPerEm)
       )
+      return [ascent, descent + leading]
     } else {
       const [ascent, descent, lineGap] = (
         fontMetrics[name.replace(/ \*$/, '').toLowerCase()] ??

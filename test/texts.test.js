@@ -77,6 +77,19 @@ test('measures fonts that movies leave to the system as the Mac did', () => {
   assert.deepEqual(getLine('Unknown'), getLine('Helvetica'))
 })
 
+test('measures embedded fonts as Director 8.5 does', () => {
+  // Their rounded ascent and descent, and in fields and buttons a pixel of
+  // leading below the text:
+  const getLine = type =>
+    layoutText({ ...createMember('Hxg'), type }, getFont).lines[0]
+  assert.deepEqual(
+    [getLine('field'), getLine('button'), getLine()].map(
+      ({ ascent, descent }) => [ascent, descent]
+    ),
+    [[9, 2 + 1], [9, 2 + 1], [9, 2]]
+  )
+})
+
 test('lays out lines', () => {
   const { lines, height } = layout('ab\rba', { fixedLineSpace: 12 })
   assert.deepEqual(

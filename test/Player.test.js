@@ -408,11 +408,11 @@ test('sizes fields as Director 7 did', async () => {
   const field = player.lingo.member('background list')
   field.text = ' none\r kitchen\r office'
   field.boxDropShadow = 0
-  assert.equal(field.lineHeight, 11)
+  assert.equal(field.lineHeight, 12)
   // The member's rect holds all its text, whatever box the sprite shows:
-  assert.deepEqual(field.rect, rect(0, 0, 71, 33))
+  assert.deepEqual(field.rect, rect(0, 0, 71, 36))
   field.rect = rect(0, 0, 71, 12)
-  assert.deepEqual(field.rect, rect(0, 0, 71, 33))
+  assert.deepEqual(field.rect, rect(0, 0, 71, 36))
   // A border of 1 around a margin of 2, of which only half above and below:
   assert.equal(player.getSprite(37).height, 12 + 2 * 1 + 2 * 1)
   field.boxType = symbol('scroll')
