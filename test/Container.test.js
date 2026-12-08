@@ -87,6 +87,20 @@ test('maps slots both ways', () => {
   }
 })
 
+test('writes changed chunks at even offsets', async () => {
+  // Lego's projector movie ends on an odd length, as Director left it:
+  const container = new Container(readMovie('legoProjector'))
+  assert.equal(container.bytes.length % 2, 1)
+  const [{ index }] = container.getResources('CASt')
+  const result = new Container(
+    await container.replacePayloads(
+      new Map([[index, container.getPayload(index)]])
+    )
+  )
+  assert.equal(result.resources[index].offset % 2, 0)
+  assert.deepEqual(result.getPayload(index), container.getPayload(index))
+})
+
 test('rejects other files', () => {
   assert.throws(
     () => new Container(new Uint8Array(16)),

@@ -126,10 +126,12 @@ export class Container {
   // instead of the old ones:
   replaceMemoryMapPayloads(payloadByIndex, tagByIndex) {
     const { bytes, isLittleEndian } = this
-    // Chunks start at even offsets, with their tag and length:
+    // Chunks start at even offsets, with their tag and length, also after a
+    // file that ends on an odd one:
+    const start = bytes.length + (bytes.length % 2)
     const size = [...payloadByIndex.values()].reduce(
       (size, payload) => size + 8 + payload.length + (payload.length % 2),
-      bytes.length
+      start
     )
     const result = new Uint8Array(size)
     result.set(bytes)
@@ -138,7 +140,7 @@ export class Container {
     const map = this.getUint32(24) + 8
     const headerLength = this.getUint16(map)
     const entryLength = this.getUint16(map + 2)
-    let offset = bytes.length
+    let offset = start
     for (const [index, payload] of payloadByIndex) {
       const entry = map + headerLength + index * entryLength
       const { offset: oldOffset } = this.resources[index]
