@@ -79,6 +79,22 @@ const maxSteps = 100000
 const markerOffsets = { previous: -1, loop: 0, next: 1 }
 const doubleClickDistance = 4
 
+// `the date` as 12/8/26, `the abbr date` as Tue, Dec 8, 2026 and `the long
+// date` as Tuesday, December 8, 2026:
+const shortDateFormat = { month: 'numeric', day: 'numeric', year: '2-digit' }
+const abbrDateFormat = {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric'
+}
+const longDateFormat = {
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric'
+}
+
 // Director's cursor numbers as CSS cursors:
 const cursors = {
   [-1]: 'default',
@@ -1037,136 +1053,161 @@ export class Player {
       }
     }
     const properties = {
-      get actorList() {
+      get 'actorList'() {
         return player.actorList
       },
-      set actorList(actorList) {
+      set 'actorList'(actorList) {
         player.actorList = actorList
       },
-      get frame() {
+      get 'frame'() {
         return player.frame
       },
-      get currentSpriteNum() {
+      get 'currentSpriteNum'() {
         return player.currentSpriteNum
       },
       // The names of the markers, each on its own line:
-      get labelList() {
+      get 'labelList'() {
         return player.movie.score.labels
           .map(label => `${label.name}\r`)
           .join('')
       },
       // The label of the current frame or the nearest one before it:
-      get frameLabel() {
+      get 'frameLabel'() {
         return (
           player.movie.score.labels.findLast(
             label => label.frame <= player.frame
           )?.name ?? 0
         )
       },
-      alertHook: 0,
+      'alertHook': 0,
       stage,
       // Without movies in windows, the stage is always the active window:
-      activeWindow: stage,
-      get floatPrecision() {
+      'activeWindow': stage,
+      get 'floatPrecision'() {
         return settings.floatPrecision
       },
-      set floatPrecision(precision) {
+      set 'floatPrecision'(precision) {
         settings.floatPrecision = precision
       },
-      get itemDelimiter() {
+      get 'itemDelimiter'() {
         return settings.itemDelimiter
       },
-      set itemDelimiter(delimiter) {
+      set 'itemDelimiter'(delimiter) {
         settings.itemDelimiter = delimiter
       },
-      runMode: 'Projector',
+      'runMode': 'Projector',
       // Idle events go out as often as Director likes, which changes nothing
       // here:
-      idleHandlerPeriod: 0,
+      'idleHandlerPeriod': 0,
       // Lingo on Roman systems, which changes nothing here:
-      romanLingo: true,
-      maxInteger: 2 ** 31 - 1,
+      'romanLingo': true,
+      'maxInteger': 2 ** 31 - 1,
       // The screen shows millions of colours:
-      colorDepth: 32,
+      'colorDepth': 32,
       // `the number of member aName`, -1 for missing members:
-      number: member => member.number,
+      'number': member => member.number,
       // The number of the cast library's last member, as Director counts:
-      numberOfMembers: castLib =>
+      'numberOfMembers': castLib =>
         Math.max(
           0,
           ...player.movie.members
             .filter(member => member.castLib === castLib.number)
             .map(member => member.slot)
         ),
-      get moviePath() {
+      get 'moviePath'() {
         return player.moviePath
       },
-      platform: 'Macintosh,PowerPC',
-      get clickOn() {
+      'platform': 'Macintosh,PowerPC',
+      get 'clickOn'() {
         return player.clickOn
       },
-      get clickLoc() {
+      get 'clickLoc'() {
         return point(...player.clickLoc)
       },
-      get mouseLoc() {
+      get 'mouseLoc'() {
         return point(...player.mouseLoc)
       },
-      get mouseH() {
+      get 'mouseH'() {
         return player.mouseLoc[0]
       },
-      get mouseV() {
+      get 'mouseV'() {
         return player.mouseLoc[1]
       },
       // The member of the sprite under the mouse, or VOID:
-      get mouseMember() {
+      get 'mouseMember'() {
         return (
           player.getSpriteAt(point(...player.mouseLoc))?.member ??
           undefined
         )
       },
-      get shiftDown() {
+      get 'shiftDown'() {
         return !!player.modifiers.shiftDown
       },
-      get commandDown() {
+      get 'commandDown'() {
         return !!player.modifiers.commandDown
       },
-      get controlDown() {
+      get 'controlDown'() {
         return !!player.modifiers.controlDown
       },
-      get optionDown() {
+      get 'optionDown'() {
         return !!player.modifiers.optionDown
       },
-      get mouseDown() {
+      get 'mouseDown'() {
         return player.isMouseDown
       },
-      get doubleClick() {
+      get 'doubleClick'() {
         return player.isDoubleClick
       },
-      get key() {
+      get 'key'() {
         return player.keys.key
       },
-      get keyCode() {
+      get 'keyCode'() {
         return player.keys.keyCode
       },
-      get keyDownScript() {
+      get 'keyDownScript'() {
         return player.keyDownScript
       },
-      set keyDownScript(script) {
+      set 'keyDownScript'(script) {
         player.keyDownScript = string(script)
       },
-      get keyUpScript() {
+      get 'keyUpScript'() {
         return player.keyUpScript
       },
-      set keyUpScript(script) {
+      set 'keyUpScript'(script) {
         player.keyUpScript = string(script)
       },
-      soundLevel: 7,
+      'soundLevel': 7,
       // The stage's window on the screen:
-      stageLeft: this.movie.config.stageRect[0],
-      stageTop: this.movie.config.stageRect[1],
-      stageRight: this.movie.config.stageRect[2],
-      stageBottom: this.movie.config.stageRect[3],
-      get systemDate() {
+      'stageLeft': this.movie.config.stageRect[0],
+      'stageTop': this.movie.config.stageRect[1],
+      'stageRight': this.movie.config.stageRect[2],
+      'stageBottom': this.movie.config.stageRect[3],
+      // The time and the date as a Mac in the US formats them:
+      get 'time'() {
+        return formatTime(new Date(), false)
+      },
+      get 'short time'() {
+        return formatTime(new Date(), false)
+      },
+      get 'abbr time'() {
+        return formatTime(new Date(), false)
+      },
+      get 'long time'() {
+        return formatTime(new Date(), true)
+      },
+      get 'date'() {
+        return formatDate(new Date(), shortDateFormat)
+      },
+      get 'short date'() {
+        return formatDate(new Date(), shortDateFormat)
+      },
+      get 'abbr date'() {
+        return formatDate(new Date(), abbrDateFormat)
+      },
+      get 'long date'() {
+        return formatDate(new Date(), longDateFormat)
+      },
+      get 'systemDate'() {
         const now = new Date()
         const today = new LingoDate(
           now.getFullYear(),
@@ -1181,23 +1222,23 @@ export class Player {
         return today
       },
       // NOTE: random() doesn't follow the seed:
-      randomSeed: 0,
-      get selStart() {
+      'randomSeed': 0,
+      get 'selStart'() {
         return getRange(getFocusedSelection())[0]
       },
-      set selStart(position) {
+      set 'selStart'(position) {
         setFocusedSelection(0, position)
       },
-      get selEnd() {
+      get 'selEnd'() {
         return getRange(getFocusedSelection())[1]
       },
-      set selEnd(position) {
+      set 'selEnd'(position) {
         setFocusedSelection(1, position)
       },
-      get keyboardFocusSprite() {
+      get 'keyboardFocusSprite'() {
         return player.getFocusedSprite()?.channel ?? -1
       },
-      set keyboardFocusSprite(channel) {
+      set 'keyboardFocusSprite'(channel) {
         const sprite = player.sprites[channel]
         if (sprite) {
           player.focusSprite(sprite)
@@ -1205,10 +1246,10 @@ export class Player {
           player.focusedChannel = Number(channel)
         }
       },
-      get milliseconds() {
+      get 'milliseconds'() {
         return Date.now() - player.startTime
       },
-      get ticks() {
+      get 'ticks'() {
         return Math.floor((Date.now() - player.startTime) * 60 / 1000)
       }
     }
@@ -1347,4 +1388,17 @@ function getFormData(props) {
 // Lingo's lines end with returns:
 function convertLineBreaks(text) {
   return text.replace(/\r\n|\n/g, '\r')
+}
+
+// `the long time` has seconds, the others don't:
+function formatTime(date, hasSeconds) {
+  const pad = value => String(value).padStart(2, '0')
+  const hours = date.getHours()
+  return `${hours % 12 || 12}:${pad(date.getMinutes())}${
+    hasSeconds ? `:${pad(date.getSeconds())}` : ''
+  } ${hours < 12 ? 'AM' : 'PM'}`
+}
+
+function formatDate(date, format) {
+  return date.toLocaleDateString('en-US', format)
 }

@@ -272,6 +272,27 @@ test('colours members and chunks of their text', async () => {
   )
 })
 
+test('tells the date and time in the formats of a Mac in the US', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  await player.doLingo(
+    'global gTimes\r' +
+    'gTimes = [the time, the short time, the abbr time, the long time, ' +
+    'the date, the short date, the abbrev date, the long date]'
+  )
+  const patterns = [
+    /^\d{1,2}:\d\d [AP]M$/,
+    /^\d{1,2}:\d\d [AP]M$/,
+    /^\d{1,2}:\d\d [AP]M$/,
+    /^\d{1,2}:\d\d:\d\d [AP]M$/,
+    /^\d{1,2}\/\d{1,2}\/\d\d$/,
+    /^\d{1,2}\/\d{1,2}\/\d\d$/,
+    /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
+    /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, \d{4}$/
+  ]
+  const times = [...player.lingo.globals.gTimes]
+  times.forEach((time, index) => assert.match(time, patterns[index]))
+})
+
 test('colours the background of text members', async () => {
   // As Vectorama's user bar marks the user under the mouse:
   const player = await Player.load(new Movie(readMovie('playground')))

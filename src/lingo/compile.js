@@ -671,7 +671,11 @@ class ScriptCompiler {
     } else if (type === 'Identifier') {
       return this.compileIdentifier(node.name, isTarget)
     } else if (type === 'The') {
-      const name = `${this.use('the')}.${this.names.spell(node.name)}`
+      // `the long time` and the other formats have two words:
+      const spelling = this.names.spell(node.name)
+      const name = `${this.use('the')}${
+        spelling.includes(' ') ? `[${formatString(spelling)}]` : `.${spelling}`
+      }`
       return node.of ? `${name}(${this.compileExpression(node.of)})` : name
     } else if (type === 'Binary') {
       return this.compileBinary(node)
