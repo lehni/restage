@@ -234,7 +234,7 @@ const decoders = {
 
   text: decodeText,
 
-  xtra({ container, index, spec }) {
+  xtra({ container, index, spec, items }) {
     // Xtra members (Flash, vectorShape, text, font…) start their spec with
     // the name of the xtra that owns them:
     const view = getView(spec)
@@ -245,7 +245,7 @@ const decoders = {
       raw: getHex(spec),
       ...(xtraName === 'flash' && {
         ...readFlashSpec(spec.subarray(4 + length)),
-        swf: readFlashMovie(container, index)
+        ...readFlashMedia(container, index, items)
       }),
       ...(xtraName === 'vectorShape' &&
         readVectorShape(spec.subarray(4 + length))),
@@ -400,17 +400,27 @@ function readFlashSpec(data) {
   }
 }
 
-function readFlashMovie(container, index) {
-  // The XMED child holds u32 length, u32 1, u32 SWF length, then the SWF:
+// Linked Flash members keep the folder and the name of their file in their
+// info, where the others have an XMED child with u32 length, u32 1, u32 SWF
+// length, then the SWF:
+function readFlashMedia(container, index, items) {
   const media = container.getChild(index, 'XMED')
-  const view = getView(media)
-  const length = view.getUint32(8)
-  const swf = media.subarray(12, 12 + length)
-  const signature = readText(swf.subarray(0, 3))
-  if (signature === 'FWS' || signature === 'CWS') {
-    return swf
+  if (media) {
+    const length = getView(media).getUint32(8)
+    const swf = media.subarray(12, 12 + length)
+    const signature = readText(swf.subarray(0, 3))
+    if (signature === 'FWS' || signature === 'CWS') {
+      return { swf }
+    } else {
+      throw new Error(`Invalid Flash member: '${signature}'.`)
+    }
   } else {
-    throw new Error(`Invalid Flash member: '${signature}'.`)
+    const folder = readPascalString(items[2])
+    const separator = folder.includes('\\') ? '\\' : ':'
+    return {
+      swf: null,
+      fileName: `${folder}${separator}${readPascalString(items[3])}`
+    }
   }
 }
 

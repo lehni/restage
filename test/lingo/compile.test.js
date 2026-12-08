@@ -199,6 +199,19 @@ test('compiles new() in scripts with their own new handler', () => {
   assert.match(code, /this\.pChild = newObject\(script\('Child'\), aValue\)/)
 })
 
+test('compiles new() called on scripts and xtras', () => {
+  const code = compile(
+    [
+      'on startMovie',
+      '  gChild = script("Child").new(1, 2)',
+      '  gFile = xtra("fileio").new()',
+      'end'
+    ].join('\n')
+  )
+  assert.match(code, /gChild = newObject\(script\('Child'\), 1, 2\)/)
+  assert.match(code, /gFile = newObject\(xtra\('fileio'\)\)/)
+})
+
 test('maps lines back to Lingo', () => {
   const { code, map } = compileScripts([followMouse])[0]
   const { version, sources, sourcesContent, mappings } = map

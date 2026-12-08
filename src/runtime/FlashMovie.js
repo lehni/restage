@@ -9,7 +9,8 @@ import { layoutFlashField } from '../texts.js'
 export class FlashMovie {
   // Variables come in the movie's URL, as the plugin took them:
   constructor(swf, { variables = [] } = {}) {
-    this.movie = readSwf(swf)
+    // Members whose linked file isn't there play as an empty movie:
+    this.movie = swf ? readSwf(swf) : createEmptyMovie()
     // Counts changes, so the stage knows when to draw the movie again:
     this.version = 0
     this.startTime = null
@@ -826,4 +827,15 @@ function isInsideRect([left, top, right, bottom], x, y) {
 
 function toFlag(value) {
   return value ? 1 : 0
+}
+
+function createEmptyMovie() {
+  return {
+    rect: [0, 0, 0, 0],
+    frameRate: 12,
+    frameCount: 1,
+    background: null,
+    characters: new Map(),
+    frames: [{ label: null, commands: [], actions: [] }]
+  }
 }

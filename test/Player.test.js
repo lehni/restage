@@ -293,6 +293,18 @@ test('tells the date and time in the formats of a Mac in the US', async () => {
   times.forEach((time, index) => assert.match(time, patterns[index]))
 })
 
+test('lets movies emulate a multi-button mouse', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  await player.doLingo('the emulateMultiButtonMouse = true')
+  assert.equal(player.lingo.the.emulateMultiButtonMouse, true)
+})
+
+test('makes dates apart from telling the date', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  await player.doLingo('global gDate\rgDate = date(2006, 3, 31)')
+  assert.equal(player.lingo.globals.gDate.year, 2006)
+})
+
 test('colours the background of text members', async () => {
   // As Vectorama's user bar marks the user under the mouse:
   const player = await Player.load(new Movie(readMovie('playground')))

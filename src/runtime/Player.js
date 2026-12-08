@@ -27,6 +27,7 @@ import {
   symbol,
   value
 } from '../lingo/values.js'
+import * as values from '../lingo/values.js'
 import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
 import { Multiuser } from './Multiuser.js'
@@ -1080,6 +1081,7 @@ export class Player {
         )
       },
       'alertHook': 0,
+      'emulateMultiButtonMouse': false,
       stage,
       // Without movies in windows, the stage is always the active window:
       'activeWindow': stage,
@@ -1272,9 +1274,11 @@ export class Player {
       }
     })
     // Lingo calls the properties of `the` as functions too, as in
-    // `stageRight()`:
+    // `stageRight()`, but `date()` makes dates:
     const functions = Object.fromEntries(
-      Object.keys(properties).map(key => [key, () => the[key]])
+      Object.keys(properties)
+        .filter(key => !(key in values))
+        .map(key => [key, () => the[key]])
     )
     return {
       ...functions,

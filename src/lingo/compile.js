@@ -715,6 +715,9 @@ class ScriptCompiler {
     ) {
       // `list.count()` is `list.count`:
       return this.compileExpression({ ...node, type: 'Property' })
+    } else if (type === 'MethodCall' && node.name.toLowerCase() === 'new') {
+      // `script("x").new()` is `new(script "x")`:
+      return this.compileCall(node.name, [node.object, ...node.args], node)
     } else if (type === 'MethodCall') {
       return this.compilePausing(
         node.name,
