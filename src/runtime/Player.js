@@ -335,7 +335,11 @@ export class Player {
   // End the sprites whose span is over and begin the new ones, in channel
   // order, the frame script last. Puppets keep what Lingo gave them:
   enterSpans() {
-    const { script, sprites } = this.score.frames[this.frame - 1]
+    // Empty scores have no frames, and no sprites:
+    const { script, sprites } = (
+      this.score.frames[this.frame - 1] ??
+      createFrame()
+    )
     const recordsByChannel = new Map(
       sprites.map(record => [record.channel, record])
     )
@@ -346,7 +350,8 @@ export class Player {
       const record = recordsByChannel.get(channel)
       const spanId = record?.span ?? null
       const sprite = this.getSprite(channel)
-      if (spanId !== sprite.spanId) {
+      // Sprites also leave when the score they came from is replaced:
+      if (spanId !== sprite.spanId || sprite.state.span !== record?.span) {
         sprite.spanId = spanId
         if (!sprite.puppet) {
           this.sendToSprite(sprite, 'endSprite')
@@ -1133,6 +1138,7 @@ export class Player {
       },
       set 'score'({ score }) {
         player.score = score.clone()
+        player.enterSpans()
       },
       get 'currentSpriteNum'() {
         return player.currentSpriteNum

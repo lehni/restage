@@ -485,8 +485,11 @@ test('swaps the score with film loops', async () => {
   the.stage.rect = rect(100, 100, 300, 250)
   loop.media = the.score
   assert.deepEqual(loop.rect, rect(0, 0, 200, 150))
+  // The score's sprites leave with it:
+  assert.equal(player.lingo.sprite(469).scriptInstanceList.count, 1)
   the.score = empty
   assert.equal(the.lastFrame, 0)
+  assert.equal(player.lingo.sprite(469).scriptInstanceList.count, 0)
   the.score = loop.media
   assert.equal(the.lastFrame, 10)
   player.lingo.go(5)
