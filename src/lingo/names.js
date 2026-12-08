@@ -45,5 +45,6 @@ export const builtInNames = [
   'mouseH', 'mouseV', 'clickOn', 'labelList', 'currentSpriteNum', 'marker',
   'puppetSprite', 'puppetSound', 'numberOfMembers', 'skew', 'clickMode',
   'fadeTo', 'volume', 'loopCount', 'findPos', 'findPosNear', 'movieName',
-  'frameTempo', 'title', 'abort', 'forget'
+  'frameTempo', 'title', 'abort', 'forget',
+  'machineType'
 ]

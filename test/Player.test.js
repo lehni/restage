@@ -315,6 +315,13 @@ test('names the movie and tells its tempo', async () => {
   assert.equal(the.frameTempo, 60)
 })
 
+test('tells movies they run on a Mac, not on Windows', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  // Movies tell Windows by its machine type, 256:
+  assert.equal(player.lingo.the.machineType, 406)
+  assert.equal(player.lingo.the.platform, 'Macintosh,PowerPC')
+})
+
 test('titles the stage', async () => {
   const player = await Player.load(new Movie(readMovie('playground')))
   assert.equal(player.lingo.the.stage.title, '')

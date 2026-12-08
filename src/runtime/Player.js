@@ -1162,6 +1162,10 @@ export class Player {
       // movie's own tempo:
       'frameTempo': this.movie.config.frameRate,
       'platform': 'Macintosh,PowerPC',
+      // Movies tell Windows by its 256, Macs by others. Director 8.5's value
+      // on a Mac isn't measured, so we give the Power Macs' Gestalt machine
+      // type:
+      'machineType': 406,
       get 'clickOn'() {
         return player.clickOn
       },
