@@ -493,6 +493,12 @@ test('swaps the score with film loops', async () => {
   assert.equal(the.frame, 5)
 })
 
+test('makes members of types in any case', async () => {
+  const { player } = await loadPlayer()
+  const loop = player.createObject(symbol('filmloop'))
+  assert.equal(loop.type, symbol('filmLoop'))
+})
+
 test('records sprites into the score', async () => {
   const { player } = await loadPlayer()
   const { the, sprite, go, beginRecording, endRecording } = player.lingo

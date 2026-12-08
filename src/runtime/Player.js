@@ -47,6 +47,16 @@ import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
 const xtras = { fileio: FileIO, multiuser: Multiuser }
 
+// The members `new(#type)` makes, by their types' names in lowercase:
+const memberCreators = {
+  vectorshape: () => ({ type: 'xtra', ...createVectorShape() }),
+  flash: () => ({ type: 'xtra', ...createFlash() }),
+  field: () => ({ type: 'field', ...createField() }),
+  text: () => ({ type: 'xtra', ...createText() }),
+  bitmap: () => ({ type: 'bitmap', ...createBitmap() }),
+  filmloop: () => ({ type: 'filmLoop', ...createFilmLoop() })
+}
+
 // What handlers return when they `pass` the event on:
 const pass = Symbol('pass')
 // What `abort` throws to end the handlers that run, not an error:
@@ -886,26 +896,14 @@ export class Player {
   }
 
   createMember(type, castLib = this.castLibs[0]) {
-    const data =
-      type === 'vectorShape'
-        ? { type: 'xtra', ...createVectorShape() }
-        : type === 'flash'
-          ? { type: 'xtra', ...createFlash() }
-          : type === 'field'
-            ? { type: 'field', ...createField() }
-            : type === 'text'
-              ? { type: 'xtra', ...createText() }
-              : type === 'bitmap'
-                ? { type: 'bitmap', ...createBitmap() }
-                : type === 'filmLoop'
-                  ? { type: 'filmLoop', ...createFilmLoop() }
-                  : null
-    if (data) {
+    // Symbols are names in any case:
+    const createData = memberCreators[type.toLowerCase()]
+    if (createData) {
       const member = this.movie.addMember({
         castLib: castLib.number,
         slot: null,
         name: '',
-        ...data
+        ...createData()
       })
       return Member.get(this.movie, member)
     } else {
