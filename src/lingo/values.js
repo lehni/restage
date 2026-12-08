@@ -400,6 +400,17 @@ export class Rect {
   }
 }
 
+// Scores as Lingo hands them between the movie and film loops, with the size
+// that film loops take from the stage:
+export class Media {
+  static ilk = 'media'
+
+  constructor(score, rect) {
+    this.score = score
+    this.rect = rect
+  }
+}
+
 export class Color {
   static ilk = 'color'
 

@@ -7,6 +7,7 @@ import { replaceMember } from '../src/editMovie.js'
 import { getSpriteBox } from '../src/sprites.js'
 import {
   equals,
+  ilk,
   image,
   list,
   point,
@@ -472,6 +473,47 @@ test('exports bitmaps as GIFs with DirectXport', async () => {
   const gif = decodeGif(bytes)
   assert.deepEqual([...gif.palette], [0, 0, 0, 255, 255, 255])
   assert.deepEqual(gif.indexes, [0, 1])
+})
+
+test('swaps the score with film loops', async () => {
+  const { player } = await loadPlayer()
+  const { the } = player.lingo
+  const loop = player.createObject(symbol('filmLoop'))
+  const empty = loop.media
+  assert.equal(ilk(empty), symbol('media'))
+  // Film loops take the stage's size with the score:
+  the.stage.rect = rect(100, 100, 300, 250)
+  loop.media = the.score
+  assert.deepEqual(loop.rect, rect(0, 0, 200, 150))
+  the.score = empty
+  assert.equal(the.lastFrame, 0)
+  the.score = loop.media
+  assert.equal(the.lastFrame, 10)
+  player.lingo.go(5)
+  assert.equal(the.frame, 5)
+})
+
+test('records sprites into the score', async () => {
+  const { player } = await loadPlayer()
+  const { the, sprite, go, beginRecording, endRecording } = player.lingo
+  the.score = player.createObject(symbol('filmLoop')).media
+  const shape = player.createObject(symbol('vectorShape'))
+  beginRecording()
+  go(1)
+  sprite(5).member = shape
+  sprite(5).loc = point(50, 60)
+  sprite(5).ink = 36
+  endRecording()
+  assert.equal(the.lastFrame, 1)
+  assert.equal(sprite(5).puppet, false)
+  // The recorded score plays its sprites as a film loop:
+  const loop = player.createObject(symbol('filmLoop'))
+  loop.media = the.score
+  the.score = loop.media
+  player.tick()
+  assert.equal(sprite(5).member, shape)
+  assert.deepEqual(sprite(5).loc, point(50, 60))
+  assert.equal(sprite(5).ink, 36)
 })
 
 test('tells the numbers of members', async () => {

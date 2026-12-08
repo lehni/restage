@@ -132,14 +132,9 @@ const decoders = {
     }
   },
 
-  // Film loops are scores of their own, their rect around their sprites with
-  // the registration point in its centre. Their sprites name members of the
-  // loop's own cast library as -1:
+  // Film loops are scores of their own, in a rect around their sprites. Their
+  // sprites name members of the loop's own cast library as -1:
   filmLoop({ container, index, spec, castLib }) {
-    const rect = readRect(getView(spec), 0)
-    const [left, top, right, bottom] = rect
-    const width = right - left
-    const height = bottom - top
     const score = new Score(container.getChild(index, 'SCVW'))
     for (const { sprites } of score.frames) {
       for (const { member } of sprites) {
@@ -148,13 +143,7 @@ const decoders = {
         }
       }
     }
-    return {
-      rect,
-      width,
-      height,
-      regPoint: [Math.floor(width / 2), Math.floor(height / 2)],
-      score
-    }
+    return createFilmLoop(score, readRect(getView(spec), 0))
   },
 
   bitmap({ spec }) {
@@ -299,6 +288,21 @@ export function createText() {
     rect: [0, 0, 500, 15],
     editable: false,
     autoTab: false
+  }
+}
+
+// Film loops play a score in a rect, with the registration point in its
+// centre. `new(#filmLoop)` makes an empty one:
+export function createFilmLoop(score = new Score(), rect = [0, 0, 0, 0]) {
+  const [left, top, right, bottom] = rect
+  const width = right - left
+  const height = bottom - top
+  return {
+    rect,
+    width,
+    height,
+    regPoint: [Math.floor(width / 2), Math.floor(height / 2)],
+    score
   }
 }
 

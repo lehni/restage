@@ -41,7 +41,7 @@ export class Sprite {
     this.flash = null
     this.flashMember = null
     this.filmLoopSprites = null
-    this.filmLoopMember = null
+    this.filmLoopScore = null
     // Flash sprites draw when they change, and take clicks on their buttons:
     this.static = false
     this.buttonsEnabled = true
@@ -116,6 +116,53 @@ export class Sprite {
     }
   }
 
+  // What the score keeps of the sprite, as recording writes it:
+  getRecord() {
+    const {
+      span = null,
+      member,
+      ink,
+      trails = false,
+      stretch,
+      foreColor,
+      backColor,
+      loc,
+      width,
+      height,
+      blend,
+      lineSize,
+      flipH,
+      flipV,
+      editable = false,
+      moveable = false,
+      rotation,
+      skew
+    } = this.state
+    return {
+      channel: this.channel,
+      span,
+      member,
+      type: 16,
+      ink,
+      trails,
+      stretch,
+      foreColor,
+      backColor,
+      loc,
+      width,
+      height,
+      blend,
+      lineSize,
+      flipH,
+      flipV,
+      tweened: false,
+      editable,
+      moveable,
+      rotation,
+      skew
+    }
+  }
+
   getInstance(key) {
     return this.scriptInstanceList.find(instance => key in instance)
   }
@@ -164,13 +211,14 @@ export class Sprite {
   // which `tell` reaches. Film loops show their first frame and don't play:
   getFilmLoopSprites() {
     const member = this.getMemberData()
-    if (member !== this.filmLoopMember) {
-      this.filmLoopSprites = member.score.frames[0].sprites.map(record => {
+    if (member.score !== this.filmLoopScore) {
+      const sprites = member.score.frames[0]?.sprites ?? []
+      this.filmLoopSprites = sprites.map(record => {
         const sprite = new Sprite(this.movie, record.channel)
         sprite.reset(record)
         return sprite
       })
-      this.filmLoopMember = member
+      this.filmLoopScore = member.score
     }
     return this.filmLoopSprites
   }

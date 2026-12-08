@@ -2,6 +2,7 @@ import {
   Color,
   LingoImage,
   LingoList,
+  Media,
   PropList,
   list,
   point,
@@ -17,7 +18,7 @@ import {
   getShapeSize,
   setVertexList
 } from '../vectorShapes.js'
-import { scaleFlash } from '../members.js'
+import { createFilmLoop, scaleFlash } from '../members.js'
 import { getCharLoc, layoutText, styleRuns } from '../texts.js'
 import { readSwf } from '../swf.js'
 import { decodeBitmap } from '../bitmaps.js'
@@ -529,6 +530,16 @@ export class Member {
 
   set scaleMode(scaleMode) {
     this.member.scaleMode = scaleMode.name
+  }
+
+  // Film loops hand out copies of their scores, and take the stage's size
+  // with new ones:
+  get media() {
+    return new Media(this.member.score.clone(), this.member.rect)
+  }
+
+  set media({ score, rect }) {
+    Object.assign(this.member, createFilmLoop(score.clone(), rect))
   }
 
   // Flash members and vector shapes draw over all sprites when set:

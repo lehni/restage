@@ -46,5 +46,6 @@ export const builtInNames = [
   'puppetSprite', 'puppetSound', 'numberOfMembers', 'skew', 'clickMode',
   'fadeTo', 'volume', 'loopCount', 'findPos', 'findPosNear', 'movieName',
   'frameTempo', 'title', 'abort', 'forget',
-  'machineType', 'getNthFileNameInFolder', 'dxRegister', 'dXport'
+  'machineType', 'getNthFileNameInFolder', 'dxRegister', 'dXport',
+  'beginRecording', 'endRecording', 'score', 'media', 'lastFrame'
 ]

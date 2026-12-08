@@ -10,14 +10,17 @@ import { encodeGif } from '../gif.js'
 import {
   createBitmap,
   createField,
+  createFilmLoop,
   createFlash,
   createText
 } from '../members.js'
+import { createFrame } from '../Score.js'
 import {
   LingoDate,
   LingoImage,
   LingoList,
   LingoSymbol,
+  Media,
   PropList,
   isTrue,
   point,
@@ -177,7 +180,8 @@ export class Player {
     // The files the user saves and opens, while the movie plays:
     this.userFiles = createStorage()
     this.sprites = []
-    this.spansById = new Map(movie.score.spans.map(span => [span.id, span]))
+    // The score plays a copy of the movie's, which Lingo can replace:
+    this.score = movie.score.clone()
     this.frameSpanId = null
     this.frame = 0
     this.hasGone = false
@@ -219,7 +223,7 @@ export class Player {
       if (isFirst) {
         this.frame = 1
         // The first frame's sprites keep what prepareMovie sets on them:
-        for (const record of this.movie.score.frames[0].sprites) {
+        for (const record of this.score.frames[0].sprites) {
           this.getSprite(record.channel).reset(record)
         }
         this.callHandler(this.lingo.movie, 'prepareMovie')
@@ -230,8 +234,9 @@ export class Player {
         if (!this.hasGone) {
           this.sendFrameEvent('exitFrame')
         }
-        if (!this.hasGone) {
-          this.frame = Math.min(this.frame + 1, this.movie.score.frames.length)
+        // Empty scores don't play:
+        if (!this.hasGone && this.score.frames.length > 0) {
+          this.frame = Math.min(this.frame + 1, this.score.frames.length)
           this.enterSpans()
         }
       }
@@ -320,10 +325,11 @@ export class Player {
   // End the sprites whose span is over and begin the new ones, in channel
   // order, the frame script last. Puppets keep what Lingo gave them:
   enterSpans() {
-    const { script, sprites } = this.movie.score.frames[this.frame - 1]
+    const { script, sprites } = this.score.frames[this.frame - 1]
     const recordsByChannel = new Map(
       sprites.map(record => [record.channel, record])
     )
+    // The channels are the movie's, whichever score plays in them:
     const { channelCount } = this.movie.score
     const begun = []
     for (let channel = 1; channel <= channelCount; channel++) {
@@ -338,9 +344,9 @@ export class Player {
             sprite.reset(record ?? null)
           }
           sprite.scriptInstanceList = LingoList.from(
-            record
-              ? this.spansById
-                  .get(spanId)
+            record?.span
+              ? this.score.spans
+                  .find(span => span.id === spanId)
                   .behaviors.filter(({ member }) => this.isScript(member))
                   .map(behavior => this.createBehavior(behavior, channel))
               : []
@@ -891,7 +897,9 @@ export class Player {
               ? { type: 'xtra', ...createText() }
               : type === 'bitmap'
                 ? { type: 'bitmap', ...createBitmap() }
-                : null
+                : type === 'filmLoop'
+                  ? { type: 'filmLoop', ...createFilmLoop() }
+                  : null
     if (data) {
       const member = this.movie.addMember({
         castLib: castLib.number,
@@ -1044,7 +1052,7 @@ export class Player {
   goTo(target) {
     if (typeof target === 'string') {
       this.enterFrame(this.getLabelFrame(target))
-    } else if (target >= 1 && target <= this.movie.score.frames.length) {
+    } else if (target >= 1 && target <= this.score.frames.length) {
       this.enterFrame(target)
     } else {
       throw new Error(`Invalid frame number: ${target}.`)
@@ -1052,7 +1060,7 @@ export class Player {
   }
 
   getLabelFrame(name) {
-    const label = this.movie.score.labels.find(
+    const label = this.score.labels.find(
       label => label.name.toLowerCase() === name.toLowerCase()
     )
     if (label) {
@@ -1065,7 +1073,7 @@ export class Player {
   // The frame of the marker `offset` markers from the current one, the last
   // at or before the playhead, held at the first and the last:
   getMarkerFrame(offset) {
-    const { labels } = this.movie.score
+    const { labels } = this.score
     const index = labels.findLastIndex(label => label.frame <= this.frame)
     const clamped = Math.min(Math.max(index + offset, 0), labels.length - 1)
     return labels[clamped]?.frame ?? 1
@@ -1116,19 +1124,31 @@ export class Player {
       get 'frame'() {
         return player.frame
       },
+      get 'lastFrame'() {
+        return player.score.frames.length
+      },
+      // Lingo reads and replaces copies of the score, which take the stage's
+      // size when they become film loops:
+      get 'score'() {
+        const { width, height } = stage.rect
+        return new Media(player.score.clone(), [0, 0, width, height])
+      },
+      set 'score'({ score }) {
+        player.score = score.clone()
+      },
       get 'currentSpriteNum'() {
         return player.currentSpriteNum
       },
       // The names of the markers, each on its own line:
       get 'labelList'() {
-        return player.movie.score.labels
+        return player.score.labels
           .map(label => `${label.name}\r`)
           .join('')
       },
       // The label of the current frame or the nearest one before it:
       get 'frameLabel'() {
         return (
-          player.movie.score.labels.findLast(
+          player.score.labels.findLast(
             label => label.frame <= player.frame
           )?.name ?? 0
         )
@@ -1454,6 +1474,22 @@ export class Player {
       getNetText: (url, props) => this.getNetText(string(url), props),
       postNetText: (url, props) => this.postNetText(string(url), props),
       netAbort: idOrUrl => this.abortNet(idOrUrl),
+      // Recording writes the sprites into the playhead's frame when it ends,
+      // starting the first frame of an empty score:
+      beginRecording: () => {
+        if (this.score.frames.length === 0) {
+          this.score.frames.push(createFrame())
+        }
+      },
+      endRecording: () => {
+        const sprites = this.sprites.filter(sprite => sprite?.state.member)
+        this.score.frames[this.frame - 1].sprites = sprites.map(sprite =>
+          sprite.getRecord()
+        )
+        for (const sprite of sprites) {
+          sprite.isPuppet = false
+        }
+      },
       // The DirectXport Xtra writes bitmap members as image files, here
       // downloaded as the file the path names. It needs no registration:
       dxRegister: () => {},

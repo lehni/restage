@@ -19,6 +19,11 @@ export class Score {
     }
   }
 
+  // Lingo's `the score` and film loops' `media` hand out scores as copies:
+  clone() {
+    return Object.assign(new Score(), structuredClone({ ...this }))
+  }
+
   readFrames(bytes) {
     // Score data is big-endian, also in XFIR movies. A list of entries holds
     // the frame data first, then three entries per sprite span:
@@ -155,6 +160,18 @@ export class Score {
       palette: palette && { castLib: palette.castLib, id: palette.slot },
       sprites
     }
+  }
+}
+
+// The frames that recording adds to empty scores:
+export function createFrame() {
+  return {
+    script: null,
+    tempo: 0,
+    transition: null,
+    sounds: [null, null],
+    palette: null,
+    sprites: []
   }
 }
 
