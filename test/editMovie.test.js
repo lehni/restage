@@ -143,6 +143,12 @@ test('replaces bitmaps with Flash movies', async () => {
     [bitmap.name, 'flash', 20, 10, bitmap.regPoint]
   )
   assert.deepEqual(flash.swf, rectangleSwf)
+  // The bitmap's thumbnail goes, as Flash members have none, and Director
+  // drops the media of members that keep one when it saves the movie:
+  assert.deepEqual(
+    movie.container.getChildren(flash.index).map(({ tag }) => tag),
+    ['XMED']
+  )
   // Everything else stays as it was:
   assert.deepEqual(
     movie.members.filter(member => member !== flash),

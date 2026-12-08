@@ -113,12 +113,44 @@ export class Container {
   }
 
   // Write a copy of the movie with new payloads for resources by index.
-  // Resources in `tagByIndex` also change their tag, in the map and KEY*.
-  // Everything else stays as it was.
-  async replacePayloads(payloadByIndex, tagByIndex = new Map()) {
+  // Resources in `tagByIndex` also change their tag, in the map and KEY*,
+  // and the children in `removedChildren` leave KEY*. Everything else stays
+  // as it was.
+  async replacePayloads(
+    payloadByIndex,
+    tagByIndex = new Map(),
+    removedChildren = []
+  ) {
+    const payloads = new Map(payloadByIndex)
+    const getKeys = key => {
+      if (!payloads.has(key)) {
+        payloads.set(key, this.getPayload(key).slice())
+      }
+      return payloads.get(key)
+    }
+    for (const { index, key, entry } of [
+      ...this.childrenByOwner.values()
+    ].flat()) {
+      if (tagByIndex.has(index)) {
+        getKeys(key).set(this.getTagBytes(tagByIndex.get(index)), entry + 8)
+      }
+    }
+    // Remove entries from the last one, so the others stay where they are:
+    for (const { key, entry } of removedChildren.toSorted(
+      (a, b) => b.entry - a.entry
+    )) {
+      const keys = getKeys(key)
+      const view = getView(keys)
+      const entryLength = view.getUint16(2, this.isLittleEndian)
+      const count = view.getUint32(8, this.isLittleEndian)
+      const end = view.getUint16(0, this.isLittleEndian) + count * entryLength
+      keys.copyWithin(entry, entry + entryLength, end)
+      keys.fill(0, end - entryLength, end)
+      view.setUint32(8, count - 1, this.isLittleEndian)
+    }
     return this.codec === 'FGDM'
-      ? this.replaceAfterburnerPayloads(payloadByIndex, tagByIndex)
-      : this.replaceMemoryMapPayloads(payloadByIndex, tagByIndex)
+      ? this.replaceAfterburnerPayloads(payloads, tagByIndex)
+      : this.replaceMemoryMapPayloads(payloads, tagByIndex)
   }
 
   // Write changed resources as Director leaves them when it saves: their new
@@ -155,16 +187,6 @@ export class Container {
       }
       offset += 8 + payload.length + (payload.length % 2)
     }
-    for (const { index, key, entry } of [
-      ...this.childrenByOwner.values()
-    ].flat()) {
-      if (tagByIndex.has(index)) {
-        setTag(
-          this.resources[key].offset + 8 + entry + 8,
-          tagByIndex.get(index)
-        )
-      }
-    }
     view.setUint32(4, size - 8, isLittleEndian)
     return result
   }
@@ -174,17 +196,7 @@ export class Container {
   // were, and a new map of where they all are.
   async replaceAfterburnerPayloads(payloadByIndex, tagByIndex) {
     const { mapOffset, entries, segmentIds, zlibIndex } = this.afterburner
-    const payloads = new Map(payloadByIndex)
-    // KEY* lists the tags of the children too:
-    for (const { index, key, entry } of [
-      ...this.childrenByOwner.values()
-    ].flat()) {
-      if (tagByIndex.has(index)) {
-        const payload = (payloads.get(key) ?? this.getPayload(key)).slice()
-        payload.set(this.getTagBytes(tagByIndex.get(index)), entry + 8)
-        payloads.set(key, payload)
-      }
-    }
+    const payloads = payloadByIndex
     // Resources of the initial load segment are stored in it uncompressed,
     // each after its id, and the segment is compressed as a whole:
     const getPayload = id => payloads.get(id) ?? this.getPayload(id)

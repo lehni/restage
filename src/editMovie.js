@@ -95,9 +95,11 @@ export async function publishMovie(movie) {
 export async function replaceAsset(movie, name, asset) {
   const { container } = movie
   const { index, regPoint } = getMember(movie, name)
-  const media = container
-    .getChildren(index)
-    .find(({ tag }) => tag === 'BITD' || tag === 'XMED')
+  const children = container.getChildren(index)
+  const media = children.find(({ tag }) => tag === 'BITD' || tag === 'XMED')
+  // Flash members have no thumbnail, and Director drops the media of those
+  // that keep the bitmap's when it saves the movie:
+  const thumbnail = children.find(({ tag }) => tag === 'Thum')
   const signature = readText(asset.subarray(0, 3))
   if (media) {
     if (signature === 'FWS' || signature === 'CWS') {
@@ -109,7 +111,8 @@ export async function replaceAsset(movie, name, asset) {
           ],
           [media.index, createFlashMedia(asset)]
         ]),
-        new Map([[media.index, 'XMED']])
+        new Map([[media.index, 'XMED']]),
+        thumbnail ? [thumbnail] : []
       )
     } else {
       throw new Error(`Unsupported asset for '${name}'.`)
