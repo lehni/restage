@@ -156,7 +156,7 @@ export class Player {
     this.userFiles = createStorage()
     this.sprites = []
     this.spansById = new Map(movie.score.spans.map(span => [span.id, span]))
-    this.spanIds = []
+    this.frameSpanId = null
     this.frame = 0
     this.hasGone = false
     this.toldSprite = null
@@ -305,9 +305,9 @@ export class Player {
     for (let channel = 1; channel <= channelCount; channel++) {
       const record = recordsByChannel.get(channel)
       const spanId = record?.span ?? null
-      if (spanId !== (this.spanIds[channel] ?? null)) {
-        this.spanIds[channel] = spanId
-        const sprite = this.getSprite(channel)
+      const sprite = this.getSprite(channel)
+      if (spanId !== sprite.spanId) {
+        sprite.spanId = spanId
         if (!sprite.puppet) {
           this.sendToSprite(sprite, 'endSprite')
           if (sprite.state.span !== record?.span) {
@@ -328,8 +328,8 @@ export class Player {
       }
     }
     const frameSpanId = script?.span ?? null
-    if (frameSpanId !== (this.spanIds[0] ?? null)) {
-      this.spanIds[0] = frameSpanId
+    if (frameSpanId !== this.frameSpanId) {
+      this.frameSpanId = frameSpanId
       if (this.frameScript) {
         this.callHandler(this.frameScript, 'endSprite')
       }

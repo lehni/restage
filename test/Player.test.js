@@ -497,6 +497,22 @@ test('puppets sprites and sounds as Director 4 did', async () => {
   assert.deepEqual(sounds, [[2, 'sound delete']])
 })
 
+test('hands released puppets back to the score', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  player.tick()
+  // Lego Font Creator deletes its bricks this way, from channels the score
+  // leaves empty:
+  const channel = player.movie.score.channelCount
+  await player.doLingo(
+    `sprite(${channel}).puppet = 1\rsprite(${channel}).member = member(1)`
+  )
+  player.tick()
+  assert.equal(player.getSprite(channel).memberNum, 1)
+  await player.doLingo(`sprite(${channel}).puppet = 0`)
+  player.tick()
+  assert.equal(player.getSprite(channel).memberNum, 0)
+})
+
 test('loops sounds and fades their volume', async () => {
   const sounds = []
   const volumes = []

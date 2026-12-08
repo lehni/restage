@@ -31,7 +31,9 @@ export class Sprite {
   constructor(movie, channel) {
     this.movie = movie
     this.channel = channel
-    this.puppet = false
+    this.isPuppet = false
+    // The score's span the channel shows, null for none:
+    this.spanId = null
     this.scriptInstanceList = new LingoList()
     this.image = null
     this.imageKey = null
@@ -263,6 +265,21 @@ export class Sprite {
 
   valueOf() {
     return this.channel
+  }
+
+  get puppet() {
+    return this.isPuppet
+  }
+
+  // A released puppet goes back to the score, which gives it its sprite again
+  // with the next frame:
+  set puppet(puppet) {
+    if (this.isPuppet && !puppet) {
+      this.reset(null)
+      this.spanId = null
+      this.scriptInstanceList = new LingoList()
+    }
+    this.isPuppet = puppet
   }
 
   get spriteNum() {
