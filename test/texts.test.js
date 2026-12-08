@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getCharLoc, layoutText } from '../src/texts.js'
 import { Movie } from '../src/Movie.js'
-import { readMovie } from './corpus.js'
+import { readFileSync } from 'node:fs'
+import { legoImport, readMovie } from './corpus.js'
 
 // A font with a 9 pixel strike whose glyphs are as wide as their code says,
 // and outline glyphs for other sizes, 8, 12 and 4 pixels wide at 16:
@@ -88,6 +89,13 @@ test('measures embedded fonts as Director 8.5 does', () => {
     ),
     [[9, 2 + 1], [9, 2 + 1], [9, 2]]
   )
+})
+
+test('reads long text from all its sections', () => {
+  const movie = new Movie(new Uint8Array(readFileSync(legoImport)))
+  const { text } = movie.members.find(({ name }) => name === 'AI')
+  assert.ok(text.startsWith('%!PS-Adobe-3.0'))
+  assert.ok(text.endsWith('%%EOF\r'))
 })
 
 test('lays out lines', () => {

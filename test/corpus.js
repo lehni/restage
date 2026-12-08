@@ -56,6 +56,10 @@ export const rubik3d2 = join(rubik, '3d2.dir')
 // A sketch whose line doesn't scale with its sprite:
 export const feverMouse = join(fever, 'Mouse 3.dir')
 
+// A sketch with an Illustrator file in a text member, longer than Paige
+// keeps in one section:
+export const legoImport = join(lego, 'test.dir')
+
 // The history as the site published it, saved as Shockwave:
 export const historyShockwave = join(site, 'history.dcr')
 export const playgroundShockwave = join(site, 'playground.dcr')

@@ -9,19 +9,23 @@ import { fontMetrics } from './fontMetrics.js'
 
 export function readRichText(bytes) {
   const sections = readSections(bytes)
-  const fonts = readFontNames(sections.get(0x0008))
-  const styles = readStyles(sections.get(0x0006), fonts)
-  const formats = readParagraphs(sections.get(0x0007))
-  const text = readText(readTextBytes(sections.get(0x0002)))
-  const [top, left, bottom, right] = readNumbers(sections.get(0x0009))
+  const getSection = key => sections.get(key)?.[0]
+  const fonts = readFontNames(getSection(0x0008))
+  const styles = readStyles(getSection(0x0006), fonts)
+  const formats = readParagraphs(getSection(0x0007))
+  // Long text comes in sections of about 4 KB, each from its position on:
+  const text = (sections.get(0x0002) ?? [])
+    .map(section => readText(readTextBytes(section)))
+    .join('')
+  const [top, left, bottom, right] = readNumbers(getSection(0x0009))
   // The document header holds the background colour at 30, 16 bits each:
-  const bgColor = readNumbers(sections.get(0x0000))
+  const bgColor = readNumbers(getSection(0x0000))
     .slice(30, 33)
     .map(value => value >> 8)
   // Styles and paragraph formats run from their positions. Paige ends their
   // runs with one at the end of the text:
   const getRuns = (key, values) =>
-    readRuns(sections.get(key))
+    readRuns(getSection(key))
       .filter(({ position }) => position === 0 || position < text.length)
       .map(({ position, index }) => ({ position, ...values[index] }))
   return {
@@ -284,7 +288,10 @@ function readSections(bytes) {
       const key = parseInt(header.slice(0, 4), 16)
       const length = parseInt(header.slice(4, 12), 16)
       offset += 20
-      sections.set(key, bytes.subarray(offset, offset + length))
+      sections.set(key, [
+        ...(sections.get(key) ?? []),
+        bytes.subarray(offset, offset + length)
+      ])
       offset += length
     } else {
       break
