@@ -25,11 +25,13 @@ export function readVectorShape(bytes) {
         )
   )
   const strokeWidth = view.getFloat32(12 + 31 * 4)
-  // The saved registration point is relative to the box around the vertices:
-  const [left, top] = getShapeBox({ vertexList, strokeWidth })
+  // Shapes keep the box the editor saved until Lingo changes them, and the
+  // saved registration point is relative to it:
+  const box = getSavedBox(vertexList, strokeWidth)
   return {
     vertexList,
-    origin: [left + field(4), top + field(3)],
+    box,
+    origin: [box[0] + field(4), box[1] + field(3)],
     centerRegPoint: !!field(2),
     closed: !!field(30),
     strokeWidth,
@@ -59,9 +61,163 @@ export function createVectorShape() {
   }
 }
 
-// The box around the vertices and their handles, a pixel or half the stroke
-// wider on each side, in whole pixels: [left, top, right, bottom].
-export function getShapeBox({ vertexList, strokeWidth }) {
+// The box around the shape in whole pixels: [left, top, right, bottom]:
+export function getShapeBox(member) {
+  return member.box ?? getFlashBox(member)
+}
+
+// The box's size and the origin within it, as bitmaps have their size and
+// registration point:
+export function getShapeSize(member) {
+  const [left, top, right, bottom] = getShapeBox(member)
+  return {
+    width: right - left,
+    height: bottom - top,
+    regPoint: [member.origin[0] - left, member.origin[1] - top]
+  }
+}
+
+// Change the vertices. An origin at a vertex (`regPointVertex`, from 1) or a
+// centred registration point follows them, or else the origin stays where it
+// is in vertex space:
+export function setVertexList(member, vertexList) {
+  member.vertexList = vertexList
+  member.box = null
+  if (member.regPointVertex > 0) {
+    // Lingo empties shapes before it adds their vertices again:
+    const vertex = getVertices(vertexList)[member.regPointVertex - 1]?.vertex
+    member.origin = vertex ? [...vertex] : member.origin
+  } else if (member.centerRegPoint) {
+    const [left, top, right, bottom] = getShapeBox(member)
+    member.origin = [
+      left + Math.floor((right - left) / 2),
+      top + Math.floor((bottom - top) / 2)
+    ]
+  }
+}
+
+// The vertices as an SVG path, in vertex space, a subpath per curve:
+export function getShapePath({ vertexList, closed }) {
+  const commands = []
+  for (const curve of getCurves(vertexList)) {
+    commands.push(`M ${curve[0].vertex.join(' ')}`)
+    for (const [, ...points] of getSegments(curve, closed)) {
+      commands.push(`C ${points.flat().join(' ')}`)
+    }
+    if (closed) {
+      commands.push('Z')
+    }
+  }
+  return commands.join(' ')
+}
+
+// The vertices of each curve, without empty ones:
+export function getCurves(vertexList) {
+  const curves = [[]]
+  for (const vertex of vertexList) {
+    if (vertex === 'newCurve') {
+      curves.push([])
+    } else {
+      curves.at(-1).push(vertex)
+    }
+  }
+  return curves.filter(curve => curve.length > 0)
+}
+
+// The box as Flash bounds the shape. Flash pads the ends of segments and the
+// extremes of curves by the whole stroke, cut to twips, but not where a curve
+// starts, unless it starts flat there:
+function getFlashBox({ vertexList, strokeWidth, closed }) {
+  const padding = Math.trunc(strokeWidth * 20) / 20
+  const min = [Infinity, Infinity]
+  const max = [-Infinity, -Infinity]
+  const addPoint = (point, padding, axes = [0, 1]) => {
+    for (const axis of axes) {
+      min[axis] = Math.min(min[axis], point[axis] - padding)
+      max[axis] = Math.max(max[axis], point[axis] + padding)
+    }
+  }
+  for (const curve of getCurves(vertexList)) {
+    addPoint(curve[0].vertex, 0)
+    for (const segment of getSegments(curve, closed)) {
+      addPoint(segment[3], padding)
+      if (!isStraight(segment)) {
+        for (const axis of [0, 1]) {
+          for (const t of getExtremes(segment, axis)) {
+            addPoint(getCurvePoint(segment, t), padding, [axis])
+          }
+        }
+      }
+    }
+  }
+  return min[0] < Infinity
+    ? [
+        Math.floor(min[0]),
+        Math.floor(min[1]),
+        Math.ceil(max[0]),
+        Math.ceil(max[1])
+      ]
+    : [0, 0, 0, 0]
+}
+
+// A curve's segments as Bézier points. Each curves from a vertex's `handle1`
+// to the next vertex's `handle2`, both relative to their vertex:
+function getSegments(curve, closed) {
+  const count = curve.length
+  return Array.from({ length: closed ? count : count - 1 }, (_, index) => {
+    const from = curve[index]
+    const to = curve[(index + 1) % count]
+    return [
+      from.vertex,
+      addPoints(from.vertex, from.handle1),
+      addPoints(to.vertex, to.handle2),
+      to.vertex
+    ]
+  })
+}
+
+function isStraight([from, control1, control2, to]) {
+  return (
+    control1[0] === from[0] &&
+    control1[1] === from[1] &&
+    control2[0] === to[0] &&
+    control2[1] === to[1]
+  )
+}
+
+// Where a segment turns along an axis, the roots of its derivative in [0, 1),
+// as a t² + b t + c:
+function getExtremes([from, control1, control2, to], axis) {
+  const a = to[axis] - from[axis] + 3 * (control1[axis] - control2[axis])
+  const b = 2 * (from[axis] - 2 * control1[axis] + control2[axis])
+  const c = control1[axis] - from[axis]
+  const discriminant = b * b - 4 * a * c
+  const roots =
+    a === 0
+      ? b === 0
+        ? []
+        : [-c / b]
+      : discriminant < 0
+        ? []
+        : [-1, 1].map(sign => (-b + sign * Math.sqrt(discriminant)) / (2 * a))
+  return roots.filter(t => t >= 0 && t < 1)
+}
+
+function getCurvePoint([from, control1, control2, to], t) {
+  const u = 1 - t
+  return [0, 1].map(
+    axis => (
+      u ** 3 * from[axis] +
+      3 * u * u * t * control1[axis] +
+      3 * u * t * t * control2[axis] +
+      t ** 3 * to[axis]
+    )
+  )
+}
+
+// The box the vector editor saved around the vertices and their handles, a
+// pixel or half the stroke wider on each side:
+function getSavedBox(vertexList, strokeWidth) {
   const points = getVertices(vertexList).flatMap(
     ({ vertex, handle1, handle2 }) => [
       vertex,
@@ -83,70 +239,6 @@ export function getShapeBox({ vertexList, strokeWidth }) {
   } else {
     return [0, 0, 0, 0]
   }
-}
-
-// The box's size and the origin within it, as bitmaps have their size and
-// registration point:
-export function getShapeSize(member) {
-  const [left, top, right, bottom] = getShapeBox(member)
-  return {
-    width: right - left,
-    height: bottom - top,
-    regPoint: [member.origin[0] - left, member.origin[1] - top]
-  }
-}
-
-// Change the vertices. An origin at a vertex (`regPointVertex`, from 1) or a
-// centred registration point follows them, or else the origin stays where it
-// is in vertex space:
-export function setVertexList(member, vertexList) {
-  member.vertexList = vertexList
-  if (member.regPointVertex > 0) {
-    // Lingo empties shapes before it adds their vertices again:
-    const vertex = getVertices(vertexList)[member.regPointVertex - 1]?.vertex
-    member.origin = vertex ? [...vertex] : member.origin
-  } else if (member.centerRegPoint) {
-    const [left, top, right, bottom] = getShapeBox(member)
-    member.origin = [
-      Math.round((left + right) / 2),
-      Math.round((top + bottom) / 2)
-    ]
-  }
-}
-
-// The vertices as an SVG path, in vertex space, a subpath per curve. Each
-// segment curves from a vertex's `handle1` to the next vertex's `handle2`,
-// both relative to their vertex:
-export function getShapePath({ vertexList, closed }) {
-  const commands = []
-  for (const curve of getCurves(vertexList)) {
-    const count = curve.length
-    commands.push(`M ${curve[0].vertex.join(' ')}`)
-    for (let i = 0; i < (closed ? count : count - 1); i++) {
-      const from = curve[i]
-      const to = curve[(i + 1) % count]
-      const control1 = addPoints(from.vertex, from.handle1)
-      const control2 = addPoints(to.vertex, to.handle2)
-      commands.push(`C ${[control1, control2, to.vertex].flat().join(' ')}`)
-    }
-    if (closed) {
-      commands.push('Z')
-    }
-  }
-  return commands.join(' ')
-}
-
-// The vertices of each curve, without empty ones:
-export function getCurves(vertexList) {
-  const curves = [[]]
-  for (const vertex of vertexList) {
-    if (vertex === 'newCurve') {
-      curves.push([])
-    } else {
-      curves.at(-1).push(vertex)
-    }
-  }
-  return curves.filter(curve => curve.length > 0)
 }
 
 function getVertices(vertexList) {

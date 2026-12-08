@@ -317,8 +317,10 @@ export class Member {
     return this.member.strokeWidth
   }
 
+  // The stroke and closing the shape change its box:
   set strokeWidth(strokeWidth) {
     this.member.strokeWidth = Number(strokeWidth)
+    setVertexList(this.member, this.member.vertexList)
   }
 
   get fillMode() {
@@ -335,6 +337,7 @@ export class Member {
 
   set closed(closed) {
     this.member.closed = !!closed
+    setVertexList(this.member, this.member.vertexList)
   }
 
   get text() {

@@ -178,6 +178,38 @@ test('draws curves from handles', () => {
   )
 })
 
+test('sizes shapes as Director 8.5 does', () => {
+  // As measured in Director 8.5: Flash pads the points of the shape by the
+  // whole stroke, but not where a curve starts unless it starts flat, and
+  // the box takes whole pixels:
+  const { member } = createShape()
+  const getShape = (vertices, strokeWidth) => {
+    member.vertexList = list(
+      ...vertices.map(([vertex, handle1, handle2]) =>
+        propList(
+          [symbol('vertex'), point(...vertex)],
+          ...(handle1 ? [[symbol('handle1'), point(...handle1)]] : []),
+          ...(handle2 ? [[symbol('handle2'), point(...handle2)]] : [])
+        )
+      )
+    )
+    member.strokeWidth = strokeWidth
+    return [member.width, member.height, member.regPoint]
+  }
+  const line = [[[0, 0]], [[10, 0]]]
+  const arc = [[[0, 0], [20, -10]], [[30, 10], null, [0, -15]]]
+  const bend = [[[0, 0]], [[10, 0], [0, 12]], [[-5, 20], null, [8, 0]]]
+  assert.deepEqual(getShape(line, 6.25), [17, 14, point(8, 7)])
+  assert.deepEqual(getShape(line, 0.04), [10, 0, point(5, 0)])
+  assert.deepEqual(getShape(arc, 0), [30, 16, point(15, 8)])
+  assert.deepEqual(getShape(arc, 4), [34, 24, point(17, 12)])
+  assert.deepEqual(getShape(bend, 9), [33, 38, point(16, 19)])
+  // Closing the shape pads where it starts:
+  getShape(line, 6.25)
+  member.closed = true
+  assert.deepEqual([member.width, member.regPoint], [24, point(12, 7)])
+})
+
 test('places vector shapes at their origin', () => {
   const { player, member } = createShape()
   member.vertexList = getSquare(-10, 10)
