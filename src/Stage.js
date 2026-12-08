@@ -78,11 +78,12 @@ export class Stage {
           nodes.set(channel, entry)
         }
         if (entry.node) {
-          // Higher locZ draws on top, the channel decides between equals:
+          // Higher locZ draws on top, the channel decides between equals,
+          // and sprites drawn directly to the stage over all others:
           placeNode(
             entry.node,
             getSpriteBox(movie, state),
-            state.locZ * 1024 + channel,
+            (sprite.directToStage ? 2 ** 30 : 0) + state.locZ * 1024 + channel,
             state.blend
           )
           drawnChannels.add(channel)
@@ -130,7 +131,8 @@ export class Stage {
                 ? createFlash(
                     sprite.getFlash(),
                     getView(getFlashRect(member, sprite.getFlash()), member),
-                    state.ink,
+                    // Drawn directly to the stage, they ignore their ink:
+                    sprite.directToStage ? 0 : state.ink,
                     getSpriteTint(movie, state)
                   )
                 : isTextMember(member)
@@ -308,6 +310,7 @@ function getSpriteKey(sprite, isFocused) {
     state.lineSize,
     state.scaleMode,
     member.scaleMode,
+    sprite.directToStage,
     // Lingo gives bitmaps new images:
     member.imageVersion,
     // Lingo changes vector shapes in place:

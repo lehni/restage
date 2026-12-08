@@ -531,6 +531,15 @@ export class Member {
     this.member.scaleMode = scaleMode.name
   }
 
+  // Flash members and vector shapes draw over all sprites when set:
+  get directToStage() {
+    return this.member.directToStage
+  }
+
+  set directToStage(directToStage) {
+    this.member.directToStage = isTrue(directToStage)
+  }
+
   // Flash members take clicks on their shapes, or anywhere in their box:
   get clickMode() {
     return symbol(this.member.clickMode)

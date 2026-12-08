@@ -14,6 +14,7 @@ import {
   Color,
   LingoList,
   ScriptObject,
+  isTrue,
   point,
   rect,
   string,
@@ -105,6 +106,7 @@ export class Sprite {
       skew: 0,
       clickMode: null,
       scaleMode: null,
+      directToStage: null,
       stretch: false,
       ...record,
       // Visibility belongs to the channel, not to the sprite in it:
@@ -454,6 +456,14 @@ export class Sprite {
 
   set scaleMode(scaleMode) {
     this.state.scaleMode = scaleMode.name
+  }
+
+  get directToStage() {
+    return this.state.directToStage ?? !!this.getMemberData()?.directToStage
+  }
+
+  set directToStage(directToStage) {
+    this.state.directToStage = isTrue(directToStage)
   }
 
   get visible() {

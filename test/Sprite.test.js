@@ -348,3 +348,19 @@ test('reads and sets the scale modes of members and sprites', async () => {
   assert.equal(window.scaleMode, symbol('exactFit'))
   assert.equal(member('draw window').scaleMode, symbol('autoSize'))
 })
+
+test('draws members directly to the stage, as sprites tell', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  const { member, sprite } = player.lingo
+  assert.equal(member('draw window').directToStage, false)
+  const shape = player.createObject(symbol('vectorShape'))
+  assert.equal(shape.directToStage, false)
+  // Sprites take their member's, until they get their own:
+  const window = sprite(1)
+  window.member = member('draw window')
+  member('draw window').directToStage = 1
+  assert.equal(window.directToStage, true)
+  window.directToStage = 0
+  assert.equal(window.directToStage, false)
+  assert.equal(member('draw window').directToStage, true)
+})

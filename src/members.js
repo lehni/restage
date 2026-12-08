@@ -360,6 +360,7 @@ export function createFlash() {
     origin: null,
     scale: 100,
     scaleMode: 'autoSize',
+    directToStage: false,
     clickMode: 'opaque'
   }
 }
@@ -376,7 +377,8 @@ export function scaleFlash(member) {
 
 function readFlashSpec(data) {
   // u32 length, 'FLSH', u32 length, then the member's properties as i32s,
-  // with the registration point at 40 and the rect at 48, and further on the
+  // with directToStage at 32, the registration point at 40 and the rect at
+  // 48, and further on the
   // origin mode at 120, the origin point as floats at 124 and the scale mode
   // at 152:
   const view = getView(data)
@@ -391,6 +393,7 @@ function readFlashSpec(data) {
     movieRect: [left, top, right, bottom],
     scale: 100,
     scaleMode: scaleModes[view.getInt32(152)],
+    directToStage: !!view.getInt32(32),
     clickMode: 'opaque',
     width: right - left,
     height: bottom - top,
