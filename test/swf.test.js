@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
-import { getSegmentsPath, isInsideShape, readSwf } from '../src/swf.js'
+import {
+  getSegmentsPath,
+  getStrokeWidth,
+  isInsideShape,
+  readSwf
+} from '../src/swf.js'
 import { help, readMovie } from './corpus.js'
 import { rectangleSwf } from './helpers/swf.js'
 
@@ -103,4 +108,11 @@ test('reads text fields with the variables they show', () => {
   assert.equal(characters.get(field.fontId).type, 'font')
   // Three frames have actions:
   assert.equal(frames.filter(({ actions }) => actions.length).length, 3)
+})
+
+test('draws strokes in half pixels as Flash does', () => {
+  // As measured in Director 8.5, in twips: a pixel at least, and the next
+  // half pixel from 0.4 past the last:
+  const widths = [10, 27, 28, 37, 38, 48, 131].map(getStrokeWidth)
+  assert.deepEqual(widths, [1, 1, 1.5, 1.5, 2, 2.5, 6.5])
 })

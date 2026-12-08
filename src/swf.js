@@ -184,6 +184,12 @@ export function getSegmentsPath(segments) {
   return commands.join(' ')
 }
 
+// Flash draws strokes in half pixels, a pixel at least, and rounds widths in
+// twips up to the next half pixel from 0.4 past the last:
+export function getStrokeWidth(twips) {
+  return Math.max(1, Math.floor((twips + 2) / 10) / 2)
+}
+
 // Strings in Flash 4 movies are Latin-1, ended by a zero byte:
 export function readString(bytes, offset) {
   const end = bytes.indexOf(0, offset)
