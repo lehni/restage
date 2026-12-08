@@ -12,7 +12,7 @@ import {
   isTextMember
 } from './sprites.js'
 import { writeFont } from './opentype.js'
-import { getSegmentsPath, getStrokeWidth } from './swf.js'
+import { getSegmentsPath } from './swf.js'
 import { emSize, layoutFlashField, layoutText } from './texts.js'
 import {
   getFieldSelection,
@@ -361,8 +361,7 @@ function createVectorShape(member, tint) {
       'd': getShapePath(member),
       'fill': fillMode === 'none' ? 'none' : getCssColor(tint(fillColor)),
       'stroke': strokeWidth ? getCssColor(tint(strokeColor)) : 'none',
-      // The vector shape xtra hands strokes to Flash in twips:
-      'stroke-width': getStrokeWidth(Math.trunc(strokeWidth * 20)),
+      'stroke-width': Math.max(strokeWidth, 1),
       // Director draws vector shapes as Flash does, with round ends and joins:
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round'
@@ -498,8 +497,7 @@ function createFlash(flash, rect, ink, tint) {
 }
 
 // Flash draws strokes at least a pixel wide, however far they are scaled down
-// or squashed, so thinner ones become pixel-wide lines that don't scale, and
-// wider ones in half pixels at their scale:
+// or squashed, so thinner ones become pixel-wide lines that don't scale:
 function drawFlashShape({ fills, lines }, characters, getColor, scale) {
   return [
     ...fills.flatMap(({ color, gradient, bitmap, segments }) => {
@@ -540,11 +538,7 @@ function drawFlashShape({ fills, lines }, characters, getColor, scale) {
         ...(
           width * scale < 1
             ? { 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }
-            : {
-                'stroke-width': (
-                  getStrokeWidth(Math.round(width * scale * 20)) / scale
-                )
-              }
+            : { 'stroke-width': width }
         ),
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round'
