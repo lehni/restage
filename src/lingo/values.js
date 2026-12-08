@@ -100,7 +100,7 @@ export class LingoList extends Array {
   }
 
   getPos(item) {
-    return this.findIndex(other => equals(other, item)) + 1
+    return this.findIndex(other => isSameItem(other, item)) + 1
   }
 
   findPos(item) {
@@ -167,15 +167,22 @@ export class PropList {
   }
 
   findKey(key) {
-    return this.entries.findIndex(([other]) => equals(other, key))
+    return this.entries.findIndex(([other]) => isSameItem(other, key))
   }
 
+  // Brackets take positions, and keys of any other kind:
   getAt(index) {
-    return this.entries[index - 1]?.[1]
+    return typeof index === 'number'
+      ? this.entries[index - 1]?.[1]
+      : this.getaProp(index)
   }
 
   setAt(index, value) {
-    this.entries[index - 1][1] = value
+    if (typeof index === 'number') {
+      this.entries[index - 1][1] = value
+    } else {
+      this.setaProp(index, value)
+    }
   }
 
   getPropAt(index) {
@@ -230,11 +237,11 @@ export class PropList {
   }
 
   getOne(value) {
-    return this.entries.find(([, other]) => equals(other, value))?.[0] ?? 0
+    return this.entries.find(([, other]) => isSameItem(other, value))?.[0] ?? 0
   }
 
   getPos(value) {
-    return this.entries.findIndex(([, other]) => equals(other, value)) + 1
+    return this.entries.findIndex(([, other]) => isSameItem(other, value)) + 1
   }
 
   findPos(key) {
@@ -1099,6 +1106,13 @@ function toNumber(value) {
               ? 0
               : Number.parseFloat(value)
             : Number(value)
+}
+
+// Lists find strings by their case, though `=` ignores it:
+function isSameItem(a, b) {
+  return typeof a === 'string' && typeof b === 'string'
+    ? a === b
+    : equals(a, b)
 }
 
 function isNumeric(value) {

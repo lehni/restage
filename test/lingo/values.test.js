@@ -32,6 +32,7 @@ import {
   putInto,
   rect,
   rgb,
+  setAt,
   settings,
   sort,
   string,
@@ -82,6 +83,26 @@ test('adds points and lists element-wise', () => {
   assertEquals(multiply(list(1, 2), 3), list(3, 6))
   assertEquals(sum(rect(0, 0, 10, 10), rect(1, 1, 1, 1)), rect(1, 1, 11, 11))
   assert.equal(string(multiply(float(2), 3)), '6.0000')
+})
+
+test('reads and sets properties by key in brackets', () => {
+  const props = propList(['m', 1], [symbol('x'), 2])
+  assert.equal(getAt(props, 'm'), 1)
+  assert.equal(getAt(props, symbol('X')), 2)
+  assert.equal(getAt(props, 2), 2)
+  setAt(props, 'y', 3)
+  assert.equal(props.getaProp('y'), 3)
+})
+
+test('finds strings in lists by their case', () => {
+  const props = propList(['m', 1], ['M', 2])
+  assert.equal(props.getaProp('M'), 2)
+  assert.equal(props.getaProp('X'), undefined)
+  props.setaProp('X', 9)
+  assert.equal(props.count, 3)
+  assert.equal(list('a', 'B').getPos('b'), 0)
+  // Symbols stay names in any case:
+  assert.equal(propList([symbol('ab'), 1]).getaProp(symbol('AB')), 1)
 })
 
 test('keeps strings that are no numbers in float()', () => {
