@@ -619,8 +619,11 @@ export function symbol(name) {
   return value
 }
 
+// Strings that hold no number stay strings, as Director's float("Lb") is "Lb":
 export function float(value) {
-  return new LingoFloat(toNumber(value))
+  return typeof value === 'string' && (value === '' || !isNumericString(value))
+    ? value
+    : new LingoFloat(toNumber(value))
 }
 
 // Lingo rounds to the nearest integer, halves away from zero, and keeps VOID:

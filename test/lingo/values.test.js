@@ -84,6 +84,14 @@ test('adds points and lists element-wise', () => {
   assert.equal(string(multiply(float(2), 3)), '6.0000')
 })
 
+test('keeps strings that are no numbers in float()', () => {
+  assertEquals(float(' 2'), float(2))
+  assertEquals(float('2e3'), float(2000))
+  assert.equal(float('Lb'), 'Lb')
+  assert.equal(float('1.5x'), '1.5x')
+  assert.equal(float(''), '')
+})
+
 test('keeps VOID in integer()', () => {
   assert.equal(integer(undefined), undefined)
 })
