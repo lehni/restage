@@ -171,11 +171,22 @@ export function createScreen() {
       this.frame
         .querySelector('.restage-close')
         .addEventListener('click', () => this.close())
+      // The collapse box and a double-click on the title bar roll the window
+      // up, as Mac OS 9's WindowShade did:
+      const collapse = () => this.frame.classList.toggle('restage-collapsed')
       this.frame
         .querySelector('.restage-collapse')
-        .addEventListener('click', () =>
-          this.frame.classList.toggle('restage-collapsed')
-        )
+        .addEventListener('click', collapse)
+      // The frame catches the pointer while it drags, so it gets the double-
+      // clicks too:
+      this.frame.addEventListener('dblclick', event => {
+        if (
+          event.clientY < title.getBoundingClientRect().bottom &&
+          !event.target.matches('.restage-close, .restage-collapse')
+        ) {
+          collapse()
+        }
+      })
       this.frame.addEventListener('pointerdown', () => this.focus())
       // Drag the window by its title bar and its frame, as on the Mac. The
       // windows' pages would swallow the pointer while it crosses them:
