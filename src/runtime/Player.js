@@ -6,6 +6,7 @@ import {
   newObject
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
+import { encodeGif } from '../gif.js'
 import {
   createBitmap,
   createField,
@@ -1453,6 +1454,16 @@ export class Player {
       getNetText: (url, props) => this.getNetText(string(url), props),
       postNetText: (url, props) => this.postNetText(string(url), props),
       netAbort: idOrUrl => this.abortNet(idOrUrl),
+      // The DirectXport Xtra writes bitmap members as image files, here
+      // downloaded as the file the path names. It needs no registration:
+      dxRegister: () => {},
+      dXport: (name, path) => {
+        const { image } = this.lingo.member(name)
+        const fileName = string(path)
+          .split(/[\\/:]/)
+          .at(-1)
+        this.saveFile(fileName, encodeGif(image))
+      },
       getNthFileNameInFolder: (folder, number) => (
         this.getFileNames(string(folder))[number - 1] ?? ''
       ),

@@ -17,6 +17,7 @@ import {
   symbol
 } from '../src/lingo/values.js'
 import { readMovie } from './corpus.js'
+import { decodeGif } from './helpers/gif.js'
 
 // Plain objects with generator methods stand in for compiled behaviours whose
 // handlers pause:
@@ -452,6 +453,25 @@ test('makes bitmap members from Lingo', async () => {
   assert.deepEqual(bitmap.regPoint, point(2, 1))
   bitmap.image.fill(rect(0, 0, 1, 1), rgb(0, 0, 0))
   assert.ok(equals(bitmap.image.getPixel(0, 0), rgb(0, 0, 0)))
+})
+
+test('exports bitmaps as GIFs with DirectXport', async () => {
+  const saved = []
+  const player = await Player.load(new Movie(readMovie('playground')), {
+    saveFile: (name, bytes) => saved.push([name, bytes])
+  })
+  const bitmap = player.createObject(symbol('bitmap'))
+  bitmap.name = 'export'
+  bitmap.image = image(2, 1, 32)
+  bitmap.image.fill(rect(0, 0, 1, 1), rgb(0, 0, 0))
+  const { dxRegister, dXport } = player.lingo
+  dxRegister(104950468)
+  dXport('export', 'C:\\Fever\\export\\3.gif')
+  const [[name, bytes]] = saved
+  assert.equal(name, '3.gif')
+  const gif = decodeGif(bytes)
+  assert.deepEqual([...gif.palette], [0, 0, 0, 255, 255, 255])
+  assert.deepEqual(gif.indexes, [0, 1])
 })
 
 test('tells the numbers of members', async () => {

@@ -1,3 +1,5 @@
+import { writeText } from '../bytes.js'
+
 // Director's FileIO Xtra. Files under `the moviePath` live in the player's
 // storage, which is the browser's localStorage in the player page. Others are
 // the user's: kept in memory, handed to the player's `saveFile` when written
@@ -82,7 +84,7 @@ export class FileIO {
     if (path !== null) {
       this.getStorage(path).setItem(path, text)
       if (this.isChanged && !this.isStored(path)) {
-        player.saveFile(path, text)
+        player.saveFile(path, writeText(text))
       }
       this.path = null
     }

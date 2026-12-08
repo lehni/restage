@@ -3,7 +3,7 @@ import { FlashStage, Stage } from '../src/Stage.js'
 import { FlashMovie } from '../src/runtime/FlashMovie.js'
 import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
-import { readText, writeText } from '../src/bytes.js'
+import { readText } from '../src/bytes.js'
 
 // Browser keys as Mac key codes, which Lingo's `the keyCode` reports:
 const keyCodes = {
@@ -49,9 +49,9 @@ export async function playMovie(
     storage: localStorage,
     moviePath: new URL('.', new URL(url, location.href)).pathname,
     movieName: decodeURIComponent(url.split('/').at(-1)),
-    saveFile: (name, text) => {
+    saveFile: (name, bytes) => {
       const link = document.createElement('a')
-      link.href = URL.createObjectURL(new Blob([writeText(text)]))
+      link.href = URL.createObjectURL(new Blob([bytes]))
       link.download = name
       link.click()
       URL.revokeObjectURL(link.href)

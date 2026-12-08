@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { Player } from '../src/runtime/Player.js'
 import { createStorage } from '../src/runtime/FileIO.js'
+import { readText } from '../src/bytes.js'
 import { readMovie } from './corpus.js'
 
 async function createFile(options) {
@@ -61,7 +62,7 @@ test('saves user files on close', async () => {
   const storage = createStorage()
   const file = await createFile({
     storage,
-    saveFile: (name, text) => saved.push([name, text])
+    saveFile: (name, bytes) => saved.push([name, readText(bytes)])
   })
   const name = file.displaySave('Save', 'a.txt')
   assert.equal(name, 'a.txt')
