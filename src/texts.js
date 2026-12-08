@@ -77,7 +77,7 @@ export function layoutText(
       tabs
     } = getRun(paragraphs, position)
     let start = 0
-    top += position > 0 ? spaceBefore : 0
+    top += spaceBefore
     do {
       // Empty lines take their height from the run where they start:
       let [ascent, descent] = getMetrics(getRun(runs, position + start))
@@ -139,10 +139,8 @@ export function layoutText(
         }
       }
       positions.push(x)
-      // A fixed line space puts the larger half of what it adds above the
-      // line, as Director's screenshots show:
+      // A fixed line space puts what it adds above the line:
       const height = fixedLineSpace || ascent + descent
-      const leading = Math.ceil((height - ascent - descent) / 2)
       // Centered lines round down to whole pixels:
       const space = right - left - x
       const offset =
@@ -154,7 +152,7 @@ export function layoutText(
       lines.push({
         start: position + start,
         end: position + end,
-        y: top + leading + ascent,
+        y: top + height - descent,
         ascent,
         descent,
         width: offset + x,

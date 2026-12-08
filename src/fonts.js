@@ -37,9 +37,22 @@ export function readFont(bytes) {
       reader.offset = end
     }
   }
-  // NOTE: Read sizes before adding them, as `+=` takes the offset first:
+  // The aux data's records start with their size and type, and end with an
+  // empty one. Director lays out text with the ascent and descent in the
+  // metrics record of type 2, not with the bounding box:
+  let [ascent, descent] = [yMax, -yMin]
   const auxSize = reader.read(3)
-  reader.offset += auxSize
+  const auxEnd = reader.offset + auxSize
+  while (reader.offset < auxEnd) {
+    const record = reader.offset
+    const size = reader.read(2)
+    if (reader.read(2) === 2) {
+      reader.offset += 10
+      ascent = reader.read(2)
+      descent = reader.read(2)
+    }
+    reader.offset = size ? record + size : auxEnd
+  }
   const blueCount = reader.read(1)
   reader.offset += blueCount * 2 + 6
   // 4. The characters' set widths and outline glyphs, delta-encoded in PFR1:
@@ -96,8 +109,8 @@ export function readFont(bytes) {
   }
   return {
     unitsPerEm: resolution,
-    ascent: yMax,
-    descent: -yMin,
+    ascent,
+    descent,
     glyphs,
     strikes: new Map(strikes.map(strike => [strike.size, getBitmaps(strike)]))
   }

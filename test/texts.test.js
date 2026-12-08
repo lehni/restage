@@ -138,8 +138,8 @@ test('starts paragraphs at their first indent', () => {
 test('lays out paragraphs in their own formats, spaced before and after', () => {
   const { lines, height } = layout('a\ra\ra', {
     paragraphs: [
-      // The text starts at the top, whatever space the first has before it,
-      // as Vectorama's menus with -3 before and 3 after show:
+      // The first one is spaced from the top too, as Vectorama's menus with
+      // -3 before and 3 after show:
       createParagraph(0, { spaceBefore: -3, spaceAfter: 2 }),
       createParagraph(2, { spaceBefore: 7, leftIndent: 4 }),
       createParagraph(4)
@@ -147,9 +147,9 @@ test('lays out paragraphs in their own formats, spaced before and after', () => 
   })
   assert.deepEqual(
     lines.map(({ y, pieces }) => [y, pieces[0].x]),
-    [[9, 0], [29, 4], [40, 0]]
+    [[6, 0], [26, 4], [37, 0]]
   )
-  assert.equal(height, 42)
+  assert.equal(height, 39)
   // As Vectorama's login window puts its instructions below its title:
   const { text, paragraphs } = new Movie(readMovie('playground')).members.find(
     member => member.name === 'login title'
@@ -177,11 +177,11 @@ test('advances over empty glyphs', () => {
   )
 })
 
-test('puts the larger half of a fixed line space above', () => {
+test('puts what a fixed line space adds above the line', () => {
   const { lines } = layout('a\ra', { fixedLineSpace: 14 })
   assert.deepEqual(
     lines.map(({ y }) => y),
-    [11, 25]
+    [12, 26]
   )
 })
 
