@@ -19,6 +19,8 @@ test('counts the Lingo scripts use, with what the runtime provides', async () =>
     '  x = the noSuchThing',
     '  x = sprite(1).loc',
     '  x = sprite(1).noSuchProperty',
+    '  x = field 1',
+    '  x = x.ilk',
     'end'
   ].join('\r')
   const movie = new Movie(await replaceMember(target, script.name, source))
@@ -39,4 +41,7 @@ test('counts the Lingo scripts use, with what the runtime provides', async () =>
   assert.equal(properties.get('nosuchthing').isSupported, false)
   assert.equal(objects.get('loc').isSupported, true)
   assert.equal(objects.get('nosuchproperty').isSupported, false)
+  // What the compiler reads in other ways:
+  assert.equal(functions.get('field').isSupported, true)
+  assert.equal(objects.get('ilk').isSupported, true)
 })

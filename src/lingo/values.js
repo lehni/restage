@@ -103,6 +103,18 @@ export class LingoList extends Array {
     return this.findIndex(other => equals(other, item)) + 1
   }
 
+  findPos(item) {
+    return this.getPos(item)
+  }
+
+  // Sorted lists give the position of the first item not less than this one,
+  // others only find the item itself:
+  findPosNear(item) {
+    return this.isSorted
+      ? findSortedPos([...this], item)
+      : this.getPos(item)
+  }
+
   getLast() {
     return this.at(-1)
   }
@@ -223,6 +235,26 @@ export class PropList {
 
   getPos(value) {
     return this.entries.findIndex(([, other]) => equals(other, value)) + 1
+  }
+
+  findPos(key) {
+    const index = this.findKey(key)
+    return index === -1 ? undefined : index + 1
+  }
+
+  // Sorted lists give the position of the first property not less than the
+  // key, others only find the key itself, or give the position after the
+  // last property, as Director does:
+  findPosNear(key) {
+    if (this.isSorted) {
+      return findSortedPos(
+        this.entries.map(([other]) => other),
+        key
+      )
+    } else {
+      const index = this.findKey(key)
+      return index === -1 ? this.count + 1 : index + 1
+    }
   }
 
   sort() {
@@ -768,6 +800,14 @@ export function getPos(collection, value) {
   return collection.getPos(value)
 }
 
+export function findPos(collection, value) {
+  return collection.findPos(value)
+}
+
+export function findPosNear(collection, value) {
+  return collection.findPosNear(value)
+}
+
 export function getProp(collection, key) {
   return collection.getProp(key)
 }
@@ -937,6 +977,7 @@ export function ilk(value, type) {
     ? symbol(name)
     : equals(type, symbol(name)) ||
       equals(type, symbol('list')) && name === 'propList' ||
+      equals(type, symbol('number')) && ['integer', 'float'].includes(name) ||
       equals(type, symbol('object')) && objectP(value)
 }
 
@@ -1149,6 +1190,13 @@ function compare(a, b) {
   } else {
     return toNumber(a) - toNumber(b)
   }
+}
+
+// The position of the first of the sorted values not less than the value,
+// or the one after the last:
+function findSortedPos(values, value) {
+  const index = values.findIndex(other => !lessThan(other, value))
+  return index === -1 ? values.length + 1 : index + 1
 }
 
 function getIlk(value) {

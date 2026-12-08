@@ -10,6 +10,8 @@ import {
   deleteOne,
   divide,
   equals,
+  findPos,
+  findPosNear,
   float,
   getAt,
   ilk,
@@ -319,4 +321,37 @@ test('copies pixels between images, scaled to the destination', () => {
   // Rects reaching outside either image copy what overlaps:
   picture.copyPixels(source, rect(3, 3, 5, 5), rect(0, 0, 2, 2))
   assert.ok(equals(picture.getPixel(3, 3), rgb(255, 0, 0)))
+})
+
+test('finds the positions of properties, VOID without them', () => {
+  const props = propList([symbol('a'), 1], [symbol('b'), 2])
+  assert.equal(findPos(props, symbol('b')), 2)
+  assert.equal(props.findPos('b'), 2)
+  assert.equal(findPos(props, symbol('c')), undefined)
+  assert.equal(findPos(list(3, 4), 4), 2)
+  assert.equal(findPos(list(3, 4), 9), 0)
+})
+
+test('finds the nearest positions in sorted lists', () => {
+  const props = propList([30, 3], [10, 1], [20, 2])
+  assert.equal(findPosNear(props, 15), 4)
+  assert.equal(findPosNear(props, 20), 3)
+  sort(props)
+  assert.equal(findPosNear(props, 15), 2)
+  assert.equal(findPosNear(props, 20), 2)
+  assert.equal(findPosNear(props, 5), 1)
+  assert.equal(findPosNear(props, 35), 4)
+  const items = list(7, 3, 5)
+  assert.equal(findPosNear(items, 6), 0)
+  assert.equal(findPosNear(items, 5), 3)
+  sort(items)
+  assert.equal(items.findPosNear(6), 3)
+  assert.equal(items.findPosNear(9), 4)
+})
+
+test('tells numbers by their ilk', () => {
+  assert.equal(ilk(1, symbol('number')), true)
+  assert.equal(ilk(float(1.5), symbol('number')), true)
+  assert.equal(ilk(symbol('a'), symbol('number')), false)
+  assert.equal(ilk(1, symbol('float')), false)
 })

@@ -69,13 +69,13 @@ export function getCoverage(player) {
   }
   // What the runtime provides, by kind:
   const supportedNames = {
-    // `new` and `do` compile to functions of other names:
-    functions: getNames([lingo, { new: 0, do: 0 }]),
+    // `new`, `do` and `field` compile to functions of other names:
+    functions: getNames([lingo, { new: 0, do: 0, field: 0 }]),
     properties: getNames([lingo.the]),
     // Objects' properties and methods are what the runtime's objects have,
-    // chunks, which the compiler reads in their singular and plural names, and
-    // the properties of property lists, which the movie names as symbols or
-    // Multiuser messages have:
+    // chunks, which the compiler reads in their singular and plural names,
+    // `ilk`, which it reads as `ilk()`, and the properties of property lists,
+    // which the movie names as symbols or Multiuser messages have:
     objects: getNames([
       player.getSprite(1),
       lingo.the.stage,
@@ -93,7 +93,9 @@ export function getCoverage(player) {
       image(1, 1),
       symbol('symbol'),
       Object.fromEntries(
-        chunkKinds.flatMap(kind => [kind, `${kind}s`]).map(kind => [kind, 0])
+        [...chunkKinds.flatMap(kind => [kind, `${kind}s`]), 'ilk'].map(
+          kind => [kind, 0]
+        )
       ),
       Object.fromEntries(
         [

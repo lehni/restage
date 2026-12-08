@@ -143,6 +143,11 @@ test('reads count() as the count', () => {
   assert.match(code, /return l\.count$/m)
 })
 
+test('reads ilk as a property and a method of any value', () => {
+  const code = compile('on f l\n  return [l.ilk, l.ilk(#list)]\nend')
+  assert.match(code, /ilk\(l\), ilk\(l, symbol\('list'\)\)/)
+})
+
 test('spells names one way', () => {
   const [movieScript, behavior] = compileScripts([
     {

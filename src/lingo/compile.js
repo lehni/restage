@@ -687,7 +687,9 @@ class ScriptCompiler {
       const kind = node.name.toLowerCase()
       return chunkKinds.includes(kind.replace(/s$/, '')) && !isTarget
         ? `${this.use('chunks')}(${object}, '${kind}')`
-        : `${object}.${this.names.spell(node.name)}`
+        : kind === 'ilk'
+          ? this.compileCall('ilk', [node.object], node)
+          : `${object}.${this.names.spell(node.name)}`
     } else if (type === 'Index') {
       if (node.end) {
         throw new Error(`Unsupported Lingo range at line ${node.line}.`)
@@ -715,6 +717,9 @@ class ScriptCompiler {
     ) {
       // `list.count()` is `list.count`:
       return this.compileExpression({ ...node, type: 'Property' })
+    } else if (type === 'MethodCall' && node.name.toLowerCase() === 'ilk') {
+      // Every value has its ilk, not only objects:
+      return this.compileCall(node.name, [node.object, ...node.args], node)
     } else if (type === 'MethodCall' && node.name.toLowerCase() === 'new') {
       // `script("x").new()` is `new(script "x")`:
       return this.compileCall(node.name, [node.object, ...node.args], node)
