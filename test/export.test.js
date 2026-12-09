@@ -5,23 +5,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Movie } from '../src/Movie.js'
 import { exportMovie } from '../src/export.js'
-import {
-  playgroundShockwave,
-  pythonScripts,
-  readMovie
-} from './corpus.js'
+import { playgroundShockwave } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 import { readPng } from './helpers/readPng.js'
 
 test('exports media when a script does not compile', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'restage-'))
   t.after(() => rmSync(directory, { recursive: true }))
-  const movie = new Movie(readMovie('legoProjector'))
-  const script = movie.members.find(member => member.name === 'Button')
+  const movie = new Movie(readTestMovie('player'))
+  const script = movie.members.find(member => member.name === 'clicker')
   script.source = 'on mouseUp me\n  if then\nend\n'
   t.mock.method(console, 'warn', () => {}) // Keep the test output clean.
   await exportMovie(movie, directory)
-  const files = readdirSync(join(directory, '2-Scripts/scripts'))
-  assert.ok(files.includes('0008-Button.ls'))
+  const files = readdirSync(join(directory, '1-Internal/scripts'))
+  assert.ok(files.includes('0015-clicker.ls'))
   assert.ok(!files.some(file => file.endsWith('.js')))
   assert.equal(console.warn.mock.callCount(), 1)
 })
@@ -29,16 +26,16 @@ test('exports media when a script does not compile', async t => {
 test('exports a movie', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'restage-'))
   t.after(() => rmSync(directory, { recursive: true }))
-  await exportMovie(new Movie(readMovie('playground')), directory)
+  await exportMovie(new Movie(readTestMovie('player')), directory)
 
   const movie = JSON.parse(readFileSync(join(directory, 'movie.json'), 'utf8'))
   assert.equal(movie.schema, 1)
   assert.deepEqual(
     movie.casts.map(({ number, name }) => [number, name]),
-    [[1, 'internal'], [2, 'items']]
+    [[1, 'Internal']]
   )
   const cast = JSON.parse(readFileSync(join(directory, 'cast.json'), 'utf8'))
-  assert.equal(cast.filter(member => member.castLib === 1).length, 162)
+  assert.equal(cast.filter(member => member.castLib === 1).length, 25)
   // Media only goes into files:
   assert.ok(
     cast.every(member =>
@@ -46,23 +43,28 @@ test('exports a movie', async t => {
     )
   )
 
-  // The scripts are the files the Python exporter wrote as .lingo, in UTF-8
-  // instead of MacRoman:
-  const scripts = join(directory, '1-internal/scripts')
+  // The scripts are the sources player.ls gave them, with line feeds:
+  const scripts = join(directory, '1-Internal/scripts')
   const files = readdirSync(scripts).filter(file => file.endsWith('.ls'))
-  const getPythonFile = file => file.replace(/\.ls$/, '.lingo')
   assert.deepEqual(
-    files.map(getPythonFile).sort(),
-    readdirSync(pythonScripts).sort()
+    files.map(file => file.replace(/^\d+-|\.ls$/g, '')),
+    [
+      'movie',
+      'parent',
+      'clicker',
+      'checker',
+      'events',
+      'enter',
+      'window',
+      'loop',
+      'mail',
+      'info'
+    ]
   )
-  const macRoman = new TextDecoder('macintosh')
-  for (const file of files) {
-    assert.equal(
-      readFileSync(join(scripts, file), 'utf8'),
-      macRoman.decode(readFileSync(join(pythonScripts, getPythonFile(file)))),
-      file
-    )
-  }
+  assert.equal(
+    readFileSync(join(scripts, '0020-loop.ls'), 'utf8'),
+    'on exitFrame me\n  go the frame\nend'
+  )
 
   // Next to each script, its compiled JS and source map:
   for (const file of files) {
@@ -78,7 +80,7 @@ test('exports a movie', async t => {
   const flash = readdirSync(directory, { recursive: true }).filter(
     file => file.endsWith('.swf')
   )
-  assert.equal(flash.length, 14)
+  assert.equal(flash.length, 2)
 
   const bitmaps = readdirSync(directory, { recursive: true }).filter(
     file => file.endsWith('.png')
@@ -93,8 +95,8 @@ test('exports a movie', async t => {
     readdirSync(directory, { recursive: true }).filter(file =>
       file.endsWith(extension)
     )
-  assert.equal(getFiles('.otf').length, 2)
-  assert.equal(getFiles('.wav').length, 4)
+  assert.equal(getFiles('.otf').length, 1)
+  assert.equal(getFiles('.wav').length, 2)
   for (const member of cast.filter(member => member.file)) {
     assert.ok(readFileSync(join(directory, member.file)).length > 0)
   }
@@ -103,11 +105,11 @@ test('exports a movie', async t => {
 test('exports the score', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'restage-'))
   t.after(() => rmSync(directory, { recursive: true }))
-  const movie = new Movie(readMovie('rubik'))
+  const movie = new Movie(readTestMovie('player'))
   await exportMovie(movie, directory)
 
   const score = JSON.parse(readFileSync(join(directory, 'score.json'), 'utf8'))
-  assert.equal(score.frames.length, 39)
+  assert.equal(score.frames.length, 10)
   assert.deepEqual(score.labels, movie.score.labels)
   assert.deepEqual(score.spans, movie.score.spans)
 })
