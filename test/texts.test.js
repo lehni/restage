@@ -11,6 +11,7 @@ const font = {
   unitsPerEm: 2048,
   ascent: 2048,
   descent: 512,
+  lineGap: 0,
   glyphs: new Map([
     [97, { width: 1024, commands: [] }],
     [98, { width: 1536, commands: [] }],
@@ -79,15 +80,20 @@ test('measures fonts that movies leave to the system as the Mac did', () => {
 })
 
 test('measures embedded fonts as Director 8.5 does', () => {
-  // Their rounded ascent and descent, and in fields and buttons a pixel of
-  // leading below the text:
-  const getLine = type =>
-    layoutText({ ...createMember('Hxg'), type }, getFont).lines[0]
+  // Their rounded ascent and descent, their rounded line gap below the text,
+  // as Windows' external leading, and in fields and buttons a pixel more:
+  const getLine = (type, lineGap) =>
+    layoutText({ ...createMember('Hxg'), type }, () => ({ ...font, lineGap }))
+      .lines[0]
   assert.deepEqual(
-    [getLine('field'), getLine('button'), getLine()].map(
-      ({ ascent, descent }) => [ascent, descent]
-    ),
-    [[9, 2 + 1], [9, 2 + 1], [9, 2]]
+    [
+      getLine('field', 0),
+      getLine('button', 0),
+      getLine('text', 0),
+      getLine('field', 171),
+      getLine('text', 171)
+    ].map(({ ascent, descent }) => [ascent, descent]),
+    [[9, 2 + 1], [9, 2 + 1], [9, 2], [9, 2 + 1 + 1], [9, 2 + 1]]
   )
 })
 

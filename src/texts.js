@@ -47,18 +47,20 @@ export function layoutText(
   { type, text, runs, paragraphs, rect: [left, , right], wordWrap = true },
   getFont
 ) {
-  // A font's ascent and descent at a size, with a pixel of leading below the
-  // text in fields and buttons, or those of the Mac's system font of its name
-  // for fonts the movie doesn't embed, or else of Helvetica, with their line
-  // gap below the text, as the Mac's leading:
+  // A font's ascent and descent at a size, with its line gap below the text:
+  // Director draws embedded fonts with Windows, as external leading, plus a
+  // pixel in fields and buttons. Fonts the movie doesn't embed get those of
+  // the Mac's system font of its name, or else of Helvetica:
   const leading = ['field', 'button'].includes(type) ? 1 : 0
   const getMetrics = ({ font: name, size }) => {
     const font = getFont(name)
     if (font) {
-      const [ascent, descent] = [font.ascent, font.descent].map(value =>
-        Math.round(value * size / font.unitsPerEm)
-      )
-      return [ascent, descent + leading]
+      const [ascent, descent, lineGap] = [
+        font.ascent,
+        font.descent,
+        font.lineGap
+      ].map(value => Math.round(value * size / font.unitsPerEm))
+      return [ascent, descent + lineGap + leading]
     } else {
       const [ascent, descent, lineGap] = (
         fontMetrics[name.replace(/ \*$/, '').toLowerCase()] ??

@@ -38,9 +38,9 @@ export function readFont(bytes) {
     }
   }
   // The aux data's records start with their size and type, and end with an
-  // empty one. Director lays out text with the ascent and descent in the
-  // metrics record of type 2, not with the bounding box:
-  let [ascent, descent] = [yMax, -yMin]
+  // empty one. Director lays out text with the ascent, descent and line gap
+  // in the metrics record of type 2, not with the bounding box:
+  let [ascent, descent, lineGap] = [yMax, -yMin, 0]
   const auxSize = reader.read(3)
   const auxEnd = reader.offset + auxSize
   while (reader.offset < auxEnd) {
@@ -50,6 +50,9 @@ export function readFont(bytes) {
       reader.offset += 10
       ascent = reader.read(2)
       descent = reader.read(2)
+      // Skip their sum and a field we don't know:
+      reader.offset += 4
+      lineGap = reader.read(2)
     }
     reader.offset = size ? record + size : auxEnd
   }
@@ -111,6 +114,7 @@ export function readFont(bytes) {
     unitsPerEm: resolution,
     ascent,
     descent,
+    lineGap,
     glyphs,
     strikes: new Map(strikes.map(strike => [strike.size, getBitmaps(strike)]))
   }
