@@ -116,10 +116,9 @@ export class Sprite {
     }
   }
 
-  // What the score keeps of the sprite, as recording writes it:
-  getRecord() {
+  // What the score keeps of the sprite in its span, as recording writes it:
+  getRecord(span) {
     const {
-      span = null,
       member,
       ink,
       trails = false,

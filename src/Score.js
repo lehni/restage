@@ -19,6 +19,20 @@ export class Score {
     }
   }
 
+  // Recording gives the sprites it adds one-frame spans of their own, so
+  // entering the frame begins them:
+  addSpan(channel, frame) {
+    const id = Math.max(0, ...this.spans.map(span => span.id)) + 1
+    this.spans.push({
+      id,
+      channel,
+      startFrame: frame,
+      endFrame: frame,
+      behaviors: []
+    })
+    return id
+  }
+
   // Lingo's `the score` and film loops' `media` hand out scores as copies:
   clone() {
     return Object.assign(new Score(), structuredClone({ ...this }))

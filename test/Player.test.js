@@ -544,11 +544,16 @@ test('records sprites into the score', async () => {
   endRecording()
   assert.equal(the.lastFrame, 1)
   assert.equal(sprite(5).puppet, false)
-  // The recorded score plays its sprites as a film loop:
+  // The playhead moves on, past the score's end, where the channel is empty:
+  assert.equal(the.frame, 2)
+  assert.equal(sprite(5).member.type, symbol('empty'))
+  go(1)
+  assert.equal(sprite(5).member, shape)
+  // The recorded score plays its sprites, also as a film loop's media:
   const loop = player.createObject(symbol('filmLoop'))
   loop.media = the.score
   the.score = loop.media
-  player.tick()
+  go(1)
   assert.equal(sprite(5).member, shape)
   assert.deepEqual(sprite(5).loc, point(50, 60))
   assert.equal(sprite(5).ink, 36)

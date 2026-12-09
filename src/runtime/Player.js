@@ -1490,20 +1490,32 @@ export class Player {
       postNetText: (url, props) => this.postNetText(string(url), props),
       netAbort: idOrUrl => this.abortNet(idOrUrl),
       // Recording writes the sprites into the playhead's frame when it ends,
-      // starting the first frame of an empty score:
+      // starting the first frame of an empty score, and moves the playhead
+      // on, also past the score's end:
       beginRecording: () => {
         if (this.score.frames.length === 0) {
           this.score.frames.push(createFrame())
         }
       },
       endRecording: () => {
-        const sprites = this.sprites.filter(sprite => sprite?.state.member)
-        this.score.frames[this.frame - 1].sprites = sprites.map(sprite =>
-          sprite.getRecord()
+        const frame = this.score.frames[this.frame - 1]
+        const spanIds = new Map(
+          frame.sprites.map(({ channel, span }) => [channel, span])
         )
-        for (const sprite of sprites) {
+        const sprites = this.sprites.filter(sprite => sprite?.state.member)
+        frame.sprites = sprites.map(sprite => {
+          const record = sprite.getRecord(
+            spanIds.get(sprite.channel) ??
+            this.score.addSpan(sprite.channel, this.frame)
+          )
+          // The recorded sprites play from the score now:
           sprite.isPuppet = false
-        }
+          sprite.spanId = record.span
+          sprite.reset(record)
+          return record
+        })
+        this.frame++
+        this.enterSpans()
       },
       // The DirectXport Xtra writes bitmap members as image files, here
       // downloaded as the file the path names. It needs no registration:
