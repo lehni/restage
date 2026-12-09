@@ -29,7 +29,7 @@ test('has a sprite 0, as Lingo asks for it when there is no sprite', async () =>
   const player = await Player.load(new Movie(readMovie('legoEps')))
   const sprite = player.lingo.sprite(0)
   assert.equal(sprite.spriteNum, 0)
-  assert.equal(sprite.member, undefined)
+  assert.equal(sprite.member, player.lingo.member(0))
   assert.throws(() => player.lingo.sprite(-1), /Invalid sprite number: -1/)
 })
 

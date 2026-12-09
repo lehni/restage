@@ -1293,9 +1293,11 @@ function formatLiteral(value) {
                   ? '<Void>'
                   : value instanceof ScriptObject
                     ? `<offspring "${value.constructor.scriptName}">`
-                    : value?.constructor?.ilk || typeof value !== 'object'
+                    : value instanceof LingoFloat || typeof value !== 'object'
                       ? formatValue(value)
-                      : '<Object>'
+                      : value.toString === Object.prototype.toString
+                        ? '<Object>'
+                        : String(value)
 }
 
 function getText(value) {

@@ -525,6 +525,20 @@ test('records sprites into the score', async () => {
   assert.equal(sprite(5).ink, 36)
 })
 
+test('gives empty sprites the empty member', async () => {
+  const { player } = await loadPlayer()
+  const { sprite, member } = player.lingo
+  const empty = sprite(1).member
+  assert.equal(string(empty), '(member 0 of castLib 0)')
+  assert.equal(empty.type, symbol('empty'))
+  assert.equal(empty.number, 0)
+  assert.equal(empty.name, '')
+  assert.equal(sprite(1).castLibNum, 0)
+  assert.ok(equals(empty, member(0)))
+  assert.equal(string(member('nope')), '(member -1 of castLib 1)')
+  assert.equal(string(member(1)), '(member 1 of castLib 1)')
+})
+
 test('tells the numbers of members', async () => {
   const { player } = await loadPlayer()
   const { the, member } = player.lingo

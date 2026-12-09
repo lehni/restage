@@ -27,10 +27,19 @@ const members = new WeakMap()
 
 const fontStyles = ['bold', 'italic', 'underline']
 
+// What empty sprites and `member(0)` give:
+export const emptyMember = { castLib: 0, slot: 0, type: 'empty', name: '' }
+
 // A cast member as Lingo sees it, around the disassembled member. Each member
 // has one, so Lingo can compare them:
 export class Member {
   static ilk = 'member'
+
+  // Lingo prints members by their numbers:
+  toString() {
+    const { slot, castLib } = this.member
+    return `(member ${slot} of castLib ${castLib})`
+  }
 
   static get(movie, member) {
     if (!members.has(member)) {
@@ -53,7 +62,8 @@ export class Member {
   }
 
   get number() {
-    return (this.member.castLib - 1) * 65536 + this.member.slot
+    const { slot, castLib } = this.member
+    return castLib ? (castLib - 1) * 65536 + slot : 0
   }
 
   get memberNum() {

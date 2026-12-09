@@ -21,7 +21,7 @@ import {
   symbol,
   symbolP
 } from '../lingo/values.js'
-import { Member } from './Member.js'
+import { Member, emptyMember } from './Member.js'
 
 // A sprite channel as Lingo sees it. Its state has the shape of the score's
 // sprite records, so it draws like a score frame. Names the sprite doesn't
@@ -351,8 +351,7 @@ export class Sprite {
   }
 
   get member() {
-    const member = this.getMemberData()
-    return member && Member.get(this.movie, member)
+    return Member.get(this.movie, this.getMemberData() ?? emptyMember)
   }
 
   // Director 4's Lingo gives members by their number in the first cast:
@@ -364,6 +363,10 @@ export class Sprite {
           ? this.movie.findMember(member)
           : member?.member ?? null
     )
+  }
+
+  get castLibNum() {
+    return this.state.member?.castLib ?? 0
   }
 
   get memberNum() {

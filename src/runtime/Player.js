@@ -35,7 +35,7 @@ import * as values from '../lingo/values.js'
 import { CastLib } from './CastLib.js'
 import { FileIO, createStorage } from './FileIO.js'
 import { Multiuser } from './Multiuser.js'
-import { Member } from './Member.js'
+import { Member, emptyMember } from './Member.js'
 import {
   editText,
   getFieldSelection,
@@ -873,6 +873,8 @@ export class Player {
     let member
     if (typeof nameOrNumber === 'string') {
       member = this.movie.findMember(nameOrNumber, castLibNumber)
+    } else if (nameOrNumber === 0) {
+      member = emptyMember
     } else {
       member = this.movie.getMember(
         nameOrNumber % 65536,
