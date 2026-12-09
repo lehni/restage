@@ -2,10 +2,13 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { decodeBitmap } from './bitmaps.js'
 import { compileScripts } from './lingo/compile.js'
+import { writeFont } from './opentype.js'
 import { encodePng } from './png.js'
+import { encodeWav } from './wav.js'
 
 // Media files go into one folder per cast library:
-// <cast>/scripts/*.lingo, <cast>/bitmaps/*.png, <cast>/flash/*.swf
+// <cast>/scripts/*.lingo, <cast>/bitmaps/*.png, <cast>/flash/*.swf,
+// <cast>/fonts/*.otf, <cast>/sounds/*.wav or *.mp3
 export async function exportMovie(movie, directory, { file = '' } = {}) {
   const { container, config, members } = movie
   const casts = container.casts.map(({ number, name, path }) => ({
@@ -42,7 +45,7 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
 
   const entries = []
   for (const member of members) {
-    const { source, swf, ...entry } = member
+    const { source, swf, font, samples, mp3, ...entry } = member
     // Leftover members without a slot have no media of their own:
     if (member.slot !== null) {
       if (source !== undefined) {
@@ -69,6 +72,14 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
         )
       } else if (swf) {
         entry.file = writeMedia(member, 'flash', 'swf', swf)
+      } else if (font) {
+        entry.file = writeMedia(
+          member, 'fonts', 'otf', writeFont(font, member.name)
+        )
+      } else if (samples) {
+        entry.file = writeMedia(member, 'sounds', 'wav', encodeWav(member))
+      } else if (mp3) {
+        entry.file = writeMedia(member, 'sounds', 'mp3', mp3)
       }
     }
     entries.push(entry)

@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Movie } from '../src/Movie.js'
 import { exportMovie } from '../src/export.js'
-import { readMovie, pythonScripts } from './corpus.js'
+import {
+  playgroundShockwave,
+  pythonScripts,
+  readMovie
+} from './corpus.js'
 import { readPng } from './helpers/readPng.js'
 
 test('exports media when a script does not compile', async t => {
@@ -35,7 +39,12 @@ test('exports a movie', async t => {
   )
   const cast = JSON.parse(readFileSync(join(directory, 'cast.json'), 'utf8'))
   assert.equal(cast.filter(member => member.castLib === 1).length, 162)
-  assert.ok(cast.every(member => !('source' in member) && !('swf' in member)))
+  // Media only goes into files:
+  assert.ok(
+    cast.every(member =>
+      ['source', 'swf', 'font', 'samples', 'mp3'].every(key => !(key in member))
+    )
+  )
 
   // The scripts are the files the Python exporter wrote, in UTF-8 instead
   // of MacRoman:
@@ -75,6 +84,13 @@ test('exports a movie', async t => {
     const { width, height, rgba } = readPng(join(directory, file))
     assert.equal(rgba.length, width * height * 4, file)
   }
+  // Embedded fonts as OpenType, sounds as WAV:
+  const getFiles = extension =>
+    readdirSync(directory, { recursive: true }).filter(file =>
+      file.endsWith(extension)
+    )
+  assert.equal(getFiles('.otf').length, 2)
+  assert.equal(getFiles('.wav').length, 4)
   for (const member of cast.filter(member => member.file)) {
     assert.ok(readFileSync(join(directory, member.file)).length > 0)
   }
@@ -90,4 +106,20 @@ test('exports the score', async t => {
   assert.equal(score.frames.length, 39)
   assert.deepEqual(score.labels, movie.score.labels)
   assert.deepEqual(score.spans, movie.score.spans)
+})
+
+test('exports the MP3 sounds of Shockwave movies', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'restage-'))
+  t.after(() => rmSync(directory, { recursive: true }))
+  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  await exportMovie(movie, directory)
+  const files = readdirSync(directory, { recursive: true }).filter(file =>
+    file.endsWith('.mp3')
+  )
+  assert.equal(files.length, 4)
+  // Each starts with an MPEG audio frame:
+  for (const file of files) {
+    const [first, second] = readFileSync(join(directory, file))
+    assert.ok(first === 0xff && (second & 0xe0) === 0xe0, file)
+  }
 })
