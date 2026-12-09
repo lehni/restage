@@ -31,6 +31,38 @@ function countXtraNames(movie) {
   return counts
 }
 
+test('reads the movies Director 8.5 made for the tests', () => {
+  const movie = new Movie(
+    new Uint8Array(readFileSync(new URL('movies/basic.dir', import.meta.url)))
+  )
+  assert.deepEqual(
+    movie.members.map(({ slot, type, name, xtraName, scriptType }) => [
+      slot,
+      xtraName || type,
+      name,
+      scriptType
+    ]),
+    [
+      [1, 'bitmap', 'box', undefined],
+      [2, 'text', 'label', undefined],
+      [3, 'shape', 'dot', undefined],
+      [4, 'script', 'start', 'movie'],
+      [5, 'script', 'clicker', 'score'],
+      [6, 'script', 'loop', 'score']
+    ]
+  )
+  // The box moves from the first frame to the second, which loops:
+  const { frames } = movie.score
+  assert.deepEqual(
+    frames.map(({ sprites: [box] }) => box.loc),
+    [
+      [100, 100],
+      [140, 100]
+    ]
+  )
+  assert.deepEqual(frames[1].script.member, { castLib: 1, slot: 6 })
+})
+
 test('playground', () => {
   const movie = getMovie('playground')
   assert.equal(movie.members.filter(member => member.castLib === 1).length, 162)
