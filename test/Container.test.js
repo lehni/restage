@@ -13,52 +13,46 @@ import {
   rubikMx2004Published,
   rubikPublished
 } from './corpus.js'
+import { readRifxTestMovie, readTestMovie } from './helpers/movies.js'
 
 test('reads XFIR', () => {
-  const container = new Container(readMovie('playground'))
+  const container = new Container(readTestMovie('basic'))
   assert.equal(container.isLittleEndian, true)
   assert.equal(container.codec, 'MV93')
-  assert.equal(container.casts[0].indexBySlot.size, 162)
+  assert.equal(container.casts[0].indexBySlot.size, 6)
 })
 
 test('reads all cast libraries', () => {
-  const getCasts = key =>
-    new Container(readMovie(key)).casts.map(
+  const getCasts = name =>
+    new Container(readTestMovie(name)).casts.map(
       ({ number, name, indexBySlot }) => [number, name, indexBySlot.size]
     )
-  assert.deepEqual(getCasts('playground'), [
-    [1, 'internal', 162],
-    [2, 'items', 2]
+  assert.deepEqual(getCasts('casts'), [
+    [1, 'Internal', 1],
+    [2, 'items', 1]
   ])
-  assert.deepEqual(getCasts('legoProjector'), [
-    [1, 'General', 61],
-    [2, 'Scripts', 22]
-  ])
-  assert.deepEqual(getCasts('rubik'), [
-    [1, 'Internal', 75],
-    [2, 'shapes', 32]
-  ])
+  assert.deepEqual(getCasts('player'), [[1, 'Internal', 25]])
 })
 
 test('locates every member', () => {
-  for (const key of ['playground', 'legoProjector', 'rubik', 'rubikMx2004']) {
-    const container = new Container(readMovie(key))
+  for (const bytes of [readTestMovie('casts'), readRifxTestMovie('player')]) {
+    const container = new Container(bytes)
     for (const { index } of container.getResources('CASt')) {
-      assert.ok(container.memberRefByIndex.has(index), `${key}: ${index}`)
+      assert.ok(container.memberRefByIndex.has(index), `${index}`)
     }
   }
 })
 
 test('reads RIFX like XFIR', () => {
-  const rifx = new Container(readMovie('legoMx2004'))
-  const xfir = new Container(readMovie('legoProjector'))
+  const rifx = new Container(readRifxTestMovie('player'))
+  const xfir = new Container(readTestMovie('player'))
   assert.equal(rifx.isLittleEndian, false)
   assert.equal(rifx.codec, 'MV93')
   const tags = new Set(rifx.resources.map(resource => resource.tag))
   for (const tag of ['CASt', 'KEY*', 'CAS*', 'VWSC']) {
     assert.ok(tags.has(tag), `Missing tag '${tag}'`)
   }
-  // The MX 2004 re-save holds the same cast slots as the 2001 original:
+  // The Mac's save holds the same cast slots as the Windows one:
   const getSlots = container =>
     container.casts.map(
       cast => [...cast.indexBySlot.keys()]
@@ -67,15 +61,17 @@ test('reads RIFX like XFIR', () => {
 })
 
 test('maps children', () => {
-  const container = new Container(readMovie('playground'))
+  // The text, the Flash member and the font of the player movie keep their
+  // media in children:
+  const container = new Container(readTestMovie('player'))
   const owners = container.getResources('CASt').filter(
     ({ index }) => container.getChild(index, 'XMED')
   )
-  assert.ok(owners.length >= 14)
+  assert.ok(owners.length >= 3)
 })
 
 test('maps slots both ways', () => {
-  const container = new Container(readMovie('rubik'))
+  const container = new Container(readTestMovie('casts'))
   for (const { number, indexBySlot } of container.casts) {
     for (const [slot, index] of indexBySlot) {
       assert.deepEqual(container.memberRefByIndex.get(index), {
@@ -88,8 +84,8 @@ test('maps slots both ways', () => {
 })
 
 test('writes changed chunks at even offsets', async () => {
-  // Lego's projector movie ends on an odd length, as Director left it:
-  const container = new Container(readMovie('legoProjector'))
+  // The player movie ends on an odd length, as Director left it:
+  const container = new Container(readTestMovie('player'))
   assert.equal(container.bytes.length % 2, 1)
   const [{ index }] = container.getResources('CASt')
   const result = new Container(
@@ -102,7 +98,7 @@ test('writes changed chunks at even offsets', async () => {
 })
 
 test('writes movies anew, without the resources it removes', () => {
-  const container = new Container(readMovie('legoProjector'))
+  const container = new Container(readTestMovie('player'))
   const [{ index: member }] = container.getResources('CASt')
   const removed = [
     member,
@@ -151,8 +147,8 @@ test('writes movies anew, without the resources it removes', () => {
 
 test('adds members to the free slots of a cast', async () => {
   // XFIR and RIFX:
-  for (const key of ['legoProjector', 'rubik2005']) {
-    const container = new Container(readMovie(key))
+  for (const bytes of [readTestMovie('player'), readRifxTestMovie('player')]) {
+    const container = new Container(bytes)
     const [cast] = container.casts
     const slots = [...cast.indexBySlot.keys()]
     const freeSlot = Array.from(
@@ -193,7 +189,7 @@ test('adds members to the free slots of a cast', async () => {
 })
 
 test('grows the memory map, the keys and the cast as members need', async () => {
-  const container = new Container(readMovie('legoProjector'))
+  const container = new Container(readTestMovie('player'))
   const [cast] = container.casts
   const payload = container.getPayload([...cast.indexBySlot.values()][0])
   const addedMembers = Array.from({ length: 1000 }, (_, i) => ({
@@ -220,11 +216,9 @@ test('rejects other files', () => {
 
 test('publishes movies as Shockwave', async () => {
   // XFIR and RIFX:
-  for (const key of ['legoProjector', 'rubik2005']) {
-    const original = new Container(readMovie(key))
-    const published = new Container(
-      await publishMovie(new Movie(readMovie(key)))
-    )
+  for (const bytes of [readTestMovie('player'), readRifxTestMovie('player')]) {
+    const original = new Container(bytes)
+    const published = new Container(await publishMovie(new Movie(bytes)))
     assert.equal(published.codec, 'FGDM')
     assert.equal(published.isLittleEndian, original.isLittleEndian)
     // The initial load segment takes the memory map's place:
@@ -254,8 +248,8 @@ test('publishes movies as Shockwave', async () => {
 })
 
 test('plays published movies', async () => {
-  for (const key of ['legoProjector', 'rubik2005']) {
-    const original = new Movie(readMovie(key))
+  for (const bytes of [readTestMovie('player'), readRifxTestMovie('player')]) {
+    const original = new Movie(bytes)
     const published = new Movie(await publishMovie(original))
     const getMembers = movie =>
       movie.members.map(({ name, type, slot, castLib }) => [
@@ -268,7 +262,7 @@ test('plays published movies', async () => {
     assert.equal(published.score.frames.length, original.score.frames.length)
     for (const member of published.members) {
       if (member.type === 'script') {
-        assert.ok(member.source, `${key}: ${member.name}`)
+        assert.ok(member.source, member.name)
       }
     }
   }
