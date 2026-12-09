@@ -367,3 +367,15 @@ test('draws members directly to the stage, as sprites tell', async () => {
   assert.equal(window.directToStage, false)
   assert.equal(member('draw window').directToStage, true)
 })
+
+test('finds sprites under the mouse by channel, even drawn to the stage', async () => {
+  const player = await Player.load(new Movie(readMovie('playground')))
+  const { member, sprite, rollOver } = player.lingo
+  for (const channel of [1, 2]) {
+    sprite(channel).member = member('draw window')
+    sprite(channel).rect = rect(0, 0, 200, 200)
+  }
+  sprite(1).directToStage = 1
+  player.mouseLoc = [50, 50]
+  assert.equal(rollOver(), 2)
+})
