@@ -219,9 +219,9 @@ async function replaceMedia(movie, member, asset) {
   const { index, name, regPoint } = member
   const children = container.getChildren(index)
   const media = children.find(({ tag }) => tag === 'BITD' || tag === 'XMED')
-  // Flash members have no thumbnail, and Director drops the media of those
-  // that keep the bitmap's when it saves the movie:
-  const thumbnail = children.find(({ tag }) => tag === 'Thum')
+  // Flash members have no thumbnail or alpha channel, and Director drops the
+  // media of those that keep the bitmap's when it saves the movie:
+  const others = children.filter(child => child !== media)
   if (media) {
     if (isFlashMovie(asset)) {
       return container.replacePayloads(
@@ -234,7 +234,7 @@ async function replaceMedia(movie, member, asset) {
         ]),
         {
           tagByIndex: new Map([[media.index, 'XMED']]),
-          removedChildren: thumbnail ? [thumbnail] : []
+          removedChildren: others
         }
       )
     } else {
