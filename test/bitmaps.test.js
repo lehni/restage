@@ -4,7 +4,6 @@ import { Movie } from '../src/Movie.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { getPalette } from '../src/palettes.js'
 import { encodePng } from '../src/png.js'
-import { readMovie } from './corpus.js'
 import { readTestMovie } from './helpers/movies.js'
 import { readPng } from './helpers/readPng.js'
 
@@ -87,16 +86,21 @@ test('Web 216 palette', () => {
 })
 
 test('member palette', () => {
-  const movie = new Movie(readMovie('legoProjector'))
-  const bitmaps = movie.members.filter(
-    member => member.type === 'bitmap' && member.depth === 8
-  )
+  // palette.bmp, imported with its palette, whose colours are (i, 255 - i,
+  // 128), and a bitmap Lingo drew in it:
+  const movie = new Movie(readTestMovie('settings'))
+  const bitmaps = movie.members.filter(member => member.type === 'bitmap')
   assert.equal(bitmaps.length, 2)
   for (const bitmap of bitmaps) {
-    assert.equal(bitmap.palette.id, 42)
-    assert.equal(movie.getMember(42).type, 'palette')
+    assert.deepEqual(bitmap.palette, { castLib: -1, id: 2 })
     assert.equal(getPalette(movie, bitmap.palette).length, 768)
   }
+  const decoded = decodeBitmap(
+    movie,
+    bitmaps.find(({ name }) => name === 'palette')
+  )
+  assert.deepEqual(getPixel(decoded, 0, 0), [10, 245, 128, 255])
+  assert.deepEqual(getPixel(decoded, 7, 0), [200, 55, 128, 255])
 })
 
 test('empty bitmaps', () => {

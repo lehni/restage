@@ -4,13 +4,18 @@ import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { parseScript } from '../src/lingo/parse.js'
 import {
-  corpus,
   historyShockwave,
   playgroundShockwave,
   readMovie,
   rubik3d2
 } from './corpus.js'
-import { readTestMovie } from './helpers/movies.js'
+import { readRifxTestMovie, readTestMovie } from './helpers/movies.js'
+
+// The movies Director made for the tests:
+const generated = [
+  'basic', 'player', 'casts', 'bitmaps', 'settings', 'spans', 'scripts',
+  'scripts-7', 'scripts-8', 'scripts-mx'
+]
 
 const movies = {}
 
@@ -62,121 +67,74 @@ test('reads the movies Director 8.5 made for the tests', () => {
   assert.deepEqual(frames[1].script.member, { castLib: 1, slot: 6 })
 })
 
-test('playground', () => {
-  const movie = getMovie('playground')
-  assert.equal(movie.members.filter(member => member.castLib === 1).length, 162)
-  assert.equal(movie.config.stageWidth, 780)
-  assert.equal(movie.config.stageHeight, 540)
-  const behavior = getMemberByName(movie, 'playground behavior')
-  assert.equal(behavior.type, 'script')
-  assert.equal(behavior.scriptType, 'score')
-  assert.match(behavior.source, /on beginSprite/)
-  const objectFrame = getMemberByName(movie, 'object frame')
-  assert.equal(objectFrame.type, 'shape')
-  assert.equal(objectFrame.foreColor, 85)
-  assert.equal(getMemberByName(movie, 'modal frame').foreColor, 255)
-  const handle = getMemberByName(movie, 'scroll handle')
-  assert.equal(handle.type, 'bitmap')
-  assert.deepEqual([handle.width, handle.height], [11, 9])
+test('reads the stage and the palette of movies', () => {
+  const { config } = new Movie(readTestMovie('settings'))
+  assert.deepEqual([config.stageWidth, config.stageHeight], [400, 300])
+  assert.deepEqual(config.stageColor, [153, 51, 0])
+  // System - Mac, where new movies use System - Win:
+  assert.deepEqual(config.defaultPalette, { castLib: -1, id: -1 })
+  const { config: basic } = new Movie(readTestMovie('basic'))
+  assert.deepEqual(basic.stageColor, [255, 255, 255])
+  assert.deepEqual(basic.defaultPalette, { castLib: -1, id: -102 })
 })
 
 test('members by cast library', () => {
-  const movie = getMovie('legoProjector')
-  const scripts = movie.members.filter(member => member.castLib === 2)
-  assert.equal(scripts.length, 22)
-  for (const member of scripts) {
+  const movie = new Movie(readTestMovie('casts'))
+  const items = movie.members.filter(member => member.castLib === 2)
+  assert.deepEqual(
+    items.map(({ name }) => name),
+    ['item']
+  )
+  for (const member of items) {
     assert.equal(movie.getMember(member.slot, 2), member)
   }
-  assert.equal(movie.getMember(42).type, 'palette')
-})
-
-test('stage colour and default palette', () => {
-  assert.deepEqual(getMovie('legoProjector').config.stageColor, [255, 255, 255])
-  assert.deepEqual(getMovie('rubik').config.stageColor, [153, 153, 153])
-  // System - Win, but System - Mac and Web 216 in the 1999 features:
-  const palettes = { autobahn: -8, playDesign: -1 }
-  for (const key of Object.keys(corpus)) {
-    assert.deepEqual(
-      getMovie(key).config.defaultPalette,
-      { castLib: -1, id: palettes[key] ?? -102 },
-      key
-    )
-  }
+  assert.equal(
+    new Movie(readTestMovie('settings')).getMember(2).type,
+    'palette'
+  )
 })
 
 test('palette ids', () => {
   // Bitmaps hold Director's ids of built-in palettes, not the stored ones:
-  const ids = new Set()
-  for (const key of Object.keys(corpus)) {
-    for (const { type, palette } of getMovie(key).members) {
-      if (type === 'bitmap' && palette?.id < 0) {
-        ids.add(palette.id)
-      }
-    }
-  }
+  const ids = new Movie(readTestMovie('bitmaps')).members
+    .filter(({ type }) => type === 'bitmap')
+    .map(({ palette }) => palette.id)
   assert.deepEqual(
-    [...ids].sort((a, b) => a - b),
+    [...new Set(ids)].sort((a, b) => a - b),
     [-102, -3, -1]
   )
 })
 
 test('xtra names', () => {
   assert.deepEqual(
-    countXtraNames(getMovie('playground')),
-    { flash: 14, vectorShape: 13, text: 23, font: 2 }
-  )
-  assert.deepEqual(
-    countXtraNames(getMovie('legoFlash')),
-    { flash: 30, text: 13 }
-  )
-  assert.deepEqual(
-    countXtraNames(getMovie('rubik')),
-    { vectorShape: 33, text: 13, font: 1 }
+    countXtraNames(new Movie(readTestMovie('player'))),
+    { text: 2, flash: 2, vectorShape: 1, font: 1 }
   )
 })
 
-test('lego and rubik', () => {
-  for (const key of ['legoProjector', 'rubik']) {
-    const { config, members } = getMovie(key)
-    assert.deepEqual([config.stageWidth, config.stageHeight], [640, 480])
-    for (const member of members.filter(member => member.type === 'script')) {
+test('reads the sources of scripts', () => {
+  for (const key of generated) {
+    const { members } = new Movie(readTestMovie(key))
+    for (const member of members.filter(({ type }) => type === 'script')) {
       assert.ok(member.source, `Empty script '${member.name}' in ${key}`)
     }
   }
-  const countScripts = key =>
-    getMovie(key).members.filter(
-      member => member.type === 'script'
-    ).length
-  assert.equal(countScripts('legoShockwave'), 10)
-  assert.equal(countScripts('rubikShockwave'), 12)
 })
 
 test('RIFX matches XFIR', () => {
-  // The MX 2004 re-saves hold the same members as the 2001 originals, apart
-  // from their resource indices and raw bytes. Text members were saved anew
-  // by the newer text Xtra, with other layouts and a tab less in Rubik's AI
-  // template, so these keep only their names:
+  // The same members and settings, apart from their resource indices and raw
+  // bytes:
   const getMembers = movie =>
-    movie.members.map(({ index, raw, swf, ...member }) =>
-      member.xtraName === 'text' ? { name: member.name } : member
-    )
-  // The re-saves record the version of Director that saved them:
-  const getConfig = ({ config: { directorVersion, ...config } }) => config
-  for (const [rifx, xfir] of [
-    ['legoMx2004', 'legoProjector'],
-    ['rubikMx2004', 'rubik']
-  ]) {
-    assert.deepEqual(getConfig(getMovie(rifx)), getConfig(getMovie(xfir)))
-    assert.deepEqual(getMembers(getMovie(rifx)), getMembers(getMovie(xfir)))
-  }
+    movie.members.map(({ index, raw, ...member }) => member)
+  const rifx = new Movie(readRifxTestMovie('player'))
+  const xfir = new Movie(readTestMovie('player'))
+  assert.deepEqual(rifx.config, xfir.config)
+  assert.deepEqual(getMembers(rifx), getMembers(xfir))
 })
 
 test('decodes every member', () => {
-  for (const key of [
-    'playground', 'history', 'legoProjector', 'legoFlash', 'legoShockwave',
-    'rubik', 'rubikShockwave', 'legoMx2004', 'rubikMx2004'
-  ]) {
-    const movie = getMovie(key)
+  for (const key of generated) {
+    const movie = new Movie(readTestMovie(key))
     const castResources = movie.container.getResources('CASt')
     assert.equal(movie.members.length, castResources.length, key)
     for (const member of movie.members) {
@@ -189,69 +147,55 @@ test('decodes every member', () => {
 })
 
 test('decodes fields with their box and style runs', () => {
-  const field = getMemberByName(getMovie('playDesign'), 'background list')
-  assert.equal(field.text, ' none\r kitchen\r office\r house\r')
+  const field = getMemberByName(new Movie(readTestMovie('player')), 'list')
+  assert.equal(field.text, ' none\r kitchen\r office')
   assert.deepEqual(field.runs, [
     {
       position: 0,
-      font: 'Andale Mono *',
-      size: 10,
+      font: 'Arial',
+      size: 9,
       color: [0, 0, 0],
       bold: false,
       italic: false,
       underline: false
     }
   ])
-  assert.deepEqual(field.rect, [0, 0, 71, 13])
+  // The box as stored, which Director fits to the text as it plays:
+  assert.deepEqual(field.rect, [0, 0, 200, 20])
   assert.deepEqual(
     [field.border, field.margin, field.boxDropShadow, field.boxType],
-    [1, 2, 0, 'fixed']
+    [1, 2, 0, 'adjust']
   )
-  assert.deepEqual(field.paragraphs[0].alignment, 'left')
+  assert.deepEqual(field.paragraphs[0].alignment, 'center')
   assert.deepEqual(field.bgColor, [255, 255, 255])
 })
 
 test('decodes buttons as fields with their type', () => {
-  const button = getMemberByName(getMovie('playDesign'), 'rotate check')
-  assert.equal(button.text, 'rotate')
-  assert.deepEqual(button.rect, [0, 0, 43, 12])
+  const button = getMemberByName(new Movie(readTestMovie('player')), 'check')
+  assert.equal(button.text, 'check')
   assert.equal(button.buttonType, 'checkBox')
   assert.equal(button.hilite, false)
 })
 
 test('decodes sounds as their samples', () => {
-  const movie = new Movie(readMovie('playground'))
-  const sound = movie.members.find(member => member.name === 'sound delete')
+  const sound = getMemberByName(new Movie(readTestMovie('player')), 'sound1')
   const { sampleRate, sampleSize, channelCount, samples } = sound
-  assert.deepEqual([sampleRate, sampleSize, channelCount], [44100, 16, 1])
+  assert.deepEqual([sampleRate, sampleSize, channelCount], [22050, 16, 1])
   assert.equal(samples.length, 1)
-  assert.equal(samples[0].length, 1411)
-  // 16-bit big-endian, 0x7444 and 0x6ad6 first:
-  assert.deepEqual(
-    [...samples[0].slice(0, 2)],
-    [0x7444 / 32768, 0x6ad6 / 32768]
-  )
+  // The 2205 samples of sound1.wav, 0 and 1000 first:
+  assert.equal(samples[0].length, 2205)
+  assert.deepEqual([...samples[0].slice(0, 2)], [0, 1000 / 32768])
 })
 
 test('reads text as MacRoman', () => {
-  const getSources = key =>
-    getMovie(key)
-      .members.filter(member => member.type === 'script')
-      .map(member => member.source)
-  const lego = getSources('legoProjector')
-  assert.ok(lego.some(source => source.includes('[¬')))
-  for (const key of Object.keys(corpus)) {
-    assert.ok(
-      getSources(key).every(source => !source.includes('Â')),
-      key
-    )
-  }
-  assert.ok(getSources('rubik').some(source => source.includes('™')))
+  // Director stores ™ and ¬ in MacRoman, also on Windows:
+  const signs = getMemberByName(new Movie(readTestMovie('settings')), 'signs')
+  assert.equal(signs.source, '-- ™ and ¬\non signs\nend')
 })
 
 test('reads the frame rate', () => {
-  assert.equal(new Movie(readMovie('legoProjector')).config.frameRate, 100)
-  assert.equal(new Movie(readMovie('playground')).config.frameRate, 60)
+  assert.equal(new Movie(readTestMovie('settings')).config.frameRate, 12)
+  assert.equal(new Movie(readTestMovie('basic')).config.frameRate, 30)
 })
 
 test('leaves out what Shockwave movies drop, as thumbnails', () => {
