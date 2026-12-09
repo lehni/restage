@@ -1,6 +1,7 @@
 # Restage
 
-Restages Macromedia Director and Flash movies in today's browsers.
+Plays Macromedia Director and Flash movies again, inside the web pages that
+embedded them.
 
 Run the tests with `npm test`, view a movie with
 `node bin/restage.js play <movie.dir>`.
