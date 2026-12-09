@@ -94,7 +94,8 @@ without them.
 the score. To make `<name>.dir` again, copy `host.dir` and `<name>.ls`, renamed
 to `generate.ls`, into a folder on the Windows machine, so the movie's file info
 holds no other path, along with the files the generator imports, as `player.ls`
-imports `sound1.wav`, `sound2.wav` and `rectangle.swf`. Open `host.dir` in
+imports `sound1.wav`, `sound2.wav` and `rectangle.swf`, and with the fonts it
+records installed, as `player.ls` records Open Sans. Open `host.dir` in
 Director 8.5 and play it: it saves the result as `movie.dir` in that folder, to
 be copied back as `<name>.dir`.
 

@@ -188,4 +188,14 @@ on generate
   infoScript.name = "info"
   infoScript.scriptType = #score
   infoScript.scriptText = "on showInformation me" & RETURN & "  me.show(1)" & RETURN & "end"
+  -- Open Sans, free to embed, and an editable text in it, whose glyphs give
+  -- the caret its places:
+  fontMember = new(#font)
+  recordFont(fontMember, "Open Sans", [#plain], [12])
+  caretMember = new(#text)
+  caretMember.name = "caret"
+  caretMember.font = "Open Sans *"
+  caretMember.fontSize = 12
+  caretMember.editable = TRUE
+  caretMember.rect = rect(0, 0, 100, 20)
 end

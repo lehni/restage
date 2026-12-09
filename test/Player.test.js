@@ -734,7 +734,7 @@ test('keeps what prepareMovie sets on the sprites of the first frame', async () 
 test('counts the members of a cast library', async () => {
   const player = await Player.load(new Movie(readTestMovie('player')))
   const { the, castLib } = player.lingo
-  assert.equal(the.numberOfMembers(castLib('Internal')), 23)
+  assert.equal(the.numberOfMembers(castLib('Internal')), 25)
 })
 
 test('puppets sprites and sounds as Director 4 did', async () => {
@@ -948,11 +948,12 @@ test('types into the focused fields of Flash sprites', async () => {
 })
 
 test('edits Director fields at the caret, which clicks place', async () => {
-  const movie = new Movie(readMovie('rubik2005'))
+  const movie = new Movie(readTestMovie('player'))
   const player = await Player.load(movie)
   player.tick()
+  // The caret text is in Open Sans, which the movie embeds:
   const sprite = player.getSprite(1)
-  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  sprite.setMemberData(movie.members.find(({ name }) => name === 'caret'))
   const { member } = sprite
   member.text = 'hello'
   const { left, top } = sprite.rect
