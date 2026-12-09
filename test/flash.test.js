@@ -1,35 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
-import { readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
+import { rectangleSwf } from './helpers/swf.js'
 
-for (const [key, count] of [['playground', 14], ['legoFlash', 30]]) {
-  test(`extracts the Flash movies of ${key}`, t => {
-    const movie = new Movie(readMovie(key))
-    const members = movie.members.filter(member => member.xtraName === 'flash')
-    assert.equal(members.length, count)
-    const versions = new Set()
-    for (const { name, swf } of members) {
-      const signature = String.fromCharCode(...swf.subarray(0, 3))
-      assert.ok(['FWS', 'CWS'].includes(signature), name)
-      if (signature === 'FWS') {
-        // The header's file length is little-endian, as in all SWFs:
-        const view = new DataView(swf.buffer, swf.byteOffset, swf.length)
-        assert.equal(view.getUint32(4, true), swf.length, name)
-      }
-      versions.add(swf[3])
-    }
-    t.diagnostic(`SWF versions: ${[...versions].sort().join(', ')}`)
-  })
-}
+test('extracts the Flash movies of members', () => {
+  const movie = new Movie(readTestMovie('player'))
+  const members = movie.members.filter(member => member.xtraName === 'flash')
+  assert.deepEqual(
+    members.map(({ name }) => name),
+    ['rectangle', 'fixed']
+  )
+  for (const { name, swf } of members) {
+    assert.deepEqual(swf, rectangleSwf, name)
+  }
+})
 
 test('places Flash members by their rect and registration point', () => {
-  const movie = new Movie(readMovie('legoFlash'))
+  // Measured in Director 8.5: the rectangle's regPoint is its centre:
+  const movie = new Movie(readTestMovie('player'))
   const { rect, width, height, regPoint } = movie.members.find(
-    member => member.name === 'am black 1'
+    member => member.name === 'rectangle'
   )
   assert.deepEqual(
     [rect, width, height, regPoint],
-    [[0, 0, 29, 34], 29, 34, [0, 32]]
+    [[0, 0, 20, 10], 20, 10, [10, 5]]
   )
 })

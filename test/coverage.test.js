@@ -4,11 +4,11 @@ import { Movie } from '../src/Movie.js'
 import { replaceMember } from '../src/editMovie.js'
 import { Player } from '../src/runtime/Player.js'
 import { getCoverage } from '../src/coverage.js'
-import { readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 test('counts the Lingo scripts use, with what the runtime provides', async () => {
-  const target = new Movie(readMovie('playground'))
-  const script = target.members.find(member => member.type === 'script')
+  const target = new Movie(readTestMovie('basic'))
+  const script = target.members.find(member => member.name === 'start')
   const source = [
     'on countMe',
     '  updateStage',
@@ -27,11 +27,10 @@ test('counts the Lingo scripts use, with what the runtime provides', async () =>
   const { functions, properties, objects } = getCoverage(
     await Player.load(movie)
   )
-  // The other scripts call updateStage too:
-  const before = getCoverage(await Player.load(target)).functions
+  // The other scripts don't call updateStage:
   assert.deepEqual(functions.get('updatestage'), {
     name: 'updateStage',
-    count: before.get('updatestage').count + 2,
+    count: 2,
     isSupported: true
   })
   assert.equal(functions.get('nosuchcommand').isSupported, false)
