@@ -86,3 +86,7 @@ pnpm lint
 
 Most tests play those works, which aren't part of this repository, and fail
 without them.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

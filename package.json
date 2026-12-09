@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Restage Macromedia Director movies in the browser",
+  "description": "Plays Macromedia Director and Flash movies again, inside the web pages that embedded them",
+  "license": "MIT",
   "engines": {
     "node": ">=26"
   },
