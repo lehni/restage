@@ -5,10 +5,10 @@ import { Player } from '../src/runtime/Player.js'
 import { getShapePath } from '../src/vectorShapes.js'
 import { getSpriteBox } from '../src/sprites.js'
 import { list, point, propList, symbol } from '../src/lingo/values.js'
-import { readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 function createShape() {
-  const player = new Player(new Movie(readMovie('legoEps')))
+  const player = new Player(new Movie(readTestMovie('basic')))
   const castLib = player.getCastLib(1)
   return { player, member: player.createObject(symbol('vectorShape'), castLib) }
 }

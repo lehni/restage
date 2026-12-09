@@ -13,7 +13,7 @@ import {
   string,
   symbol
 } from '../src/lingo/values.js'
-import { readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 // The socket stands in for the browser's WebSocket, which tests can't reach a
 // Multiuser server with. Its server side reads what the Xtra sends, and sends
@@ -47,7 +47,7 @@ function readMessages(bytes) {
 
 async function connect({ hosts = {} } = {}) {
   let socket = null
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('basic')), {
     hosts,
     openSocket: url => (socket = createSocket(url))
   })

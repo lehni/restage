@@ -4,10 +4,10 @@ import { Movie } from '../src/Movie.js'
 import { Player } from '../src/runtime/Player.js'
 import { createStorage } from '../src/runtime/FileIO.js'
 import { readText } from '../src/bytes.js'
-import { readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 async function createFile(options) {
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('basic')), {
     moviePath: '/movie/',
     ...options
   })
@@ -78,7 +78,7 @@ test('saves user files on close', async () => {
 
 // A behaviour that asks the user for a file and reads it, as compiled:
 async function openUserFile(picked) {
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('basic')), {
     moviePath: '/movie/',
     openFile: () => Promise.resolve(picked)
   })
@@ -112,7 +112,7 @@ test('names the files and folders in folders of the movie', async () => {
   for (const path of ['/movie/b.txt', '/movie/A.txt', '/movie/sub/x.txt']) {
     storage.setItem(path, '')
   }
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('basic')), {
     moviePath: '/movie/',
     storage
   })
