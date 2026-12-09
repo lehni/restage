@@ -22,6 +22,7 @@ import {
   symbolP
 } from '../lingo/values.js'
 import { Member, emptyMember } from './Member.js'
+import { ownHandlers } from '../lingo/linkScripts.js'
 
 // The fields of the score's records that sprite properties set, where they
 // aren't the property itself. The loc's coordinates count apart:
@@ -204,7 +205,12 @@ export class Sprite {
 
   // Lingo's calls to a sprite's handler run on every behaviour that has it:
   callBehaviors(name, ...args) {
-    return callHandlers([...this.scriptInstanceList], name, args)
+    calledSprites.push(this)
+    try {
+      return callHandlers([...this.scriptInstanceList], name, args)
+    } finally {
+      calledSprites.pop()
+    }
   }
 
   getMemberData() {
@@ -688,9 +694,15 @@ function toPixel(value) {
   return Math.round(Number(value))
 }
 
-// Behaviours give the player their own handlers through this key, while
-// Lingo's calls to them go to all the behaviours of their sprite:
-export const ownHandlers = Symbol('ownHandlers')
+// The sprites that Lingo's calls run in, the innermost last:
+const calledSprites = []
+
+// The innermost sprite whose call runs while a behaviour of it is called:
+export function getCalledSprite(behavior) {
+  return calledSprites.findLast(sprite =>
+    sprite.scriptInstanceList.includes(behavior)
+  )
+}
 
 // Behaviours run their handlers in turn, giving the first one's result:
 export function callHandlers(behaviors, name, args) {

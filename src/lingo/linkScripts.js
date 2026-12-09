@@ -47,18 +47,38 @@ export function* runHandler(result) {
   return typeof result?.next === 'function' ? yield* result : result
 }
 
-// `new(script "x", …)` makes an instance and calls its `new` handler, which
-// returns the instance or something else:
+// `new(script "x", …)` makes an instance and calls its `new` handler:
 export function newObject(Script, ...args) {
-  const instance = createInstance(Script)
+  return initObject(createInstance(Script), args)
+}
+
+// The `new` handler returns the instance or something else:
+export function initObject(instance, args) {
   return instance.new ? instance.new(...args) ?? instance : instance
 }
 
-// An instance of a script. One that declares `ancestor` hands what it doesn't
-// have to its ancestor, as Lingo does: inherited handlers run with the child
-// as `me`, and properties the script doesn't declare are the ancestor's:
-export function createInstance(Script) {
+// Objects give their own handlers through this key, while Lingo's calls to
+// them may go elsewhere, as the player routes them:
+export const ownHandlers = Symbol('ownHandlers')
+
+// An instance of a script, whose handlers Lingo calls through `route()`
+// where it gives a function. One that declares `ancestor` hands what it
+// doesn't have to its ancestor, as Lingo does: inherited handlers run with
+// the child as `me`, and properties the script doesn't declare are the
+// ancestor's:
+export function createInstance(Script, route = () => null) {
   const instance = new Script()
+  return new Proxy(inheritAncestor(instance), {
+    get(target, key, receiver) {
+      return key === ownHandlers
+        ? target
+        : typeof key === 'string' && route(receiver, key) ||
+          Reflect.get(target, key, receiver)
+    }
+  })
+}
+
+function inheritAncestor(instance) {
   return 'ancestor' in instance
     ? new Proxy(instance, {
         get(target, key, receiver) {

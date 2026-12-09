@@ -1,9 +1,9 @@
 import { MovieCompiler } from '../lingo/compile.js'
 import {
   createInstance,
+  initObject,
   linkScript,
-  linkScripts,
-  newObject
+  linkScripts
 } from '../lingo/linkScripts.js'
 import { createVectorShape } from '../vectorShapes.js'
 import { encodeGif } from '../gif.js'
@@ -42,7 +42,12 @@ import {
   getRange,
   getWordRange
 } from '../editing.js'
-import { Sprite, callHandlers, getHandler, ownHandlers } from './Sprite.js'
+import {
+  Sprite,
+  callHandlers,
+  getCalledSprite,
+  getHandler
+} from './Sprite.js'
 
 // The Xtras Lingo can make instances of, with `new(xtra "name")`:
 const xtras = { fileio: FileIO, multiuser: Multiuser }
@@ -452,7 +457,7 @@ export class Player {
   createBehavior({ member, parameters }, channel) {
     const { name } = this.movie.getMember(member.slot, member.castLib)
     const Script = this.scripts[name.toLowerCase()]
-    const behavior = createInstance(Script)
+    const behavior = this.createInstance(Script)
     const setProperty = (key, propertyValue) => {
       const property = Object.keys(behavior).find(
         other => other.toLowerCase() === key.name.toLowerCase()
@@ -472,32 +477,21 @@ export class Player {
       }
     }
     behavior.spriteNum = channel
-    // Lingo's calls to a behaviour's handlers also run on the behaviours
-    // attached before it that have them, as Vectorama's windows show
-    // themselves through their window behaviour. The player calls a
-    // behaviour's own handlers:
-    const getSprite = () => this.getSprite(channel)
-    return channel > 0
-      ? new Proxy(behavior, {
-          get(target, key, receiver) {
-            if (key === ownHandlers) {
-              return target
-            } else {
-              const behaviors = [...getSprite().scriptInstanceList]
-              const callers = behaviors.slice(
-                0,
-                behaviors.indexOf(receiver) + 1
-              )
-              return (
-                typeof key === 'string' &&
-                callers.some(caller => getHandler(caller, key))
-              )
-                ? (...args) => callHandlers(callers, key, args)
-                : Reflect.get(target, key, receiver)
-            }
-          }
-        })
-      : behavior
+    return behavior
+  }
+
+  // Measured in Director 8.5: in the handlers that Lingo's calls to a sprite
+  // run, calls to its behaviours run on all of them that have the handler, as
+  // Vectorama's windows show themselves through their window behaviour.
+  // Elsewhere, objects run their own handlers:
+  createInstance(Script) {
+    return createInstance(Script, (object, name) => {
+      const sprite = getCalledSprite(object)
+      const behaviors = sprite ? [...sprite.scriptInstanceList] : []
+      return behaviors.some(behavior => getHandler(behavior, name))
+        ? (...args) => callHandlers(behaviors, name, args)
+        : null
+    })
   }
 
   // Sprites are found by their number, or by themselves:
@@ -912,7 +906,7 @@ export class Player {
       ? this.createMember(target.name, ...args)
       : Object.values(xtras).includes(target)
         ? new target(this, ...args)
-        : newObject(target, ...args)
+        : initObject(this.createInstance(target), args)
   }
 
   createMember(type, castLib = this.castLibs[0]) {

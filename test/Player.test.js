@@ -160,23 +160,55 @@ test('gives sendSprite the result of the handler', async () => {
   assert.equal(sendSprite(sprite, symbol('nope')), undefined)
 })
 
-test('sends handlers to the behaviours attached before them', async () => {
-  const player = await Player.load(new Movie(readMovie('history')))
+// Measured in Director 8.5: calls on behaviours reach all the behaviours of
+// their sprite in handlers that calls to the sprite run, before or after
+// them, as Vectorama's windows show themselves through their window behaviour.
+// Elsewhere, they only reach the behaviour itself:
+test('sends calls on behaviours to their sprite in its handlers', async t => {
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  const { gMailWindow } = player.lingo.globals
-  const [window, mail] = gMailWindow.scriptInstanceList
-  // The mail window's own show() only clears its form, its window behaviour
-  // moves it onto the stage:
-  mail.show(1)
-  assert.ok(gMailWindow.locH < 780 && gMailWindow.locV < 540)
-  // The information window has no show() of its own:
-  const { gInformationWindow } = player.lingo.globals
-  gInformationWindow.showInformation('Hello')
-  assert.ok(gInformationWindow.locH < 780 && gInformationWindow.locV < 540)
-  // The window behaviour's calls stay its own, so its form keeps its text:
-  gMailWindow.setVariable('fromName', 'Georg')
-  window.show(0)
-  assert.equal(gMailWindow.getVariable('fromName'), 'Georg')
+  const { globals } = player.lingo
+  const window = player.getSprite(11)
+  const getShown = async source => {
+    window.loc = point(1000, 1000)
+    globals.gShown = 0
+    await player.doLingo(`global gMail, gInfo\r${source}`)
+    return [globals.gShown, window.loc]
+  }
+  // The mail behaviour's writeMail() calls me.show(1), which sprite 11's
+  // window behaviour has too:
+  await player.doLingo(
+    'global gMail\rgMail = new(script "mail")\r' +
+    'sprite(11).scriptInstanceList.add(gMail)'
+  )
+  assert.deepEqual(await getShown('sprite(11).writeMail()'), [
+    1,
+    point(100, 100)
+  ])
+  assert.deepEqual(await getShown('gMail.writeMail()'), [1, point(1000, 1000)])
+  await player.doLingo(
+    'global gMail\r' +
+    'sprite(11).scriptInstanceList = [gMail, sprite(11).scriptInstanceList[1]]'
+  )
+  assert.deepEqual(await getShown('sprite(11).writeMail()'), [
+    1,
+    point(100, 100)
+  ])
+  // The info behaviour has no show() of its own, which fails on its own:
+  await player.doLingo(
+    'global gInfo\rgInfo = new(script "info")\r' +
+    'sprite(11).scriptInstanceList = [sprite(11).scriptInstanceList[2], gInfo]'
+  )
+  assert.deepEqual(
+    await getShown('sprite(11).showInformation()'),
+    [0, point(100, 100)]
+  )
+  const error = t.mock.method(console, 'error', () => {})
+  assert.deepEqual(
+    await getShown('gInfo.showInformation()'),
+    [0, point(1000, 1000)]
+  )
+  assert.equal(error.mock.callCount(), 1)
 })
 
 test('skips exitFrame after go', async () => {
@@ -693,7 +725,7 @@ test('keeps what prepareMovie sets on the sprites of the first frame', async () 
 test('counts the members of a cast library', async () => {
   const player = await Player.load(new Movie(readTestMovie('player')))
   const { the, castLib } = player.lingo
-  assert.equal(the.numberOfMembers(castLib('Internal')), 21)
+  assert.equal(the.numberOfMembers(castLib('Internal')), 23)
 })
 
 test('puppets sprites and sounds as Director 4 did', async () => {

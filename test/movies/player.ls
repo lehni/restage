@@ -178,4 +178,14 @@ on generate
   goneMember.rect = rect(0, 0, 10, 10)
   goneMember.pattern = 1
   goneMember.lineSize = 1
+  -- Behaviours for tests to add to the window's sprite: one that shows the
+  -- window through its own show(), one without a show() of its own:
+  mailScript = new(#script)
+  mailScript.name = "mail"
+  mailScript.scriptType = #score
+  mailScript.scriptText = "global gShown" & RETURN & "on writeMail me" & RETURN & "  me.show(1)" & RETURN & "end" & RETURN & "on show me, visible" & RETURN & "  gShown = visible" & RETURN & "end"
+  infoScript = new(#script)
+  infoScript.name = "info"
+  infoScript.scriptType = #score
+  infoScript.scriptText = "on showInformation me" & RETURN & "  me.show(1)" & RETURN & "end"
 end
