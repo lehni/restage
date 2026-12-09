@@ -11,7 +11,7 @@ import {
   rgb,
   symbol
 } from '../src/lingo/values.js'
-import { readMovie } from './corpus.js'
+import { getFlashRect } from '../src/sprites.js'
 import { loadForm, readTestMovie } from './helpers/movies.js'
 
 test('rounds locZ to whole layers', () => {
@@ -231,19 +231,27 @@ test('passes text to Flash as Director did on the Mac', async () => {
   assert.equal(root.getVariable('text'), 'Ÿ')
 })
 
-test('keeps the registration point of scaled Flash members in place', async () => {
-  // Autobahn's shots scale their member, and still fly down the lane:
-  const player = await Player.load(new Movie(readMovie('autobahn')))
-  const shot = player.lingo.member('shot')
-  shot.scale = 100 / 1.75
+// Measured in Director 7 and 8.5: the scale of Flash members scales their
+// movie in their rect, around its centre, and leaves the rect and the
+// registration point as they are:
+test('scales the movies of Flash members, not their rect', async () => {
+  const player = await Player.load(new Movie(readTestMovie('player')))
+  player.tick()
+  const rectangle = player.lingo.member('rectangle')
+  rectangle.scale = 100 / 1.75
   assert.deepEqual(
-    [shot.width, shot.height, shot.regPoint],
-    [33, 23, point(16, 11)]
+    [rectangle.width, rectangle.height, rectangle.regPoint],
+    [20, 10, point(10, 5)]
   )
-  // A registration point set at a scale scales with the member:
-  shot.regPoint = point(8, 4)
-  shot.scale = 200 / 1.75
-  assert.deepEqual(shot.regPoint, point(16, 8))
+  rectangle.regPoint = point(8, 4)
+  rectangle.scale = 200 / 1.75
+  assert.deepEqual(rectangle.regPoint, point(8, 4))
+  // Sprite 7 shows the 20 × 10 movie at 8 / 7 of its size:
+  const sprite = player.getSprite(7)
+  assert.deepEqual(
+    getFlashRect(sprite.getMemberData(), sprite.getFlash()),
+    [1.25, 0.625, 18.75, 9.375]
+  )
 })
 
 test('sets the line size of shapes', () => {

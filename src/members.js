@@ -358,27 +358,15 @@ export function createFlash() {
     fileName: '',
     swf: null,
     rect: [0, 0, 0, 0],
-    movieRect: [0, 0, 0, 0],
     width: 0,
     height: 0,
     regPoint: [0, 0],
-    movieRegPoint: [0, 0],
     origin: null,
     scale: 100,
     scaleMode: 'autoSize',
     directToStage: false,
     clickMode: 'opaque'
   }
-}
-
-// Flash members scale their movie's rect and registration point in percent:
-export function scaleFlash(member) {
-  const scale = value => Math.round(value * member.scale / 100)
-  const [left, top, right, bottom] = member.movieRect.map(scale)
-  member.rect = [left, top, right, bottom]
-  member.width = right - left
-  member.height = bottom - top
-  member.regPoint = member.movieRegPoint.map(scale)
 }
 
 function readFlashSpec(data) {
@@ -396,7 +384,6 @@ function readFlashSpec(data) {
   )
   return {
     rect: [left, top, right, bottom],
-    movieRect: [left, top, right, bottom],
     scale: 100,
     scaleMode: scaleModes[view.getInt32(152)],
     directToStage: !!view.getInt32(32),
@@ -404,7 +391,6 @@ function readFlashSpec(data) {
     width: right - left,
     height: bottom - top,
     regPoint: [view.getInt32(44), view.getInt32(40)],
-    movieRegPoint: [view.getInt32(44), view.getInt32(40)],
     origin: isUnscaledAtPoint
       ? [view.getFloat32(124), view.getFloat32(128)]
       : null

@@ -71,16 +71,15 @@ export function getSpriteTint(movie, sprite) {
 }
 
 // The part of its movie a Flash member shows: its own size around its origin
-// point, or the whole movie, stretched:
+// point, or the whole movie, stretched, and more or less of it by its scale:
 export function getFlashRect(member, flash) {
-  if (member.origin) {
-    const [h, v] = member.origin
-    const [left, top, right, bottom] = member.movieRect
-    const [width, height] = [right - left, bottom - top]
-    return [h - width / 2, v - height / 2, h + width / 2, v + height / 2]
-  } else {
-    return flash.movie.rect
-  }
+  const { origin, scale } = member
+  const [left, top, right, bottom] = flash.movie.rect
+  const [x, y] = origin ?? [(left + right) / 2, (top + bottom) / 2]
+  const [width, height] = (
+    origin ? [member.width, member.height] : [right - left, bottom - top]
+  ).map(value => value * 100 / scale)
+  return [x - width / 2, y - height / 2, x + width / 2, y + height / 2]
 }
 
 // The part of a member's rect that its sprite's box shows by its scale mode:

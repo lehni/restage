@@ -18,7 +18,7 @@ import {
   getShapeSize,
   setVertexList
 } from '../vectorShapes.js'
-import { createFilmLoop, scaleFlash } from '../members.js'
+import { createFilmLoop } from '../members.js'
 import { getCharLoc, layoutText, styleRuns } from '../texts.js'
 import { readSwf } from '../swf.js'
 import { decodeBitmap } from '../bitmaps.js'
@@ -218,12 +218,6 @@ export class Member {
       this.member.origin = [left + regPoint.locH, top + regPoint.locV]
       this.member.centerRegPoint = false
       this.member.regPointVertex = 0
-    } else if (this.member.xtraName === 'flash') {
-      // Flash members keep it at their movie's size, to scale it with them:
-      this.member.movieRegPoint = [regPoint.locH, regPoint.locV].map(
-        value => value * 100 / this.member.scale
-      )
-      scaleFlash(this.member)
     } else {
       this.member.regPoint = [regPoint.locH, regPoint.locV]
     }
@@ -517,8 +511,12 @@ export class Member {
     if (swf) {
       this.member.fileName = String(fileName)
       this.member.swf = swf
-      this.member.movieRect = readSwf(swf).rect
-      scaleFlash(this.member)
+      const [left, top, right, bottom] = readSwf(swf).rect
+      Object.assign(this.member, {
+        rect: [left, top, right, bottom],
+        width: right - left,
+        height: bottom - top
+      })
     } else {
       throw new Error(`Unable to link to unloaded file: '${fileName}'.`)
     }
@@ -530,7 +528,6 @@ export class Member {
 
   set scale(scale) {
     this.member.scale = Number(scale)
-    scaleFlash(this.member)
   }
 
   // Flash members and vector shapes fit into their sprites by it:
