@@ -2,6 +2,7 @@ import { decodeBitmap } from './bitmaps.js'
 import { getPalette } from './palettes.js'
 import { getShapeSize } from './vectorShapes.js'
 import { multiplyMatrices } from './matrix.js'
+import { layoutText } from './texts.js'
 
 // Score colours are RGB, or indexes into the movie's default palette:
 export function getSpriteColor(movie, color) {
@@ -133,7 +134,7 @@ export function getSpriteBox(movie, sprite) {
     : member.xtraName === 'vectorShape'
       ? getShapeSize(member)
       : isText
-        ? getTextSize(member)
+        ? getTextSize(movie, member)
         : null
   if (size) {
     const stretch = sprite.stretch && !isText
@@ -213,18 +214,32 @@ export function getTextInset({ border = 0, margin = 0 }) {
 
 // Fields draw their frame around their box, and their shadow below and to the
 // right of it:
-function getTextSize(member) {
-  const {
-    rect: [left, top, right, bottom],
-    boxDropShadow = 0
-  } = member
+function getTextSize(movie, member) {
+  const { boxDropShadow = 0 } = member
+  const [width, height] = getTextBox(movie, member)
   const [insetX, insetY] = getTextInset(member)
   const [buttonX, buttonY] = getButtonOffset(member)
   return {
-    width: right - left + insetX * 2 + boxDropShadow + buttonX,
-    height: bottom - top + insetY * 2 + boxDropShadow + buttonY,
+    width: width + insetX * 2 + boxDropShadow + buttonX,
+    height: height + insetY * 2 + boxDropShadow + buttonY,
     regPoint: [0, 0]
   }
+}
+
+// The box text draws in. Measured in Director 8.5, #adjust fields make it as
+// high as their text:
+export function getTextBox(movie, member) {
+  const [left, top, right, bottom] = member.rect
+  return [
+    right - left,
+    isAdjustedField(member)
+      ? layoutText(member, name => movie.getFont(name)).height
+      : bottom - top
+  ]
+}
+
+export function isAdjustedField({ type, boxType }) {
+  return type === 'field' && boxType === 'adjust'
 }
 
 // A shape sprite as an SVG element and its geometry within the sprite's box.

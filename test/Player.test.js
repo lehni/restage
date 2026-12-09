@@ -648,19 +648,28 @@ test('checks checkboxes before their sprites hear the click', async () => {
   assert.deepEqual(getTrueGlobals(), before)
 })
 
-test('sizes fields as Director 7 did', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+// Measured in Director 8.5: fields' rects hold all their text, which their
+// sprites show for #adjust, or else the box Lingo gives them. Their border of
+// 1 frames their margin of 2, of which only half is above and below:
+test('sizes fields and their sprites by their box type', async () => {
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  const field = player.lingo.member('background list')
-  field.text = ' none\r kitchen\r office'
-  field.boxDropShadow = 0
-  assert.equal(field.lineHeight, 12)
-  // The member's rect holds all its text, whatever box the sprite shows:
-  assert.deepEqual(field.rect, rect(0, 0, 71, 36))
-  field.rect = rect(0, 0, 71, 12)
-  assert.deepEqual(field.rect, rect(0, 0, 71, 36))
-  // A border of 1 around a margin of 2, of which only half above and below:
-  assert.equal(player.getSprite(37).height, 12 + 2 * 1 + 2 * 1)
+  const field = player.lingo.member('list')
+  const sprite = player.getSprite(3)
+  const { lineHeight } = field
+  const getHeights = () => [field.rect.height, sprite.rect.height]
+  assert.deepEqual(getHeights(), [3 * lineHeight, 3 * lineHeight + 4])
+  field.rect = rect(0, 0, 200, 13)
+  assert.deepEqual(getHeights(), [3 * lineHeight, 3 * lineHeight + 4])
+  field.text = ' none'
+  assert.deepEqual(getHeights(), [lineHeight, lineHeight + 4])
+  field.text = ' none\r kitchen\r office\r bath'
+  assert.deepEqual(getHeights(), [4 * lineHeight, 4 * lineHeight + 4])
+  // Other box types keep the box that #adjust gave them:
+  field.boxType = symbol('fixed')
+  assert.deepEqual(getHeights(), [4 * lineHeight, 4 * lineHeight + 4])
+  field.rect = rect(0, 0, 200, 13)
+  assert.deepEqual(getHeights(), [4 * lineHeight, 13 + 4])
   field.boxType = symbol('scroll')
   field.border = 0
   field.margin = 1

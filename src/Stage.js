@@ -8,6 +8,7 @@ import {
   getSpriteColor,
   getSpriteShape,
   getSpriteTint,
+  getTextBox,
   getTextInset,
   getViewRect,
   isTextMember
@@ -709,14 +710,12 @@ function transformColor(color, { multiply, add }) {
 // without the asterisk Director gives embedded fonts:
 function createText(movie, sprite, member, isFocused) {
   const {
-    rect: [left, top, right, bottom],
     scrollTop = 0,
     border = 0,
     boxDropShadow: shadow = 0,
     selection
   } = member
-  const width = right - left
-  const height = bottom - top
+  const [width, height] = getTextBox(movie, member)
   // Fields frame their text with a border and a margin, and drop a shadow.
   // Checkboxes and radio buttons draw their box to the left of the text:
   const [insetX, insetY] = getTextInset(member)
