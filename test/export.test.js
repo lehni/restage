@@ -21,7 +21,7 @@ test('exports media when a script does not compile', async t => {
   t.mock.method(console, 'warn', () => {}) // Keep the test output clean.
   await exportMovie(movie, directory)
   const files = readdirSync(join(directory, '2-Scripts/scripts'))
-  assert.ok(files.includes('0008-Button.lingo'))
+  assert.ok(files.includes('0008-Button.ls'))
   assert.ok(!files.some(file => file.endsWith('.js')))
   assert.equal(console.warn.mock.callCount(), 1)
 })
@@ -46,23 +46,27 @@ test('exports a movie', async t => {
     )
   )
 
-  // The scripts are the files the Python exporter wrote, in UTF-8 instead
-  // of MacRoman:
+  // The scripts are the files the Python exporter wrote as .lingo, in UTF-8
+  // instead of MacRoman:
   const scripts = join(directory, '1-internal/scripts')
-  const files = readdirSync(scripts).filter(file => file.endsWith('.lingo'))
-  assert.deepEqual(files.sort(), readdirSync(pythonScripts).sort())
+  const files = readdirSync(scripts).filter(file => file.endsWith('.ls'))
+  const getPythonFile = file => file.replace(/\.ls$/, '.lingo')
+  assert.deepEqual(
+    files.map(getPythonFile).sort(),
+    readdirSync(pythonScripts).sort()
+  )
   const macRoman = new TextDecoder('macintosh')
   for (const file of files) {
     assert.equal(
       readFileSync(join(scripts, file), 'utf8'),
-      macRoman.decode(readFileSync(join(pythonScripts, file))),
+      macRoman.decode(readFileSync(join(pythonScripts, getPythonFile(file)))),
       file
     )
   }
 
   // Next to each script, its compiled JS and source map:
   for (const file of files) {
-    const name = file.replace(/\.lingo$/, '')
+    const name = file.replace(/\.ls$/, '')
     const code = readFileSync(join(scripts, `${name}.js`), 'utf8')
     assert.ok(code.endsWith(`//# sourceMappingURL=${name}.js.map\n`), name)
     const map = JSON.parse(

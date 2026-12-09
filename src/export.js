@@ -7,7 +7,7 @@ import { encodePng } from './png.js'
 import { encodeWav } from './wav.js'
 
 // Media files go into one folder per cast library:
-// <cast>/scripts/*.lingo, <cast>/bitmaps/*.png, <cast>/flash/*.swf,
+// <cast>/scripts/*.ls, <cast>/bitmaps/*.png, <cast>/flash/*.swf,
 // <cast>/fonts/*.otf, <cast>/sounds/*.wav or *.mp3
 export async function exportMovie(movie, directory, { file = '' } = {}) {
   const { container, config, members } = movie
@@ -49,10 +49,10 @@ export async function exportMovie(movie, directory, { file = '' } = {}) {
     // Leftover members without a slot have no media of their own:
     if (member.slot !== null) {
       if (source !== undefined) {
-        entry.file = writeMedia(member, 'scripts', 'lingo', source)
+        entry.file = writeMedia(member, 'scripts', 'ls', source)
         if (compiledByMember.has(member)) {
           const { code, map } = compiledByMember.get(member)
-          const name = basename(entry.file, '.lingo')
+          const name = basename(entry.file, '.ls')
           writeMedia(
             member,
             'scripts',
