@@ -332,6 +332,17 @@ export class Player {
     this.callHandler(this.lingo.movie, 'stopMovie')
   }
 
+  // Director ends all the old score's sprites with the frame reading 0, and
+  // begins the new score's in the same frame, even where they match:
+  replaceScore(score) {
+    const { frame } = this
+    this.frame = 0
+    this.enterSpans()
+    this.score = score
+    this.frame = frame
+    this.enterSpans()
+  }
+
   // End the sprites whose span is over and begin the new ones, in channel
   // order, the frame script last. Puppets keep what Lingo gave them:
   enterSpans() {
@@ -350,8 +361,7 @@ export class Player {
       const record = recordsByChannel.get(channel)
       const spanId = record?.span ?? null
       const sprite = this.getSprite(channel)
-      // Sprites also leave when the score they came from is replaced:
-      if (spanId !== sprite.spanId || sprite.state.span !== record?.span) {
+      if (spanId !== sprite.spanId) {
         sprite.spanId = spanId
         if (!sprite.puppet) {
           this.sendToSprite(sprite, 'endSprite')
@@ -1139,8 +1149,7 @@ export class Player {
         return new Media(player.score.clone(), [0, 0, width, height])
       },
       set 'score'({ score }) {
-        player.score = score.clone()
-        player.enterSpans()
+        player.replaceScore(score.clone())
       },
       get 'currentSpriteNum'() {
         return player.currentSpriteNum

@@ -496,6 +496,35 @@ test('swaps the score with film loops', async () => {
   assert.equal(the.frame, 5)
 })
 
+test('ends and begins the sprites of replaced scores at once', async () => {
+  // Scroll Field is the behaviour of sprite 461:
+  const source = [
+    'global gEvents',
+    'on beginSprite me',
+    '  add gEvents, ["begin", me.spriteNum, the frame]',
+    'end',
+    'on endSprite me',
+    '  add gEvents, ["end", me.spriteNum, the frame]',
+    'end'
+  ].join('\n')
+  const target = new Movie(readMovie('legoEps'))
+  const movie = new Movie(await replaceMember(target, 'Scroll Field', source))
+  const player = await Player.load(movie)
+  const { the, globals, go } = player.lingo
+  globals.gEvents = list()
+  player.tick()
+  const getEvents = () => globals.gEvents.splice(0).map(event => [...event])
+  assert.deepEqual(getEvents(), [['begin', 461, 1]])
+  // The frame reads 0 between the scores:
+  const saved = the.score
+  go(3)
+  the.score = saved
+  assert.deepEqual(getEvents(), [['end', 461, 0], ['begin', 461, 3]])
+  the.score = player.createObject(symbol('filmLoop')).media
+  assert.deepEqual(getEvents(), [['end', 461, 0]])
+  assert.equal(the.frame, 3)
+})
+
 test('makes members of types in any case', async () => {
   const { player } = await loadPlayer()
   const loop = player.createObject(symbol('filmloop'))
