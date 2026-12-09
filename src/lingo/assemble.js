@@ -108,8 +108,8 @@ class HandlerAssembler {
     }
   }
 
-  // Arguments take one byte below 32, as numbers in steps of 8 did, and in
-  // MX 2004 below 256:
+  // Arguments take one byte below 32, as numbers in steps of 8 did, and from
+  // 8.5.1 below 256:
   emit(name, argument = null, size = null) {
     this.instructions.push({
       name,
@@ -127,24 +127,24 @@ class HandlerAssembler {
   }
 
   getSize(number) {
-    return number < (this.context.compilerVersion >= 10 ? 256 : 32) ? 1 : 2
+    return number < (this.context.compilerVersion >= 8.51 ? 256 : 32) ? 1 : 2
   }
 
-  // Director 7 pushes integers in two bytes with pushInt8's opcode, 8.5 with
-  // pushInt16's, both keeping larger ones as literals, and MX 2004 in as few
-  // bytes as they need:
+  // Director 7 pushes integers in two bytes with pushInt8's opcode, 8.5.0
+  // with pushInt16's, both keeping larger ones as literals, and 8.5.1 in as
+  // few bytes as they need:
   emitInteger(value) {
     const { compilerVersion } = this.context
     if (value === 0) {
       this.emit('pushZero')
     } else if (
-      compilerVersion < 10 &&
+      compilerVersion < 8.51 &&
       (value < -0x8000 || value >= 0x8000)
     ) {
       this.emitLiteral('integer', value)
     } else if (compilerVersion < 8.5) {
       this.emit('pushInt8', value, 2)
-    } else if (compilerVersion < 10) {
+    } else if (compilerVersion < 8.51) {
       this.emit('pushInt16', value, 2)
     } else if (value >= -0x80 && value < 0x80) {
       this.emit('pushInt8', value, 1)
@@ -234,11 +234,11 @@ class HandlerAssembler {
     return this.context.names[this.getName(name)]
   }
 
-  // Each use of a literal adds one, while MX 2004 shares them:
+  // Each use of a literal adds one, while 8.5.1 shares them:
   emitLiteral(type, value) {
     const { literals, compilerVersion } = this.context
     const index =
-      compilerVersion >= 10
+      compilerVersion >= 8.51
         ? literals.findIndex(
             literal => literal.type === type && literal.value === value
           )
@@ -249,9 +249,9 @@ class HandlerAssembler {
     )
   }
 
-  // MX 2004 pushes floats in place that 32 bits hold exactly:
+  // 8.5.1 pushes floats in place that 32 bits hold exactly:
   emitFloat(value) {
-    if (this.context.compilerVersion >= 10 && Math.fround(value) === value) {
+    if (this.context.compilerVersion >= 8.51 && Math.fround(value) === value) {
       const view = new DataView(new ArrayBuffer(4))
       view.setFloat32(0, value)
       this.emit('pushFloat32', view.getInt32(0), 4)
@@ -288,7 +288,7 @@ class HandlerAssembler {
       return ['Prop', this.getName(name)]
     } else if (
       topLevelProperties.includes(word) &&
-      this.context.compilerVersion >= 10
+      this.context.compilerVersion >= 8.51
     ) {
       return ['TopLevelProp', this.getName(name)]
     } else {
@@ -616,7 +616,7 @@ class HandlerAssembler {
       // setProp returns, even as a statement, until MX 2004:
       const args = this.assembleIndexArgs(target)
       const isSetProp = args > 2 || target.type === 'Chunk'
-      const hasResult = isSetProp && this.context.compilerVersion < 10
+      const hasResult = isSetProp && this.context.compilerVersion < 8.51
       this.assembleExpression(value)
       this.emit(hasResult ? 'pushArgList' : 'pushArgListNoRet', args + 1)
       this.emit('objCall', this.getName(isSetProp ? 'setProp' : 'setAt'))
@@ -868,7 +868,7 @@ class HandlerAssembler {
       this.assembleOwner(node, false)
     } else if (
       node.type === 'Property' &&
-      this.context.compilerVersion >= 10 &&
+      this.context.compilerVersion >= 8.51 &&
       !(node.name.toLowerCase() === 'count' && node.object.type === 'Property')
     ) {
       this.assembleObject(node.object)
@@ -1070,10 +1070,10 @@ const eventVectorPositions = {
 
 // From 8.5, handlers record how deep their stack goes, counted along the
 // bytecode. Argument lists stay on the stack under their count, which calls
-// and lists take with them. 8.5 counts nothing taken by method calls, `set`
-// and `pop`, which MX 2004 corrects:
+// and lists take with them. 8.5.0 counts nothing taken by method calls, `set`
+// and `pop`, which 8.5.1 corrects:
 function getStackHeight(instructions, compilerVersion) {
-  const isCorrected = compilerVersion >= 10
+  const isCorrected = compilerVersion >= 8.51
   const argLists = []
   let depth = 0
   let height = 0

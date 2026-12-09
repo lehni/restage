@@ -293,18 +293,19 @@ function readScript(payload, names, directorVersion) {
   }
 }
 
-// Directors 7 and 8 compile alike, 8.5 pushes integers in two bytes with
-// an opcode of their own, and MX 2004 gives arguments the bytes they need,
-// pushing floats in place. Movies keep scripts as the Director that last
-// compiled them wrote them, so scripts of one movie may tell different ones:
+// Directors 7 and 8 compile alike, 8.5.0 pushes integers in two bytes with
+// an opcode of their own, and 8.5.1 gives arguments the bytes they need,
+// pushing floats in place, as MX 2004 does. 8.51 stands for 8.5.1. Movies
+// keep scripts as the Director that last compiled them wrote them, so
+// scripts of one movie may tell different ones:
 function getCompilerVersion(handlers, directorVersion) {
   const isRecent = directorVersion >= 1700
-  // Before MX 2004, only `repeat with … in` pushes its step of 1 in 1 byte:
+  // Before 8.5.1, only `repeat with … in` pushes its step of 1 in 1 byte:
   const isRepeatInStep = (instructions, index) => (
     instructions[index - 1]?.name === 'extCall' ||
     instructions[index + 2]?.name === 'endRepeat'
   )
-  const isMx2004 = (
+  const isCompact = (
     isRecent &&
     handlers.some(({ instructions }) =>
       instructions.some(
@@ -320,7 +321,7 @@ function getCompilerVersion(handlers, directorVersion) {
       )
     )
   )
-  return isMx2004 ? 10 : isRecent ? 8.5 : directorVersion >= 1600 ? 8 : 7
+  return isCompact ? 8.51 : isRecent ? 8.5 : directorVersion >= 1600 ? 8 : 7
 }
 
 // Literals are strings, integers kept in place of their offset, and floats

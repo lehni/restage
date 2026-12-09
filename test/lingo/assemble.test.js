@@ -53,7 +53,7 @@ test('recompiles decompiled scripts as Director compiled them', () => {
 
 test('decompiles tells of several statements', () => {
   const source = 'on test\n  tell x\n    a()\n    b()\n  end tell\nend\n'
-  const script = assembleScript(source, { names: [], compilerVersion: 10 })
+  const script = assembleScript(source, { names: [], compilerVersion: 8.51 })
   assert.equal(decompileScript(script), source)
 })
 
@@ -61,7 +61,7 @@ test('calls methods of properties through getChainedProp in MX 2004', () => {
   const getNames = compilerVersion =>
     assembleScript('on test\n  a.b.c()\nend', { names: [], compilerVersion })
       .handlers[0].instructions.map(({ name }) => name)
-  assert.ok(getNames(10).includes('getChainedProp'))
+  assert.ok(getNames(8.51).includes('getChainedProp'))
   assert.ok(!getNames(8.5).includes('getChainedProp'))
 })
 
@@ -71,14 +71,14 @@ test('puts jumps on the line where the statement before them starts', () => {
     'on test\n  if x then\n    y = [1, \\\n      2]\n  else\n    y = 0\n  end if\nend'
   const [{ lineTable }] = assembleScript(source, {
     names: [],
-    compilerVersion: 10
+    compilerVersion: 8.51
   }).handlers
   assert.equal(lineTable[2], 0)
 })
 
 test('counts cast libraries', () => {
   const source = 'on test\n  x = the number of castLibs\nend\n'
-  const script = assembleScript(source, { names: [], compilerVersion: 10 })
+  const script = assembleScript(source, { names: [], compilerVersion: 8.51 })
   assert.equal(decompileScript(script), source)
 })
 
@@ -89,17 +89,17 @@ test('sets the items of properties without a result in MX 2004', () => {
         name.startsWith('pushArgList')
       ).name
   assert.deepEqual(
-    [getArgList(8), getArgList(10)],
+    [getArgList(8), getArgList(8.51)],
     ['pushArgList', 'pushArgListNoRet']
   )
 })
 
-test('counts what properties take from the stack in MX 2004', () => {
+test('counts what properties take from the stack from 8.5.1', () => {
   const source =
     'on test\n  x = the number of members of castLib "a"\n  y = [1, 2]\nend'
   const [{ stackHeight }] = assembleScript(source, {
     names: [],
-    compilerVersion: 10
+    compilerVersion: 8.51
   }).handlers
   assert.equal(stackHeight, 3)
 })
@@ -109,7 +109,7 @@ test('counts the subject of a case after returns from inside it', () => {
     'on test\n  case x of\n    1: return 1\n  end case\n  y = [1, 2, 3]\nend'
   const [{ stackHeight }] = assembleScript(source, {
     names: [],
-    compilerVersion: 10
+    compilerVersion: 8.51
   }).handlers
   assert.equal(stackHeight, 4)
 })
@@ -199,7 +199,7 @@ test('places event handlers in the handler vector', () => {
     .join('\n')
   const { handlers } = assembleScript(source, {
     names: [],
-    compilerVersion: 10
+    compilerVersion: 8.51
   })
   assert.deepEqual(
     handlers.map(({ vectorPosition }) => vectorPosition),
@@ -207,11 +207,11 @@ test('places event handlers in the handler vector', () => {
   )
 })
 
-// MX 2004 shares literals, but now and then stores one again that it already
-// has, in a way its source doesn't decide. We always share them, so we
-// compare with its scripts with their literals shared:
+// From 8.5.1 Director shares literals, but MX 2004 now and then stores one
+// again that it already has, in a way its source doesn't decide. We always
+// share them, so we compare with its scripts with their literals shared:
 function shareLiterals(script) {
-  if (script.compilerVersion >= 10) {
+  if (script.compilerVersion >= 8.51) {
     const literals = []
     const indexes = script.literals.map(literal => {
       const index = literals.findIndex(
@@ -233,7 +233,7 @@ function shareLiterals(script) {
   }
 }
 
-function getInstructionNames(source, compilerVersion = 10) {
+function getInstructionNames(source, compilerVersion = 8.51) {
   return assembleScript(source, { names: [], compilerVersion })
     .handlers[0].instructions.map(({ name }) => name)
 }
