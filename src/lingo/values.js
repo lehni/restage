@@ -482,41 +482,80 @@ export class LingoImage {
     )
     const [left, top, right, bottom] = this.getPixelRect(destRect)
     const { rgba, width } = this
+    // Blend a pixel in, leaving out white with background transparent ink:
+    const drawPixel = (x, y, red, green, blue, alpha) => {
+      const isWhite = red === 255 && green === 255 && blue === 255
+      if (alpha && !(isTransparent && isWhite)) {
+        const target = (y * width + x) * 4
+        rgba[target] = blend(red, rgba[target], alpha)
+        rgba[target + 1] = blend(green, rgba[target + 1], alpha)
+        rgba[target + 2] = blend(blue, rgba[target + 2], alpha)
+      }
+    }
     // Movies copy whole stages every frame, so allocate nothing per pixel and
-    // loop by index, which Safari runs several times faster:
-    for (let y = top; y < bottom; y++) {
-      const samplesY = rows[y - destTop]
-      for (let x = left; x < right; x++) {
-        const samplesX = columns[x - destLeft]
-        let red = 0
-        let green = 0
-        let blue = 0
-        let alpha = 0
-        let total = 0
-        for (let j = 0; j < samplesY.length; j++) {
-          const [sourceY, weightY] = samplesY[j]
-          for (let i = 0; i < samplesX.length; i++) {
-            const [sourceX, weightX] = samplesX[i]
-            const offset = (sourceY * source.width + sourceX) * 4
-            const weight = weightX * weightY
-            red += source.rgba[offset] * weight
-            green += source.rgba[offset + 1] * weight
-            blue += source.rgba[offset + 2] * weight
-            alpha += source.rgba[offset + 3] * weight
-            total += weight
+    // loop by index, which Safari runs several times faster. Copies that take
+    // at most one source pixel for each pixel read it directly, as a single
+    // sample's weight divides out again:
+    const isNearest = (
+      columns.every(samples => samples.length <= 1) &&
+      rows.every(samples => samples.length <= 1)
+    )
+    if (isNearest) {
+      const getIndices = samples =>
+        Int32Array.from(samples, ([sample]) => sample?.[0] ?? -1)
+      const sourceXs = getIndices(columns)
+      const sourceYs = getIndices(rows)
+      for (let y = top; y < bottom; y++) {
+        const sourceY = sourceYs[y - destTop]
+        if (sourceY >= 0) {
+          for (let x = left; x < right; x++) {
+            const sourceX = sourceXs[x - destLeft]
+            if (sourceX >= 0) {
+              const offset = (sourceY * source.width + sourceX) * 4
+              drawPixel(
+                x,
+                y,
+                source.rgba[offset],
+                source.rgba[offset + 1],
+                source.rgba[offset + 2],
+                source.rgba[offset + 3]
+              )
+            }
           }
         }
-        if (total) {
-          red = Math.round(red / total)
-          green = Math.round(green / total)
-          blue = Math.round(blue / total)
-          alpha = Math.round(alpha / total)
-          const isWhite = red === 255 && green === 255 && blue === 255
-          if (alpha && !(isTransparent && isWhite)) {
-            const target = (y * width + x) * 4
-            rgba[target] = blend(red, rgba[target], alpha)
-            rgba[target + 1] = blend(green, rgba[target + 1], alpha)
-            rgba[target + 2] = blend(blue, rgba[target + 2], alpha)
+      }
+    } else {
+      for (let y = top; y < bottom; y++) {
+        const samplesY = rows[y - destTop]
+        for (let x = left; x < right; x++) {
+          const samplesX = columns[x - destLeft]
+          let red = 0
+          let green = 0
+          let blue = 0
+          let alpha = 0
+          let total = 0
+          for (let j = 0; j < samplesY.length; j++) {
+            const [sourceY, weightY] = samplesY[j]
+            for (let i = 0; i < samplesX.length; i++) {
+              const [sourceX, weightX] = samplesX[i]
+              const offset = (sourceY * source.width + sourceX) * 4
+              const weight = weightX * weightY
+              red += source.rgba[offset] * weight
+              green += source.rgba[offset + 1] * weight
+              blue += source.rgba[offset + 2] * weight
+              alpha += source.rgba[offset + 3] * weight
+              total += weight
+            }
+          }
+          if (total) {
+            drawPixel(
+              x,
+              y,
+              Math.round(red / total),
+              Math.round(green / total),
+              Math.round(blue / total),
+              Math.round(alpha / total)
+            )
           }
         }
       }
