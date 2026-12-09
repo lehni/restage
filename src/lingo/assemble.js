@@ -321,8 +321,8 @@ class HandlerAssembler {
         this.assembleCall(statement.expression, true)
         break
       case 'Return':
-        // From Director 8, returns from inside a case drop its subject first:
-        if (this.stackDepth && this.context.compilerVersion >= 8) {
+        // Returns from inside a case drop its subject first, as exits do:
+        if (this.stackDepth) {
           this.emitExitPop()
         }
         if (statement.value) {
@@ -378,6 +378,8 @@ class HandlerAssembler {
         this.isInTell = true
         this.assembleBlock(statement.body)
         this.isInTell = isInTell
+        // The end of a block belongs to `end tell`:
+        this.line = statement.endLine ?? this.line
         this.emit('endTell')
         break
       }
@@ -1077,7 +1079,7 @@ function getStackHeight(instructions, compilerVersion) {
   let height = 0
   // Variable references take the member's number and cast for fields:
   const getReferenceSize = kind => (kind === 6 ? 2 : 1)
-  // `get` finds the property's id in the instruction before it:
+  // `get` and `set` find the property's id in the instruction before them:
   let previous = null
   for (const instruction of instructions) {
     const { name, argument, isExit } = instruction
@@ -1096,7 +1098,9 @@ function getStackHeight(instructions, compilerVersion) {
       const { count, hasResult } = argLists.pop()
       depth += (hasResult ? 1 : 0) - count - 1
     } else if (name === 'set') {
-      depth -= isCorrected ? 2 : 0
+      depth -= isCorrected
+        ? 2 + getPropertyArgs(argument, previous.argument)
+        : 0
     } else if (name === 'pop') {
       depth -= isCorrected && !isExit ? argument : 0
     } else if (name === 'pushChunkVarRef') {

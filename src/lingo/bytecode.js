@@ -293,11 +293,10 @@ function readScript(payload, names, directorVersion) {
   }
 }
 
-// Director 8 drops a case's subject before returning from it, 8.5 pushes
-// integers in two bytes with an opcode of their own, and MX 2004 gives
-// arguments the bytes they need, pushing floats in place. Movies keep
-// scripts as the Director that last compiled them wrote them, so scripts of
-// one movie may tell different ones:
+// Directors 7 and 8 compile alike, 8.5 pushes integers in two bytes with
+// an opcode of their own, and MX 2004 gives arguments the bytes they need,
+// pushing floats in place. Movies keep scripts as the Director that last
+// compiled them wrote them, so scripts of one movie may tell different ones:
 function getCompilerVersion(handlers, directorVersion) {
   const isRecent = directorVersion >= 1700
   // Before MX 2004, only `repeat with … in` pushes its step of 1 in 1 byte:

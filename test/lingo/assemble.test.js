@@ -4,11 +4,14 @@ import { Movie } from '../../src/Movie.js'
 import { readCompiledScripts, writeScript } from '../../src/lingo/bytecode.js'
 import { assembleScript } from '../../src/lingo/assemble.js'
 import { decompileScript } from '../../src/lingo/decompile.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie } from '../helpers/movies.js'
 
-test('compiles every corpus script to the bytes Director wrote', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+// The same scripts, compiled by Director 7, 8, 8.5 and MX 2004:
+const movies = ['scripts-7', 'scripts-8', 'scripts', 'scripts-mx']
+
+test('compiles scripts to the bytes Director wrote', () => {
+  for (const key of movies) {
+    const movie = new Movie(readTestMovie(key))
     for (const [member, compiled] of readCompiledScripts(movie)) {
       const { header, names, compilerVersion } = compiled
       const script = assembleScript(member.source, {
@@ -25,8 +28,8 @@ test('compiles every corpus script to the bytes Director wrote', () => {
 })
 
 test('recompiles decompiled scripts as Director compiled them', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+  for (const key of movies) {
+    const movie = new Movie(readTestMovie(key))
     for (const [member, compiled] of readCompiledScripts(movie)) {
       const { header, names, compilerVersion } = compiled
       const script = assembleScript(decompileScript(compiled), {
