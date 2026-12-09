@@ -16,7 +16,6 @@ import {
   string,
   symbol
 } from '../src/lingo/values.js'
-import { readMovie } from './corpus.js'
 import { loadForm, readTestMovie } from './helpers/movies.js'
 import { decodeGif } from './helpers/gif.js'
 
@@ -268,14 +267,12 @@ test('takes the stage as the active window', async () => {
 })
 
 test('finds members by name in a cast library, or member -1', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('casts')))
   const { member, castLib } = player.lingo
-  const { name, castLib: number } = player.movie.members.find(
-    member => member.name && member.castLib === 1
-  )
-  assert.equal(member(name).castLibNum, number)
-  assert.equal(member(name, 'items').number, -1)
-  assert.equal(member(name, castLib('items')).number, -1)
+  assert.equal(member('inside').castLibNum, 1)
+  assert.equal(member('item', 'items').castLibNum, 2)
+  assert.equal(member('inside', 'items').number, -1)
+  assert.equal(member('inside', castLib('items')).number, -1)
   assert.equal(member('nope').number, -1)
   // Cast library numbers are not checked, as Lingo writes member(0, 0) for
   // no member:

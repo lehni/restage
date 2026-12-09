@@ -97,7 +97,9 @@ holds no other path, along with the files the generator imports, as `player.ls`
 imports `sound1.wav`, `sound2.wav` and `rectangle.swf`, and with the fonts it
 records installed, as `player.ls` records Open Sans. Open `host.dir` in
 Director 8.5 and play it: it saves the result as `movie.dir` in that folder, to
-be copied back as `<name>.dir`.
+be copied back as `<name>.dir`. `casts.ls` runs in `casts-host.dir` instead:
+`host.dir` with a second internal cast named `items`, added with File > New >
+Cast.
 
 ## License
 
