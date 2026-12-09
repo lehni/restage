@@ -40,9 +40,10 @@ const builtInPalettes = {
       '99d4ff99d499ffff99f0f0f0a6c8f0c0dcc0c0c0c0008080800080000080808000' +
       '008000800000000000'
     ),
+    // Measured in Director 8.5, whose half levels are 127 and 191:
     16: parseHex(
-      'ffffff00ffffff00ff0000ffffff0000ff00ff0000808080a0a0a4008080800080' +
-      '000080808000008000800000000000'
+      'ffffff00ffffff00ff0000ffffff0000ff00ff00007f7f7fc0c0c000bfbfbf00bf' +
+      '0000bfbfbf0000bf00bf0000000000'
     )
   }
 }
