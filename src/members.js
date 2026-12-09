@@ -158,11 +158,13 @@ const decoders = {
       rowBytes: view.getUint16(0) & 0x7fff,
       width,
       height,
-      // Bit 0x20 of byte 22 centres the registration point, whatever is stored:
+      // Byte 22 has flags: 0x20 centres the registration point, whatever is
+      // stored, 0x10 draws the alpha channel (`useAlpha`):
       regPoint:
         spec[22] & 0x20
           ? [Math.floor(width / 2), Math.floor(height / 2)]
           : [view.getInt16(20), view.getInt16(18)],
+      useAlpha: !!(spec[22] & 0x10),
       depth: spec.length > 23 ? spec[23] : 1,
       palette:
         spec.length >= 28

@@ -89,9 +89,8 @@ function decodePixels(movie, member, rgba) {
       }
     }
   }
-  // Director ignores alpha channels that are all transparent, as the
-  // playground's library colour has:
-  if (depth === 32 && rgba.every((value, index) => index % 4 < 3 || !value)) {
+  // Director only draws the alpha channels of members that use them:
+  if (depth === 32 && !member.useAlpha) {
     for (let i = 3; i < rgba.length; i += 4) {
       rgba[i] = 255
     }

@@ -127,13 +127,29 @@ test('reads alpha channels with their rows padded to even widths', () => {
   assert.equal(rgba[(4 * 535 + 0) * 4 + 3], 127)
 })
 
-test('draws 32-bit bitmaps whose alpha is all transparent opaque', () => {
-  // The library's pale blue, which Shockwave saved without its alpha:
+test('draws 32-bit bitmaps opaque unless they use their alpha', () => {
+  // The library's pale blue doesn't use its alpha, which is all transparent:
   const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
   const member = movie.members.find(
     ({ name }) => name === 'library background color'
   )
+  assert.equal(member.useAlpha, false)
   assert.deepEqual([...decodeBitmap(movie, member).rgba], [124, 194, 233, 255])
+  // Rubik Maker's slider knob has every other row transparent in its alpha,
+  // and draws white in Director 8.5:
+  const rubik = new Movie(readMovie('rubik'))
+  const knob = rubik.members.find(({ name }) => name === 'slider knob')
+  assert.equal(knob.useAlpha, false)
+  const { rgba } = decodeBitmap(rubik, knob)
+  assert.deepEqual(
+    [...rgba.slice((3 * 9 + 3) * 4, (3 * 9 + 4) * 4)],
+    [255, 255, 255, 255]
+  )
+  // The playground's masks use theirs:
+  assert.equal(
+    playground.members.find(({ name }) => name === 'mask top').useAlpha,
+    true
+  )
 })
 
 test('png round trip', async () => {
