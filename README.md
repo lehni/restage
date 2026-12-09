@@ -93,8 +93,10 @@ without them.
 `<name>.ls` has an `on generate` handler that creates the members and records
 the score. To make `<name>.dir` again, copy `host.dir` and `<name>.ls`, renamed
 to `generate.ls`, into a folder on the Windows machine, so the movie's file info
-holds no other path. Open `host.dir` in Director 8.5 and play it: it saves the
-result as `movie.dir` in that folder, to be copied back as `<name>.dir`.
+holds no other path, along with the files the generator imports, as `player.ls`
+imports `sound1.wav`, `sound2.wav` and `rectangle.swf`. Open `host.dir` in
+Director 8.5 and play it: it saves the result as `movie.dir` in that folder, to
+be copied back as `<name>.dir`.
 
 ## License
 

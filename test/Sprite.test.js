@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
@@ -12,12 +11,11 @@ import {
   rgb,
   symbol
 } from '../src/lingo/values.js'
-import { replaceMember } from '../src/editMovie.js'
-import { feverMouse, readMovie } from './corpus.js'
-import { rectangleSwf } from './helpers/swf.js'
+import { readMovie } from './corpus.js'
+import { loadForm, readTestMovie } from './helpers/movies.js'
 
 test('rounds locZ to whole layers', () => {
-  const player = new Player(new Movie(readMovie('legoEps')))
+  const player = new Player(new Movie(readTestMovie('player')))
   const sprite = player.getSprite(5)
   sprite.locZ = float(-1234.56)
   assert.equal(sprite.locZ, -1235)
@@ -26,7 +24,7 @@ test('rounds locZ to whole layers', () => {
 })
 
 test('has a sprite 0, as Lingo asks for it when there is no sprite', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const sprite = player.lingo.sprite(0)
   assert.equal(sprite.spriteNum, 0)
   assert.equal(sprite.member, player.lingo.member(0))
@@ -34,7 +32,7 @@ test('has a sprite 0, as Lingo asks for it when there is no sprite', async () =>
 })
 
 test(`tells its ilk and its member's`, async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const { ilk, member, sprite } = player.lingo
   assert.equal(ilk(sprite(5)), symbol('sprite'))
@@ -43,7 +41,7 @@ test(`tells its ilk and its member's`, async () => {
 })
 
 test('calls a handler on all behaviours that have it', () => {
-  const player = new Player(new Movie(readMovie('legoEps')))
+  const player = new Player(new Movie(readTestMovie('player')))
   const sprite = player.getSprite(5)
   const calls = []
   // As Vectorama's windows share their behaviour with their own:
@@ -65,19 +63,19 @@ test('calls a handler on all behaviours that have it', () => {
 })
 
 test('takes members by their number or name, as Director 4 did', () => {
-  const player = new Player(new Movie(readMovie('autobahn')))
-  const sprite = player.getSprite(3)
+  const player = new Player(new Movie(readTestMovie('player')))
+  const sprite = player.getSprite(14)
   sprite.member = 10
   assert.equal(sprite.member.number, 10)
   assert.ok(sprite.member.width > 0)
-  sprite.member = 'shot'
-  assert.equal(sprite.member.name, 'shot')
+  sprite.member = 'box'
+  assert.equal(sprite.member.name, 'box')
 })
 
 test('skews sprites from Lingo', () => {
-  const player = new Player(new Movie(readMovie('autobahn')))
-  const sprite = player.getSprite(3)
-  sprite.member = 10
+  const player = new Player(new Movie(readTestMovie('player')))
+  const sprite = player.getSprite(14)
+  sprite.member = 'box'
   const { rect } = sprite
   sprite.skew = 180
   // Upside down around its registration point, in the same rect:
@@ -88,7 +86,7 @@ test('skews sprites from Lingo', () => {
 })
 
 test('keeps rotation and blend as numbers', () => {
-  const player = new Player(new Movie(readMovie('legoEps')))
+  const player = new Player(new Movie(readTestMovie('player')))
   const sprite = player.getSprite(5)
   sprite.rotation = float(30.5)
   sprite.blend = float(50)
@@ -97,7 +95,7 @@ test('keeps rotation and blend as numbers', () => {
 })
 
 test('sizes sprites', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const sprite = Object.values(player.sprites).find(
     sprite => sprite.getMemberData()?.type === 'shape'
@@ -112,7 +110,7 @@ test('sizes sprites', async () => {
 })
 
 test('hits bitmaps with background transparent ink on their whole box', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const sprite = Object.values(player.sprites).find(
     sprite => sprite.getMemberData()?.type === 'bitmap'
@@ -134,15 +132,12 @@ test('hits bitmaps with background transparent ink on their whole box', async ()
 })
 
 test('hits Flash sprites on their shapes', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(
-    await replaceMember(target, 'am black 1', rectangleSwf)
-  )
+  // Sprite 7 shows the Flash rectangle:
+  const movie = new Movie(readTestMovie('player'))
   const player = await Player.load(movie)
   player.tick()
-  const sprite = player.getSprite(5)
-  const member = movie.members.find(member => member.name === 'am black 1')
-  sprite.setMemberData(member)
+  const sprite = player.getSprite(7)
+  const member = movie.members.find(member => member.name === 'rectangle')
   sprite.loc = point(100, 100)
   sprite.ink = 8
   sprite.visible = true
@@ -167,15 +162,12 @@ test('hits Flash sprites on their shapes', async () => {
 })
 
 test('bounds rotated sprites in their rect', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(
-    await replaceMember(target, 'am black 1', rectangleSwf)
-  )
+  // Sprite 7 shows the Flash rectangle:
+  const movie = new Movie(readTestMovie('player'))
   const player = await Player.load(movie)
   player.tick()
-  const sprite = player.getSprite(5)
-  const member = movie.members.find(member => member.name === 'am black 1')
-  sprite.setMemberData(member)
+  const sprite = player.getSprite(7)
+  const member = movie.members.find(member => member.name === 'rectangle')
   sprite.loc = point(100, 100)
   sprite.rotation = 90
   const [regX, regY] = member.regPoint
@@ -188,42 +180,20 @@ test('bounds rotated sprites in their rect', async () => {
 })
 
 test('tells whether the mouse is over a button of its Flash movie', async () => {
-  const drawSwf = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'draw window'
-  ).swf
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'am black 1', drawSwf))
-  const player = await Player.load(movie)
-  player.tick()
-  const sprite = player.getSprite(5)
-  sprite.setMemberData(
-    movie.members.find(member => member.name === 'am black 1')
-  )
-  sprite.loc = point(200, 200)
-  sprite.visible = true
-  // Stage points of the window's title and of its pen button, in its pixels:
+  const { player, sprite } = await loadForm()
+  // Stage points next to the form's red button and on it, in its pixels:
   const { left, top, width, height } = sprite.rect
   const [, , movieWidth, movieHeight] = sprite.getFlash().movie.rect
   const getLoc = (x, y) =>
     point(left + x * width / movieWidth, top + y * height / movieHeight)
-  player.mouseMove(getLoc(30, 8))
+  player.mouseMove(getLoc(50, 5))
   assert.equal(sprite.mouseOverButton, false)
-  player.mouseMove(getLoc(18, 30))
+  player.mouseMove(getLoc(20, 30))
   assert.equal(sprite.mouseOverButton, true)
 })
 
 test('drives Flash sprites from Lingo', async () => {
-  const consoleSwf = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'console'
-  ).swf
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
-  const player = await Player.load(movie)
-  player.tick()
-  const sprite = player.getSprite(5)
-  sprite.setMemberData(
-    movie.members.find(member => member.name === 'am black 1')
-  )
+  const { sprite } = await loadForm()
   sprite.setVariable('text', 42)
   sprite.goToFrame(3)
   sprite.stop()
@@ -237,17 +207,7 @@ test('drives Flash sprites from Lingo', async () => {
 })
 
 test('reaches Flash variables directly, as Director MX 2004 does', async () => {
-  const consoleSwf = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'console'
-  ).swf
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
-  const player = await Player.load(movie)
-  player.tick()
-  const sprite = player.getSprite(5)
-  sprite.setMemberData(
-    movie.members.find(member => member.name === 'am black 1')
-  )
+  const { sprite } = await loadForm()
   sprite.setVariable('text', 'hello')
   assert.equal(sprite.propDirectAccess, true)
   assert.equal(sprite.text, 'hello')
@@ -260,20 +220,10 @@ test('reaches Flash variables directly, as Director MX 2004 does', async () => {
 })
 
 test('passes text to Flash as Director did on the Mac', async () => {
-  const consoleSwf = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'console'
-  ).swf
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'am black 1', consoleSwf))
-  const player = await Player.load(movie)
-  player.tick()
-  const sprite = player.getSprite(5)
-  sprite.setMemberData(
-    movie.members.find(member => member.name === 'am black 1')
-  )
+  const { sprite } = await loadForm()
   // Flash 5 keeps text in Windows Latin-1, where Director reads the same
-  // bytes as MacRoman, so a typed 'ü' (0xfc) reaches Lingo as '¸', which the
-  // playground converts back, and Lingo's 'ü' (0x9f) shows as 'Ÿ':
+  // bytes as MacRoman, so a typed 'ü' (0xfc) reaches Lingo as '¸', which
+  // Vectorama converts back, and Lingo's 'ü' (0x9f) shows as 'Ÿ':
   const { root } = sprite.getFlash()
   root.setVariable('text', 'ü')
   assert.equal(sprite.getVariable('text'), '¸')
@@ -297,16 +247,16 @@ test('keeps the registration point of scaled Flash members in place', async () =
 })
 
 test('sets the line size of shapes', () => {
-  const player = new Player(new Movie(readMovie('legoEps')))
+  const player = new Player(new Movie(readTestMovie('player')))
   const sprite = player.getSprite(5)
   sprite.lineSize = 1
   assert.equal(sprite.lineSize, 1)
 })
 
 test('draws the image Lingo gives a bitmap member', async () => {
-  const player = await Player.load(new Movie(readMovie('history')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { member, sprite } = player.lingo
-  const preview = member('preview1')
+  const preview = member('box')
   const picture = image(4, 3, 32)
   // The top left pixel is blue:
   picture.rgba.set([0, 0, 255, 255], 0)
@@ -315,7 +265,7 @@ test('draws the image Lingo gives a bitmap member', async () => {
   // New images are centred on the sprite:
   assert.ok(equals(preview.regPoint, point(2, 1)))
   assert.ok(equals(preview.image.getPixel(0, 0), rgb(0, 0, 255)))
-  const spr = sprite(100)
+  const spr = sprite(14)
   spr.member = preview
   assert.deepEqual([...spr.getImage().rgba.subarray(0, 4)], [0, 0, 255, 255])
   // Lingo draws into the image it reads, which is the member's own:
@@ -331,48 +281,46 @@ test('draws the image Lingo gives a bitmap member', async () => {
 })
 
 test('reads and sets the scale modes of members and sprites', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { member, sprite } = player.lingo
-  assert.equal(member('func message').scaleMode, symbol('noScale'))
-  assert.equal(member('draw window').scaleMode, symbol('autoSize'))
-  const mouse = await Player.load(
-    new Movie(new Uint8Array(readFileSync(feverMouse)))
-  )
-  assert.equal(mouse.lingo.member('line').scaleMode, symbol('noScale'))
+  // Measured in Director 8.5, with the scale modes the movie gave them:
+  assert.equal(member('fixed').scaleMode, symbol('noScale'))
+  assert.equal(member('rectangle').scaleMode, symbol('autoSize'))
+  assert.equal(member('line').scaleMode, symbol('noScale'))
   const shape = player.createObject(symbol('vectorShape'))
   assert.equal(shape.scaleMode, symbol('autoSize'))
   shape.scaleMode = symbol('showAll')
   assert.equal(shape.scaleMode, symbol('showAll'))
   // Sprites take their member's, until they get their own:
   const window = sprite(1)
-  window.member = member('draw window')
+  window.member = member('rectangle')
   assert.equal(window.scaleMode, symbol('autoSize'))
   window.scaleMode = symbol('exactFit')
   assert.equal(window.scaleMode, symbol('exactFit'))
-  assert.equal(member('draw window').scaleMode, symbol('autoSize'))
+  assert.equal(member('rectangle').scaleMode, symbol('autoSize'))
 })
 
 test('draws members directly to the stage, as sprites tell', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { member, sprite } = player.lingo
-  assert.equal(member('draw window').directToStage, false)
+  assert.equal(member('rectangle').directToStage, false)
   const shape = player.createObject(symbol('vectorShape'))
   assert.equal(shape.directToStage, false)
   // Sprites take their member's, until they get their own:
   const window = sprite(1)
-  window.member = member('draw window')
-  member('draw window').directToStage = 1
+  window.member = member('rectangle')
+  member('rectangle').directToStage = 1
   assert.equal(window.directToStage, true)
   window.directToStage = 0
   assert.equal(window.directToStage, false)
-  assert.equal(member('draw window').directToStage, true)
+  assert.equal(member('rectangle').directToStage, true)
 })
 
 test('finds sprites under the mouse by channel, even drawn to the stage', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { member, sprite, rollOver } = player.lingo
   for (const channel of [1, 2]) {
-    sprite(channel).member = member('draw window')
+    sprite(channel).member = member('rectangle')
     sprite(channel).rect = rect(0, 0, 200, 200)
   }
   sprite(1).directToStage = 1

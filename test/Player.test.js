@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { Player } from '../src/runtime/Player.js'
-import { replaceMember } from '../src/editMovie.js'
 import { getSpriteBox } from '../src/sprites.js'
 import {
   equals,
@@ -19,12 +17,13 @@ import {
   symbol
 } from '../src/lingo/values.js'
 import { readMovie } from './corpus.js'
+import { loadForm, readTestMovie } from './helpers/movies.js'
 import { decodeGif } from './helpers/gif.js'
 
 // Plain objects with generator methods stand in for compiled behaviours whose
 // handlers pause:
 async function loadPlayer() {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const actor = {
     steps: 0,
@@ -203,17 +202,14 @@ test('skips exitFrame after go', async () => {
 })
 
 test('enters the sprites of the frame it goes to at once', async () => {
-  // The playground connects as it starts, here to a socket that goes nowhere:
-  const player = await Player.load(new Movie(readMovie('playground')), {
-    openSocket: () => ({ send() {}, close() {} })
-  })
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const { globals } = player.lingo
-  assert.equal(globals.gBackgrounds, undefined)
+  assert.equal(globals.gEntered, undefined)
   player.goTo('main')
-  assert.equal(player.frame, 11)
-  // The backgrounds menu keeps its sprite in a global as it begins:
-  assert.equal(globals.gBackgrounds, player.getSprite(172))
+  assert.equal(player.frame, 8)
+  // The sprite that begins there keeps itself in a global:
+  assert.equal(globals.gEntered, player.getSprite(10))
 })
 
 test('takes passed events as unhandled', async () => {
@@ -256,12 +252,12 @@ test('finds members by name in a cast library, or member -1', async () => {
 
 test('colours members and chunks of their text', async () => {
   // As Vectorama's messages mark the selected one:
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo(
-    'member("libraries text").color = rgb(0, 0, 255)\r' +
-    'member("libraries text").line[2].color = rgb(0, 128, 0)'
+    'member("lines").color = rgb(0, 0, 255)\r' +
+    'member("lines").line[2].color = rgb(0, 128, 0)'
   )
-  const { text, runs } = player.lingo.member('libraries text').member
+  const { text, runs } = player.lingo.member('lines').member
   const getColor = position =>
     runs.findLast(run => run.position <= position).color
   const start = text.indexOf('forms')
@@ -269,14 +265,11 @@ test('colours members and chunks of their text', async () => {
     [0, start, start + 4, start + 5].map(getColor),
     [[0, 0, 255], [0, 128, 0], [0, 128, 0], [0, 0, 255]]
   )
-  assert.equal(
-    player.lingo.member('libraries text').color.blue,
-    255
-  )
+  assert.equal(player.lingo.member('lines').color.blue, 255)
 })
 
 test('tells the date and time in the formats of a Mac in the US', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo(
     'global gTimes\r' +
     'gTimes = [the time, the short time, the abbr time, the long time, ' +
@@ -297,36 +290,36 @@ test('tells the date and time in the formats of a Mac in the US', async () => {
 })
 
 test('lets movies emulate a multi-button mouse', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo('the emulateMultiButtonMouse = true')
   assert.equal(player.lingo.the.emulateMultiButtonMouse, true)
 })
 
 test('makes dates apart from telling the date', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo('global gDate\rgDate = date(2006, 3, 31)')
   assert.equal(player.lingo.globals.gDate.year, 2006)
 })
 
 test('names the movie and tells its tempo', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')), {
-    movieName: 'playground.dir'
+  const player = await Player.load(new Movie(readTestMovie('player')), {
+    movieName: 'player.dir'
   })
   const { the } = player.lingo
-  assert.equal(the.movieName, 'playground.dir')
+  assert.equal(the.movieName, 'player.dir')
   // Without a tempo in the score, the movie plays at its own:
-  assert.equal(the.frameTempo, 60)
+  assert.equal(the.frameTempo, 30)
 })
 
 test('tells movies they run on a Mac, not on Windows', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   // Movies tell Windows by its machine type, 256:
   assert.equal(player.lingo.the.machineType, 406)
   assert.equal(player.lingo.the.platform, 'Macintosh,PowerPC')
 })
 
 test('titles the stage', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   assert.equal(player.lingo.the.stage.title, '')
   await player.doLingo('(the activeWindow).title = "Vectorama"')
   assert.equal(player.lingo.the.stage.title, 'Vectorama')
@@ -342,11 +335,8 @@ test('aborts the handlers that call abort', async t => {
 })
 
 test('stops the movie and its handler on halt', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const source = 'global gStopped\ron stopMovie\r  gStopped = 1\rend'
-  const player = await Player.load(
-    new Movie(await replaceMember(target, 'initPieces', source))
-  )
+  // The movie's stopMovie sets gStopped:
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo('global gMarks\rgMarks = ["a"]\rhalt\rgMarks.add("b")')
   assert.ok(equals(player.lingo.globals.gMarks, list('a')))
   assert.equal(player.lingo.globals.gStopped, 1)
@@ -371,7 +361,7 @@ test('aborts net operations by their id and their URL', async () => {
   await new Promise(resolve => server.listen(0, resolve))
   const url = `http://localhost:${server.address().port}/`
   try {
-    const player = await Player.load(new Movie(readMovie('legoEps')))
+    const player = await Player.load(new Movie(readTestMovie('player')))
     const { getNetText, netAbort, netDone, netError } = player.lingo
     const id = getNetText(url)
     netAbort(id)
@@ -392,17 +382,17 @@ test('aborts net operations by their id and their URL', async () => {
 
 test('colours the background of text members', async () => {
   // As Vectorama's user bar marks the user under the mouse:
-  const player = await Player.load(new Movie(readMovie('playground')))
-  await player.doLingo('member("libraries text").bgColor = rgb(0, 255, 0)')
-  const text = player.lingo.member('libraries text')
+  const player = await Player.load(new Movie(readTestMovie('player')))
+  await player.doLingo('member("lines").bgColor = rgb(0, 255, 0)')
+  const text = player.lingo.member('lines')
   assert.deepEqual(text.member.bgColor, [0, 255, 0])
   assert.equal(text.bgColor.green, 255)
 })
 
 test('tells where characters of text members are', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { member, charPosToLoc } = player.lingo
-  const text = member('libraries text')
+  const text = member('lines')
   const loc = text.charPosToLoc(8)
   assert.ok(loc.locV > charPosToLoc(text, 1).locV)
   assert.deepEqual(charPosToLoc(text, 8), loc)
@@ -417,12 +407,12 @@ test('finds members made at run time by name', async () => {
 })
 
 test('calls the properties of the as functions', async () => {
-  const player = await Player.load(new Movie(readMovie('fever')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { lingo } = player
-  // The stage's window on the screen:
+  // The stage's window on the screen, where the movie was saved:
   assert.deepEqual(
     [lingo.stageLeft(), lingo.stageTop(), lingo.stageRight()],
-    [192, 144, 832]
+    [89, 50, 409]
   )
   assert.equal(lingo.stageBottom(), lingo.the.stageBottom)
   assert.equal(lingo.mouseDown(), false)
@@ -436,7 +426,7 @@ test('calls the properties of the as functions', async () => {
 test('prints script objects as offspring of their script', async () => {
   // Scripts find their objects among the actors by their script. The movie's
   // last parent script only keeps what it's given:
-  const movie = new Movie(readMovie('autobahn'))
+  const movie = new Movie(readTestMovie('player'))
   const { name } = movie.members.findLast(
     member => member.scriptType === 'parent'
   )
@@ -459,7 +449,7 @@ test('makes bitmap members from Lingo', async () => {
 
 test('exports bitmaps as GIFs with DirectXport', async () => {
   const saved = []
-  const player = await Player.load(new Movie(readMovie('playground')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     saveFile: (name, bytes) => saved.push([name, bytes])
   })
   const bitmap = player.createObject(symbol('bitmap'))
@@ -487,10 +477,10 @@ test('swaps the score with film loops', async () => {
   loop.media = the.score
   assert.deepEqual(loop.rect, rect(0, 0, 200, 150))
   // The score's sprites leave with it:
-  assert.equal(player.lingo.sprite(469).scriptInstanceList.count, 1)
+  assert.equal(player.lingo.sprite(8).scriptInstanceList.count, 1)
   the.score = empty
   assert.equal(the.lastFrame, 0)
-  assert.equal(player.lingo.sprite(469).scriptInstanceList.count, 0)
+  assert.equal(player.lingo.sprite(8).scriptInstanceList.count, 0)
   the.score = loop.media
   assert.equal(the.lastFrame, 10)
   player.lingo.go(5)
@@ -498,31 +488,20 @@ test('swaps the score with film loops', async () => {
 })
 
 test('ends and begins the sprites of replaced scores at once', async () => {
-  // Scroll Field is the behaviour of sprite 461:
-  const source = [
-    'global gEvents',
-    'on beginSprite me',
-    '  add gEvents, ["begin", me.spriteNum, the frame]',
-    'end',
-    'on endSprite me',
-    '  add gEvents, ["end", me.spriteNum, the frame]',
-    'end'
-  ].join('\n')
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'Scroll Field', source))
-  const player = await Player.load(movie)
+  // The behaviour of sprite 8 adds its events to gEvents:
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { the, globals, go } = player.lingo
   globals.gEvents = list()
   player.tick()
   const getEvents = () => globals.gEvents.splice(0).map(event => [...event])
-  assert.deepEqual(getEvents(), [['begin', 461, 1]])
+  assert.deepEqual(getEvents(), [['begin', 8, 1]])
   // The frame reads 0 between the scores:
   const saved = the.score
   go(3)
   the.score = saved
-  assert.deepEqual(getEvents(), [['end', 461, 0], ['begin', 461, 3]])
+  assert.deepEqual(getEvents(), [['end', 8, 0], ['begin', 8, 3]])
   the.score = player.createObject(symbol('filmLoop')).media
-  assert.deepEqual(getEvents(), [['end', 461, 0]])
+  assert.deepEqual(getEvents(), [['end', 8, 0]])
   assert.equal(the.frame, 3)
 })
 
@@ -563,12 +542,12 @@ test('records sprites into the score', async () => {
 test('gives empty sprites the empty member', async () => {
   const { player } = await loadPlayer()
   const { sprite, member } = player.lingo
-  const empty = sprite(1).member
+  const empty = sprite(14).member
   assert.equal(string(empty), '(member 0 of castLib 0)')
   assert.equal(empty.type, symbol('empty'))
   assert.equal(empty.number, 0)
   assert.equal(empty.name, '')
-  assert.equal(sprite(1).castLibNum, 0)
+  assert.equal(sprite(14).castLibNum, 0)
   assert.ok(equals(empty, member(0)))
   assert.equal(string(member('nope')), '(member -1 of castLib 1)')
   assert.equal(string(member(1)), '(member 1 of castLib 1)')
@@ -584,7 +563,7 @@ test('tells the numbers of members', async () => {
 
 test('opens net pages, on the servers of the hosts it maps', async () => {
   const pages = []
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     hosts: { 'www.example.org': 'http://localhost:9/' },
     openPage: (url, target) => pages.push([url, target])
   })
@@ -599,27 +578,27 @@ test('opens net pages, on the servers of the hosts it maps', async () => {
 
 test('plays sounds through their channels, at the sound level', async () => {
   const sounds = []
-  const player = await Player.load(new Movie(readMovie('playground')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     playSound: (channel, sound) => sounds.push([channel, sound.name])
   })
   assert.equal(player.lingo.the.soundLevel, 7)
-  await player.doLingo('sound(1).play(member("sound delete"))')
+  await player.doLingo('sound(1).play(member("sound1"))')
   player.tick()
-  assert.deepEqual(sounds, [[1, 'sound delete']])
+  assert.deepEqual(sounds, [[1, 'sound1']])
 })
 
 test('skips behaviours whose script was deleted', async () => {
-  // Fever's clear button names member 36, which is now a shape:
-  const player = await Player.load(new Movie(readMovie('fever')))
+  // Sprite 9's behaviour was erased, and its slot holds a shape now:
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  assert.equal(player.getSprite(4).scriptInstanceList.length, 0)
+  assert.equal(player.getSprite(9).scriptInstanceList.length, 0)
 })
 
 test('checks checkboxes before their sprites hear the click', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   const click = () => {
-    const { left, top } = player.getSprite(18).rect
+    const { left, top } = player.getSprite(4).rect
     const loc = point(left + 4, top + 4)
     player.mouseMove(loc)
     player.mouseDown(loc)
@@ -631,7 +610,7 @@ test('checks checkboxes before their sprites hear the click', async () => {
     Object.keys(globals).filter(key => globals[key] === true)
   const before = getTrueGlobals()
   click()
-  assert.equal(player.lingo.member('rotate check').hilite, true)
+  assert.equal(player.lingo.member('check').hilite, true)
   assert.equal(getTrueGlobals().length, before.length + 1)
   click()
   assert.deepEqual(getTrueGlobals(), before)
@@ -670,70 +649,70 @@ test('sizes fields as Director 7 did', async () => {
 })
 
 test('tells the member under the mouse', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  player.mouseMove(point(20, 476))
+  player.mouseMove(point(30, 170))
   const { the, mouseV, member } = player.lingo
-  assert.equal(the.mouseMember, member('background list'))
-  assert.equal(mouseV(), 476)
+  assert.equal(the.mouseMember, member('list'))
+  assert.equal(mouseV(), 170)
   player.mouseMove(point(400, 300))
   assert.equal(the.mouseMember, undefined)
 })
 
 test('tells the sprite clicked last', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  player.mouseDown(point(20, 476))
-  player.mouseUp(point(20, 476))
-  assert.equal(player.lingo.the.clickOn, 37)
+  // Only sprites with scripts count, as sprite 1:
+  player.mouseDown(point(40, 40))
+  player.mouseUp(point(40, 40))
+  assert.equal(player.lingo.the.clickOn, 1)
   player.mouseDown(point(400, 300))
   assert.equal(player.lingo.the.clickOn, 0)
 })
 
 test('hilites chunks of fields', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
-  const field = player.lingo.member('background list')
-  field.text = ' none\r kitchen\r office'
-  await player.doLingo('hilite line 2 of field "background list"')
+  const player = await Player.load(new Movie(readTestMovie('player')))
+  const field = player.lingo.member('list')
+  await player.doLingo('hilite line 2 of field "list"')
   assert.deepEqual(field.selection, [6, 14])
-  await player.doLingo('hilite char 1 to 3 of field "background list"')
+  await player.doLingo('hilite char 1 to 3 of field "list"')
   assert.deepEqual(field.selection, [0, 3])
-  await player.doLingo('hilite char the maxInteger of field "background list"')
+  await player.doLingo('hilite char the maxInteger of field "list"')
   assert.equal(field.selection, null)
 })
 
 test('keeps what prepareMovie sets on the sprites of the first frame', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  // The room goes behind all, the tools in front of what is dropped:
-  assert.equal(player.getSprite(40).locZ, -1000)
+  // The movie's prepareMovie moves sprites 20 and 1 back, and hides 20:
+  assert.equal(player.getSprite(20).locZ, -1000)
   assert.equal(player.getSprite(1).locZ, -40)
-  assert.equal(player.getSprite(40).visible, false)
+  assert.equal(player.getSprite(20).visible, false)
 })
 
 test('counts the members of a cast library', async () => {
-  const player = await Player.load(new Movie(readMovie('playDesign')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { the, castLib } = player.lingo
-  assert.equal(the.numberOfMembers(castLib('symbols')), 33)
+  assert.equal(the.numberOfMembers(castLib('Internal')), 21)
 })
 
 test('puppets sprites and sounds as Director 4 did', async () => {
   const sounds = []
-  const player = await Player.load(new Movie(readMovie('playground')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     playSound: (channel, sound) => sounds.push([channel, sound.name])
   })
   await player.doLingo(
-    'puppetSprite 3, TRUE\rpuppetSound 2, member("sound delete")'
+    'puppetSprite 3, TRUE\rpuppetSound 2, member("sound1")'
   )
   assert.equal(player.getSprite(3).puppet, true)
   await player.doLingo('puppetSprite sprite(3), FALSE')
   assert.equal(player.getSprite(3).puppet, false)
   player.tick()
-  assert.deepEqual(sounds, [[2, 'sound delete']])
+  assert.deepEqual(sounds, [[2, 'sound1']])
 })
 
 test('hands released puppets back to the score', async () => {
-  const player = await Player.load(new Movie(readMovie('playground')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
   // Lego Font Creator deletes its bricks this way, from channels the score
   // leaves empty:
@@ -751,10 +730,7 @@ test('hands released puppets back to the score', async () => {
 // Measured in Director 8.5: sprites follow the score through their spans,
 // except for what Lingo set in them, even to the score's own value:
 test('follows the score through spans, keeping what Lingo set', async () => {
-  const movie = new Movie(
-    new Uint8Array(readFileSync(new URL('movies/spans.dir', import.meta.url)))
-  )
-  const player = await Player.load(movie)
+  const player = await Player.load(new Movie(readTestMovie('spans')))
   const frames = []
   for (let frame = 1; frame <= 5; frame++) {
     player.tick()
@@ -807,17 +783,17 @@ test('follows the score through spans, keeping what Lingo set', async () => {
 test('loops sounds and fades their volume', async () => {
   const sounds = []
   const volumes = []
-  const player = await Player.load(new Movie(readMovie('playground')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     playSound: (channel, sound, options) =>
       sounds.push([channel, sound.name, options]),
     setSoundVolume: (channel, volume, duration) =>
       volumes.push([channel, volume, duration])
   })
   await player.doLingo(
-    'sound(1).play([#member: member("sound delete"), #loopCount: 0, #volume: 0])'
+    'sound(1).play([#member: member("sound1"), #loopCount: 0, #volume: 0])'
   )
   player.tick()
-  assert.deepEqual(sounds, [[1, 'sound delete', { loopCount: 0, volume: 0 }]])
+  assert.deepEqual(sounds, [[1, 'sound1', { loopCount: 0, volume: 0 }]])
   assert.equal(player.lingo.sound(1).volume, 0)
   await player.doLingo('fadeTo(sound(1), 200, 10)')
   assert.equal(player.lingo.sound(1).volume, 200)
@@ -826,21 +802,21 @@ test('loops sounds and fades their volume', async () => {
 
 test('plays the last sound a frame gives each channel', async () => {
   const sounds = []
-  const player = await Player.load(new Movie(readMovie('playground')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     playSound: (channel, sound) => sounds.push([channel, sound.name])
   })
   await player.doLingo(
-    'sound(1).play(member("sound login1"))\r' +
-    'sound(1).play(member("sound login2"))'
+    'sound(1).play(member("sound1"))\r' +
+    'sound(1).play(member("sound2"))'
   )
   assert.deepEqual(sounds, [])
   player.tick()
   player.tick()
-  assert.deepEqual(sounds, [[1, 'sound login2']])
+  assert.deepEqual(sounds, [[1, 'sound2']])
 })
 
 test('reads the parameters of the page that embeds it', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     externalParams: { sw1: '1', sw2: '' }
   })
   const { externalParamValue } = player.lingo
@@ -850,19 +826,22 @@ test('reads the parameters of the page that embeds it', async () => {
 })
 
 test('goes to markers relative to the current one', async () => {
-  const player = await Player.load(new Movie(readMovie('autobahn')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { go, marker } = player.lingo
-  go('instructions')
-  assert.deepEqual([marker(-1), marker(0), marker(1)], [48, 55, 60])
-  assert.equal(marker('start'), 60)
+  go('middle')
+  assert.deepEqual([marker(-1), marker(0), marker(1)], [2, 5, 8])
+  assert.equal(marker('main'), 8)
   go(symbol('next'))
-  assert.equal(player.frame, 60)
+  assert.equal(player.frame, 8)
   go(symbol('previous'))
-  assert.equal(player.frame, 55)
+  assert.equal(player.frame, 5)
+  // Measured in Director 8.5: past the last marker, it is also the next one:
+  go(10)
+  assert.deepEqual([marker(-1), marker(0), marker(1)], [5, 8, 8])
 })
 
 test('runs Lingo that comes later, with the globals it declares', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   await player.doLingo('global gAnswer\rgAnswer = 6 * 7')
   assert.equal(player.lingo.globals.gAnswer, 42)
 })
@@ -872,26 +851,9 @@ test('reports Lingo that fails to compile', async () => {
   await player.doLingo('put (')
 })
 
-// A Lego sprite on top of the stage, showing a window of Vectorama's instead:
-async function loadFlashSprite(name) {
-  const { swf } = new Movie(readMovie('playground')).members.find(
-    member => member.name === name
-  )
-  const target = new Movie(readMovie('legoEps'))
-  const movie = new Movie(await replaceMember(target, 'am black 1', swf))
-  const player = await Player.load(movie)
-  player.tick()
-  const sprite = player.getSprite(5)
-  sprite.setMemberData(
-    movie.members.find(member => member.name === 'am black 1')
-  )
-  sprite.locZ = 1000
-  return { player, sprite, flash: sprite.getFlash() }
-}
-
 test('presses buttons in Flash sprites', async () => {
-  // The colour chooser's red swatch:
-  const { player, sprite, flash } = await loadFlashSprite('color chooser')
+  // The form's red button, in its picker clip:
+  const { player, sprite, flash } = await loadForm()
   const {
     width,
     height,
@@ -905,7 +867,7 @@ test('presses buttons in Flash sprites', async () => {
         rectLeft + (x - left) * (rectRight - rectLeft) / width,
         rectTop + (y - top) * (rectBottom - rectTop) / height
       )
-      loc = button?.item.id === 9 ? point(x, y) : null
+      loc = button?.item.id === 2 ? point(x, y) : null
     }
   }
   assert.ok(loc)
@@ -920,7 +882,7 @@ test('presses buttons in Flash sprites', async () => {
 })
 
 test('types into the focused fields of Flash sprites', async () => {
-  const { player, sprite, flash } = await loadFlashSprite('message window')
+  const { player, sprite, flash } = await loadForm()
   // The message field, at (50, 40) in the movie's pixels:
   const {
     width,
@@ -941,7 +903,7 @@ test('types into the focused fields of Flash sprites', async () => {
   // Enter sends the message, and buttons keep their keys from fields:
   await player.keyDown({ key: '\r', keyCode: 36 })
   assert.equal(flash.root.getVariable('message'), 'hi')
-  assert.match(flash.urlRequests[0]?.url ?? '', /gMessageWindow\.send\(\)/)
+  assert.match(flash.urlRequests[0]?.url ?? '', /^lingo:send\(\)$/)
 })
 
 test('edits Director fields at the caret, which clicks place', async () => {
@@ -977,11 +939,9 @@ test('edits Director fields at the caret, which clicks place', async () => {
 })
 
 test('selects the word double-clicked in a Director field', async () => {
-  const movie = new Movie(readMovie('rubik2005'))
-  const player = await Player.load(movie)
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  const sprite = player.getSprite(1)
-  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  const sprite = player.getSprite(12)
   sprite.member.text = 'hello world'
   const { left, top } = sprite.rect
   for (let i = 0; i < 2; i++) {
@@ -992,14 +952,10 @@ test('selects the word double-clicked in a Director field', async () => {
 })
 
 test('moves the focus on with Tab from fields that auto tab', async () => {
-  const movie = new Movie(readMovie('rubik2005'))
-  const player = await Player.load(movie)
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  const [first, second] = [1, 2].map(channel => player.getSprite(channel))
-  first.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
-  second.setMemberData(
-    movie.members.find(({ name }) => name?.startsWith('Monaco'))
-  )
+  // The input field is editable, the second one is made so:
+  const [first, second] = [12, 13].map(channel => player.getSprite(channel))
   second.editable = true
   first.member.text = 'abc'
   second.member.text = 'def'
@@ -1009,27 +965,27 @@ test('moves the focus on with Tab from fields that auto tab', async () => {
   const tab = () => player.keyDown({ key: '\t', keyCode: 48 })
   // Tab goes to the next editable sprite, with the selection it had there,
   // but does nothing in fields that don't auto tab:
-  player.lingo.the.keyboardFocusSprite = 1
+  player.lingo.the.keyboardFocusSprite = 12
   await tab()
-  assert.equal(focus(), 2)
+  assert.equal(focus(), 13)
   assert.deepEqual(second.member.selection, [1, 1])
   await tab()
-  assert.equal(focus(), 2)
+  assert.equal(focus(), 13)
   assert.equal(second.member.text, 'def')
   // From the last one it goes round to the first, selecting all its text, as
   // focusing fields that auto tab does:
   second.member.autoTab = true
   await tab()
-  assert.equal(focus(), 1)
+  assert.equal(focus(), 12)
   assert.deepEqual(first.member.selection, [0, 3])
   first.member.selection = [1, 1]
-  player.lingo.the.keyboardFocusSprite = 2
-  player.lingo.the.keyboardFocusSprite = 1
+  player.lingo.the.keyboardFocusSprite = 13
+  player.lingo.the.keyboardFocusSprite = 12
   assert.deepEqual(first.member.selection, [0, 3])
 })
 
 test('makes fields as Director 8.5 does', async () => {
-  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const member = player.createObject(player.lingo.symbol('field'))
   assert.equal(member.type.name, 'field')
   assert.deepEqual([member.width, member.height], [200, 16])
@@ -1039,7 +995,7 @@ test('makes fields as Director 8.5 does', async () => {
 })
 
 test('makes text members as Director 8.5 does', async () => {
-  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const member = player.createObject(player.lingo.symbol('text'))
   assert.equal(member.type.name, 'text')
   assert.deepEqual([member.width, member.height], [500, 15])
@@ -1050,7 +1006,7 @@ test('makes text members as Director 8.5 does', async () => {
 })
 
 test('reads and sets the fonts of fields and text members', async () => {
-  const player = await Player.load(new Movie(readMovie('rubik2005')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   // Fields give their styles as text, text members as lists of symbols, and
   // keep them when they're set before their text:
   const field = player.createObject(symbol('field'))
@@ -1083,11 +1039,9 @@ test('reads and sets the fonts of fields and text members', async () => {
 })
 
 test('reads and sets the selection of the focused field', async () => {
-  const movie = new Movie(readMovie('rubik2005'))
-  const player = await Player.load(movie)
+  const player = await Player.load(new Movie(readTestMovie('player')))
   player.tick()
-  const sprite = player.getSprite(1)
-  sprite.setMemberData(movie.members.find(({ name }) => name === 'Input Text'))
+  const sprite = player.getSprite(12)
   sprite.member.text = 'hello'
   const { the } = player.lingo
   assert.deepEqual([the.selStart, the.selEnd], [0, 0])
@@ -1098,10 +1052,10 @@ test('reads and sets the selection of the focused field', async () => {
 })
 
 test('sends keys to the buttons of Flash sprites', async () => {
-  // Enter sends the message window's message:
-  const { player, flash } = await loadFlashSprite('message window')
+  // Enter sends the form's message:
+  const { player, flash } = await loadForm()
   player.keyDown({ key: '\r', keyCode: 36 })
-  assert.match(flash.urlRequests[0]?.url ?? '', /gMessageWindow\.send\(\)/)
+  assert.match(flash.urlRequests[0]?.url ?? '', /^lingo:send\(\)$/)
 })
 
 test('gets and posts text, with properties as form fields', async () => {
@@ -1116,7 +1070,7 @@ test('gets and posts text, with properties as form fields', async () => {
   await new Promise(resolve => server.listen(0, resolve))
   const url = `http://localhost:${server.address().port}/servlet`
   try {
-    const player = await Player.load(new Movie(readMovie('legoEps')))
+    const player = await Player.load(new Movie(readTestMovie('player')))
     const { getNetText, postNetText, netDone, netTextResult } = player.lingo
     // Director 8.5 encodes the pluses that Lingo writes for spaces itself,
     // and gives the text with returns at the ends of its lines:
@@ -1139,7 +1093,7 @@ test('gets and posts text, with properties as form fields', async () => {
 })
 
 test('calls handlers on objects that have them', async () => {
-  const player = await Player.load(new Movie(readMovie('legoEps')))
+  const player = await Player.load(new Movie(readTestMovie('player')))
   const { call } = player.lingo
   const results = []
   const connection = { done: (...args) => results.push(args) }
@@ -1156,7 +1110,7 @@ test('draws the stage into an image when Lingo reads it', async () => {
     height: 2,
     rgba: new Uint8ClampedArray(Array(4).fill([255, 0, 0, 255]).flat())
   })
-  const player = await Player.load(new Movie(readMovie('legoEps')), {
+  const player = await Player.load(new Movie(readTestMovie('player')), {
     captureStage
   })
   const { the } = player.lingo

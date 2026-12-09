@@ -10,6 +10,7 @@ import {
   readMovie,
   rubik3d2
 } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 const movies = {}
 
@@ -32,9 +33,7 @@ function countXtraNames(movie) {
 }
 
 test('reads the movies Director 8.5 made for the tests', () => {
-  const movie = new Movie(
-    new Uint8Array(readFileSync(new URL('movies/basic.dir', import.meta.url)))
-  )
+  const movie = new Movie(readTestMovie('basic'))
   assert.deepEqual(
     movie.members.map(({ slot, type, name, xtraName, scriptType }) => [
       slot,
