@@ -183,6 +183,33 @@ export function writeNames(payload, names) {
   return result
 }
 
+// The resource indices of the compiled scripts a script context lists, whose
+// unused entries hold -1:
+export function getContextScripts(context) {
+  const view = getView(context)
+  const start = view.getUint16(16)
+  return Array.from(
+    { length: view.getUint32(8) },
+    (_, i) => view.getInt32(start + i * 12 + 4)
+  ).filter(index => index >= 0)
+}
+
+// Write a script context without scripts, as Director writes those of empty
+// casts: no scripts at 36, and one unused entry, which starts the chain of
+// free ones at 40 and ends it:
+export function writeEmptyContext(context) {
+  const start = getView(context).getUint16(16)
+  const result = new Uint8Array(start + 12)
+  const view = getView(result)
+  result.set(context.subarray(0, start))
+  view.setUint32(8, 1)
+  view.setUint32(12, 1)
+  view.setUint16(36, 0)
+  view.setUint16(40, 0)
+  result.set([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0xff, 0xff], start)
+  return result
+}
+
 function getScriptContext(container, castLib) {
   const { id } = container.casts[castLib - 1]
   const context = container

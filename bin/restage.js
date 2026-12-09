@@ -7,6 +7,7 @@ import { Movie } from '../src/Movie.js'
 import {
   addMember,
   copyMembers,
+  emptyMovie,
   publishMovie,
   replaceMember
 } from '../src/editMovie.js'
@@ -31,6 +32,12 @@ if (command === 'export' && file) {
   const readMovie = path => new Movie(new Uint8Array(readFileSync(path)))
   writeFileSync(out, await copyMembers(readMovie(file), readMovie(from), names))
   console.log(`Copied ${names.length} members from ${from} into ${out}`)
+} else if (command === 'empty' && options.length === 1) {
+  // Write the movie without its members, score and file info, as a shell:
+  const [out] = options
+  const movie = new Movie(new Uint8Array(readFileSync(file)))
+  writeFileSync(out, emptyMovie(movie))
+  console.log(`Emptied ${file} into ${out}`)
 } else if (command === 'publish' && options.length === 1) {
   // Write the movie as Shockwave:
   const [out] = options
@@ -176,6 +183,7 @@ if (command === 'export' && file) {
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
     '       restage replace-members <movie.dir> <out.dir> <member> <file.swf|.ls>…\n' +
     '       restage add-members <movie.dir> <out.dir> <member> <file.swf>…\n' +
+    '       restage empty <movie.dir> <out.dir>\n' +
     '       restage publish <movie.dir> <movie.dcr>\n' +
     '       restage coverage <movie.dir>…'
   )

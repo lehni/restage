@@ -177,6 +177,30 @@ export class Score {
   }
 }
 
+// Write a score without frames, in the format and with the channels of the
+// one it empties: a list of three entries, the frame data with only its
+// header, an empty list of spans, and nothing after it:
+export function writeEmptyScore(bytes) {
+  const view = getView(bytes)
+  const listStart = view.getUint32(8)
+  const dataStart = listStart + 12 + view.getUint32(listStart + 4) * 4
+  const result = new Uint8Array(listStart + 12 + 4 * 4 + 20 + 4)
+  const resultView = getView(result)
+  result.set(bytes.subarray(0, listStart))
+  resultView.setUint32(0, result.length)
+  // Three entries, four offsets and 24 bytes of data, then the offsets:
+  for (const [i, value] of [3, 4, 24, 0, 20, 24, 24].entries()) {
+    resultView.setUint32(listStart + i * 4, value)
+  }
+  // The frame data's header holds its length, the header's, the frame
+  // count, and the format and channels to keep:
+  const frameStart = listStart + 12 + 16
+  result.set(bytes.subarray(dataStart, dataStart + 20), frameStart)
+  resultView.setUint32(frameStart, 20)
+  resultView.setUint32(frameStart + 8, 0)
+  return result
+}
+
 // The frames that recording adds to empty scores:
 export function createFrame() {
   return {

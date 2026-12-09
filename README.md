@@ -67,6 +67,8 @@ node bin/restage.js <command> …
 - `add-members movie.dir out.dir name file.swf…` adds Flash members.
 - `copy-members movie.dir from.dir out.dir name…` copies the named members of
   another movie into a copy of this one.
+- `empty movie.dir out.dir` writes the movie without its members, score and
+  file info, as a shell in its format to fill with other members.
 - `publish movie.dir movie.dcr` writes the movie as Shockwave.
 
 ## Limits

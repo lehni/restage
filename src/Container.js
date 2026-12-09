@@ -339,6 +339,104 @@ export class Container {
     return result
   }
 
+  // Write the movie anew, as Director's Save and Compact does: the resources
+  // one after the other in the order of the map, with new payloads by index.
+  // Removed resources leave KEY* and join the map's free entries, which its
+  // header chains from offset 20 and each entry continues at 16. Nothing of
+  // them, nor of earlier saves, stays in the file:
+  rewrite(payloadByIndex, removed) {
+    if (this.codec === 'MV93') {
+      const { bytes, isLittleEndian } = this
+      const removedIndices = new Set(removed)
+      const payloads = new Map(payloadByIndex)
+      for (const { index: key } of this.getResources('KEY*')) {
+        const keys = payloads.get(key) ?? this.getPayload(key)
+        const view = getView(keys)
+        const headerLength = view.getUint16(0, isLittleEndian)
+        const entryLength = view.getUint16(2, isLittleEndian)
+        const entries = Array.from(
+          { length: view.getUint32(8, isLittleEndian) },
+          (_, i) => {
+            const start = headerLength + i * entryLength
+            return keys.subarray(start, start + entryLength)
+          }
+        ).filter(
+          entry =>
+            !removedIndices.has(
+              getView(entry).getUint32(0, isLittleEndian)
+            )
+        )
+        const result = new Uint8Array(keys.length)
+        result.set(keys.subarray(0, headerLength))
+        entries.forEach((entry, i) => {
+          result.set(entry, headerLength + i * entryLength)
+        })
+        getView(result).setUint32(8, entries.length, isLittleEndian)
+        payloads.set(key, result)
+      }
+      const mapOffset = this.getUint32(24)
+      const map = bytes.slice(
+        mapOffset + 8,
+        mapOffset + 8 + this.getUint32(mapOffset + 4)
+      )
+      const mapView = getView(map)
+      const headerLength = mapView.getUint16(0, isLittleEndian)
+      const entryLength = mapView.getUint16(2, isLittleEndian)
+      for (const index of removedIndices) {
+        const entry = headerLength + index * entryLength
+        map.fill(0, entry, entry + entryLength)
+        map.set(this.getTagBytes('free'), entry)
+        mapView.setUint16(entry + 12, 0x0c, isLittleEndian)
+        mapView.setInt32(
+          entry + 16,
+          mapView.getInt32(20, isLittleEndian),
+          isLittleEndian
+        )
+        mapView.setInt32(20, index, isLittleEndian)
+      }
+      const [{ index: mapIndex }] = this.getResources('mmap')
+      const [{ index: imapIndex }] = this.getResources('imap')
+      const imap = this.getPayload(imapIndex).slice()
+      payloads.set(mapIndex, map)
+      payloads.set(imapIndex, imap)
+      // Chunks start at even offsets after the 12-byte header, which the
+      // first entry stands for:
+      const chunks = []
+      let offset = 12
+      for (const [index, { tag }] of this.resources.entries()) {
+        if (
+          index > 0 &&
+          tag !== 'free' &&
+          tag !== 'junk' &&
+          !removedIndices.has(index)
+        ) {
+          const payload = payloads.get(index) ?? this.getPayload(index)
+          const entry = headerLength + index * entryLength
+          mapView.setUint32(entry + 4, payload.length, isLittleEndian)
+          mapView.setUint32(entry + 8, offset, isLittleEndian)
+          if (index === mapIndex) {
+            getView(imap).setUint32(4, offset, isLittleEndian)
+          }
+          chunks.push({ offset, tag, payload })
+          offset += 8 + payload.length + payload.length % 2
+        }
+      }
+      mapView.setUint32(headerLength + 4, offset - 8, isLittleEndian)
+      const result = new Uint8Array(offset)
+      const view = getView(result)
+      result.set(bytes.subarray(0, 12))
+      view.setUint32(4, offset - 8, isLittleEndian)
+      for (const { offset, tag, payload } of chunks) {
+        result.set(this.getTagBytes(tag), offset)
+        view.setUint32(offset + 4, payload.length, isLittleEndian)
+        result.set(payload, offset + 8)
+      }
+      return result
+    } else {
+      throw new Error('Unable to rewrite Shockwave movies.')
+    }
+  }
+
   // Shockwave movies keep their resources compressed one after the other, so
   // we write them again: changed resources compressed anew, the others as they
   // were, and a new map of where they all are.

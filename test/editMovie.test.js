@@ -6,13 +6,18 @@ import { readCompiledScripts } from '../src/lingo/bytecode.js'
 import {
   addMember,
   copyMembers,
+  emptyMovie,
   replaceMember
 } from '../src/editMovie.js'
 import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
 import { rectangleSwf } from './helpers/swf.js'
 import { readFileSync } from 'node:fs'
-import { getView } from '../src/bytes.js'
+import {
+  getView,
+  readListItems,
+  readPascalString
+} from '../src/bytes.js'
 import { historyShockwave, playgroundShockwave, readMovie } from './corpus.js'
 
 // A bitmap of the same name but another size in both movies:
@@ -257,5 +262,43 @@ test('refuses members it cannot add', async () => {
   await assert.rejects(
     () => addMember(shockwave, 'rectangle', rectangleSwf),
     /^Error: Unable to add members to Shockwave movies\.$/
+  )
+})
+
+test('empties movies', async () => {
+  const original = new Movie(readMovie('legoProjector'))
+  const bytes = emptyMovie(original)
+  const movie = new Movie(bytes)
+  // The casts stay, without their members, and the score without frames:
+  assert.deepEqual(
+    movie.container.casts.map(({ name }) => name),
+    original.container.casts.map(({ name }) => name)
+  )
+  assert.equal(movie.members.length, 0)
+  assert.deepEqual([movie.score.frames, movie.score.labels], [[], []])
+  assert.equal(movie.score.channelCount, original.score.channelCount)
+  await Player.load(movie)
+  // Neither the members' names nor the file info's creator, last author and
+  // path stay in the file:
+  const info = original.container.getFirst('VWFI')
+  const names = [
+    ...original.members.map(({ name }) => name).filter(Boolean),
+    ...readListItems(info, getView(info).getUint32(0))
+      .slice(1, 4)
+      .map(item => readPascalString(item))
+  ]
+  const text = Buffer.from(bytes).toString('latin1')
+  assert.deepEqual(
+    names.filter(name => text.includes(name)),
+    []
+  )
+  assert.ok(bytes.length < original.container.bytes.length / 5)
+})
+
+test('refuses to empty Shockwave movies', () => {
+  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  assert.throws(
+    () => emptyMovie(movie),
+    /^Error: Unable to rewrite Shockwave movies\.$/
   )
 })

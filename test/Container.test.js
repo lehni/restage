@@ -101,6 +101,54 @@ test('writes changed chunks at even offsets', async () => {
   assert.deepEqual(result.getPayload(index), container.getPayload(index))
 })
 
+test('writes movies anew, without the resources it removes', () => {
+  const container = new Container(readMovie('legoProjector'))
+  const [{ index: member }] = container.getResources('CASt')
+  const removed = [
+    member,
+    ...container.getChildren(member).map(({ index }) => index)
+  ]
+  const [{ index: order }] = container.getResources('Sord')
+  const payload = container.getPayload(order).slice(0, 20)
+  const result = new Container(
+    container.rewrite(new Map([[order, payload]]), removed)
+  )
+  assert.deepEqual(result.getPayload(order), payload)
+  // Removed resources become free entries and leave KEY*:
+  for (const index of removed) {
+    assert.equal(result.resources[index].tag, 'free')
+  }
+  assert.deepEqual(result.getChildren(member), [])
+  // The others follow one another from the header on, so nothing else stays
+  // in the file:
+  const chunks = result.resources
+    .slice(1)
+    .filter(({ tag }) => tag !== 'free' && tag !== 'junk')
+  assert.equal(
+    chunks.reduce(
+      (length, { payload }) => length + 8 + payload.length + payload.length % 2,
+      12
+    ),
+    result.bytes.length
+  )
+  // The map, KEY* and what points to the map change, all else stays:
+  const changed = [...container.resources.entries()]
+    .filter(
+      ([index, { tag }]) => (
+        !removed.includes(index) &&
+        index !== order &&
+        !['RIFX', 'imap', 'mmap', 'KEY*'].includes(tag)
+      )
+    )
+    .filter(
+      ([index]) =>
+        !Buffer.from(result.getPayload(index)).equals(
+          container.getPayload(index)
+        )
+    )
+  assert.deepEqual(changed, [])
+})
+
 test('adds members to the free slots of a cast', async () => {
   // XFIR and RIFX:
   for (const key of ['legoProjector', 'rubik2005']) {

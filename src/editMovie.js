@@ -1,12 +1,22 @@
-import { getView, readListItems, readText, writeText } from './bytes.js'
+import {
+  concat,
+  getView,
+  readListItems,
+  readText,
+  writeListItems,
+  writeText
+} from './bytes.js'
 import { assembleScript } from './lingo/assemble.js'
 import {
+  getContextScripts,
   getNamesIndex,
   getScriptIndex,
   readCompiledScripts,
+  writeEmptyContext,
   writeNames,
   writeScript
 } from './lingo/bytecode.js'
+import { writeEmptyScore } from './Score.js'
 import { readSwf } from './swf.js'
 
 // 100.0 as a float's bits, and the id of the Flash xtra:
@@ -126,6 +136,82 @@ export async function publishMovie(movie) {
   return container.publish(payloadByIndex, config.directorVersion)
 }
 
+// Write the movie without its members, compiled scripts, score and labels,
+// and without the names and paths in its file info: a shell of the format
+// the Director that saved it wrote, for tests to fill with their own members.
+export function emptyMovie(movie) {
+  const { container } = movie
+  const payloadByIndex = new Map()
+  const removed = []
+  for (const cast of container.casts) {
+    // Members go with their media and thumbnails, and casts without members
+    // have no slots:
+    for (const index of cast.indexBySlot.values()) {
+      removed.push(
+        index,
+        ...container.getChildren(index).map(({ index }) => index)
+      )
+    }
+    for (const { index, tag } of container.getChildren(cast.id)) {
+      if (tag === 'CAS*') {
+        removed.push(index)
+      } else if (tag === 'Lctx' || tag === 'LctX') {
+        const context = container.getPayload(index)
+        const namesIndex = getNamesIndex(container, cast.number)
+        removed.push(...getContextScripts(context))
+        payloadByIndex.set(index, writeEmptyContext(context))
+        payloadByIndex.set(
+          namesIndex,
+          writeNames(container.getPayload(namesIndex), [])
+        )
+      }
+    }
+  }
+  // The cast list gives each cast an empty range, from its first slot to the
+  // one before:
+  const [{ index: listIndex }] = container.getResources('MCsL')
+  const list = container.getPayload(listIndex).slice()
+  const listView = getView(list)
+  const itemsPerCast = listView.getUint16(8)
+  const items = readListItems(list, listView.getUint32(0))
+  for (const cast of container.casts) {
+    const range = getView(items[(cast.number - 1) * itemsPerCast + 4])
+    range.setUint16(2, range.getUint16(0) - 1)
+  }
+  payloadByIndex.set(listIndex, list)
+  // Sord keeps its header, with no members to order:
+  const [{ index: orderIndex }] = container.getResources('Sord')
+  const order = container.getPayload(orderIndex).slice(0, 20)
+  getView(order).setUint32(8, 0)
+  getView(order).setUint32(12, 0)
+  payloadByIndex.set(orderIndex, order)
+  const [{ index: scoreIndex }] = container.getResources('VWSC')
+  payloadByIndex.set(
+    scoreIndex,
+    writeEmptyScore(container.getPayload(scoreIndex))
+  )
+  // No labels, and no publish settings, which name the files the movie was
+  // published as:
+  for (const tag of ['VWLB', 'PUBL']) {
+    removed.push(...container.getResources(tag).map(({ index }) => index))
+  }
+  // The file info names who created and last saved the movie, and where:
+  for (const { index } of container.getResources('VWFI')) {
+    const info = container.getPayload(index)
+    const start = getView(info).getUint32(0)
+    payloadByIndex.set(
+      index,
+      writeListItems(
+        info.subarray(0, start),
+        readListItems(info, start).map((item, i) =>
+          i >= 1 && i <= 3 ? new Uint8Array() : item
+        )
+      )
+    )
+  }
+  return container.rewrite(payloadByIndex, removed)
+}
+
 // Replace the media of a bitmap or Flash member with a Flash movie, keeping
 // its name, slot and registration point. A bitmap becomes a Flash member.
 async function replaceMedia(movie, member, asset) {
@@ -186,37 +272,23 @@ function createMemberPayload(payload, { items, type, spec }) {
   const view = getView(payload)
   const infoLength = view.getUint32(4)
   const info = payload.subarray(12, 12 + infoLength)
-  const listStart = getView(info).getUint32(0)
-  const oldSpec = payload.subarray(
-    12 + infoLength,
-    12 + infoLength + view.getUint32(8)
+  const newInfo = writeListItems(
+    info.subarray(0, getView(info).getUint32(0)),
+    items
   )
-  const newSpec = spec ?? oldSpec
-  const dataLength = items.reduce((length, item) => length + item.length, 0)
-  const newInfoLength = listStart + 2 + items.length * 4 + 4 + dataLength
-  const result = new Uint8Array(12 + newInfoLength + newSpec.length)
-  const resultView = getView(result)
-  resultView.setUint32(0, type ?? view.getUint32(0))
-  resultView.setUint32(4, newInfoLength)
-  resultView.setUint32(8, newSpec.length)
-  result.set(info.subarray(0, listStart), 12)
-  let offset = 12 + listStart
-  resultView.setUint16(offset, items.length)
-  offset += 2
-  let itemOffset = 0
-  for (const item of items) {
-    resultView.setUint32(offset, itemOffset)
-    offset += 4
-    itemOffset += item.length
-  }
-  resultView.setUint32(offset, dataLength)
-  offset += 4
-  for (const item of items) {
-    result.set(item, offset)
-    offset += item.length
-  }
-  result.set(newSpec, offset)
-  return result
+  const newSpec = (
+    spec ??
+    payload.subarray(
+      12 + infoLength,
+      12 + infoLength + view.getUint32(8)
+    )
+  )
+  const header = new Uint8Array(12)
+  const headerView = getView(header)
+  headerView.setUint32(0, type ?? view.getUint32(0))
+  headerView.setUint32(4, newInfo.length)
+  headerView.setUint32(8, newSpec.length)
+  return concat([header, newInfo, newSpec])
 }
 
 // The CASt payload of a new member, with the info header Director writes

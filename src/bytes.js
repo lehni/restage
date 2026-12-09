@@ -15,6 +15,20 @@ export function readListItems(bytes, start) {
   })
 }
 
+// Write a list chunk as readListItems() reads it, after the bytes before it:
+export function writeListItems(header, items) {
+  const table = new Uint8Array(2 + items.length * 4 + 4)
+  const view = getView(table)
+  view.setUint16(0, items.length)
+  let offset = 0
+  items.forEach((item, i) => {
+    view.setUint32(2 + i * 4, offset)
+    offset += item.length
+  })
+  view.setUint32(2 + items.length * 4, offset)
+  return concat([header, table, ...items])
+}
+
 export function readPascalString(bytes) {
   return bytes?.length ? readText(bytes.subarray(1, 1 + bytes[0])) : ''
 }
