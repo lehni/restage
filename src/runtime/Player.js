@@ -344,7 +344,8 @@ export class Player {
   }
 
   // End the sprites whose span is over and begin the new ones, in channel
-  // order, the frame script last. Puppets keep what Lingo gave them:
+  // order, the frame script last. The others take the frame's record, but
+  // keep what Lingo set in their span. Puppets keep what Lingo gave them:
   enterSpans() {
     // Empty scores have no frames, and no sprites:
     const { script, sprites } = (
@@ -380,6 +381,8 @@ export class Player {
             begun.push(sprite)
           }
         }
+      } else if (record && !sprite.puppet) {
+        sprite.update(record)
       }
     }
     const frameSpanId = script?.span ?? null

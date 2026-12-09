@@ -23,6 +23,19 @@ import {
 } from '../lingo/values.js'
 import { Member, emptyMember } from './Member.js'
 
+// The fields of the score's records that sprite properties set, where they
+// aren't the property itself. The loc's coordinates count apart:
+const fieldsByProperty = {
+  loc: ['locH', 'locV'],
+  rect: ['locH', 'locV', 'width', 'height', 'stretch'],
+  width: ['width', 'stretch'],
+  height: ['height', 'stretch'],
+  member: ['member', 'width', 'height'],
+  memberNum: ['member', 'width', 'height'],
+  color: ['foreColor'],
+  bgColor: ['backColor']
+}
+
 // A sprite channel as Lingo sees it. Its state has the shape of the score's
 // sprite records, so it draws like a score frame. Names the sprite doesn't
 // know go to its behaviours: `sprite(1).pCount` reads a behaviour's property.
@@ -70,6 +83,12 @@ export class Sprite {
 
       set(target, key, value, receiver) {
         if (typeof key === 'symbol' || key in target) {
+          // Properties are accessors, the rest the sprite's own fields:
+          if (!Object.hasOwn(target, key)) {
+            for (const field of fieldsByProperty[key] ?? [key]) {
+              target.changedFields.add(field)
+            }
+          }
           return Reflect.set(target, key, value, receiver)
         } else {
           const instance = target.getInstance(key)
@@ -87,8 +106,10 @@ export class Sprite {
     })
   }
 
-  // Load a score record, or empty the channel with `null`:
+  // Load a score record, or empty the channel with `null`, as a span begins:
   reset(record) {
+    // What Lingo sets in the span, which the score's later frames leave be:
+    this.changedFields = new Set()
     this.state = {
       member: null,
       ink: 0,
@@ -113,6 +134,21 @@ export class Sprite {
       visible: this.state?.visible ?? true,
       locZ: this.channel,
       cursor: 0
+    }
+  }
+
+  // Load the score's record of a later frame in the span:
+  update(record) {
+    const { state, changedFields } = this
+    for (const [key, value] of Object.entries(record)) {
+      if (key === 'loc') {
+        state.loc = [
+          changedFields.has('locH') ? state.loc[0] : value[0],
+          changedFields.has('locV') ? state.loc[1] : value[1]
+        ]
+      } else if (!changedFields.has(key)) {
+        state[key] = value
+      }
     }
   }
 

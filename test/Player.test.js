@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -745,6 +746,62 @@ test('hands released puppets back to the score', async () => {
   await player.doLingo(`sprite(${channel}).puppet = 0`)
   player.tick()
   assert.equal(player.getSprite(channel).memberNum, 0)
+})
+
+// Measured in Director 8.5: sprites follow the score through their spans,
+// except for what Lingo set in them, even to the score's own value:
+test('follows the score through spans, keeping what Lingo set', async () => {
+  const movie = new Movie(
+    new Uint8Array(readFileSync(new URL('movies/spans.dir', import.meta.url)))
+  )
+  const player = await Player.load(movie)
+  const frames = []
+  for (let frame = 1; frame <= 5; frame++) {
+    player.tick()
+    frames.push(
+      [1, 2, 3, 4, 5].map(channel => {
+        const { memberNum, locH, locV, blend } = player.getSprite(channel)
+        return memberNum ? [locH, locV, blend] : null
+      })
+    )
+  }
+  assert.deepEqual(frames, [
+    [
+      [100, 60, 100],
+      [100, 120, 100],
+      [100, 180, 100],
+      [100, 240, 100],
+      [100, 300, 100]
+    ],
+    [
+      [140, 80, 100],
+      [50, 140, 100],
+      [140, 200, 50],
+      [100, 260, 100],
+      [50, 320, 100]
+    ],
+    [
+      [180, 100, 100],
+      [50, 160, 100],
+      [180, 220, 50],
+      [100, 280, 100],
+      null
+    ],
+    [
+      [220, 120, 100],
+      [50, 180, 100],
+      [220, 240, 50],
+      [100, 300, 100],
+      [220, 360, 100]
+    ],
+    [
+      [260, 140, 100],
+      [50, 200, 100],
+      [260, 260, 50],
+      [100, 320, 100],
+      [260, 380, 100]
+    ]
+  ])
 })
 
 test('loops sounds and fades their volume', async () => {
