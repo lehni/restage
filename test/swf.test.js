@@ -1,48 +1,38 @@
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Movie } from '../src/Movie.js'
 import { getSegmentsPath, isInsideShape, readSwf } from '../src/swf.js'
-import { help, readMovie } from './corpus.js'
-import { rectangleSwf } from './helpers/swf.js'
-
-const playground = new Movie(readMovie('playground'))
-
-function readFlash(name) {
-  return readSwf(playground.members.find(member => member.name === name).swf)
-}
+import { mediaSwf, rectangleSwf } from './helpers/swf.js'
 
 test('reads bitmaps and the shapes they fill', () => {
-  const { characters } = readSwf(new Uint8Array(readFileSync(help)))
-  const bitmaps = [...characters.values()].filter(
-    ({ type }) => type === 'bitmap'
+  const { characters } = readSwf(mediaSwf)
+  const { width, height, rgba } = characters.get(1)
+  assert.deepEqual(
+    [width, height, [...rgba]],
+    [
+      2,
+      2,
+      [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 255]
+    ]
   )
-  assert.equal(bitmaps.length, 25)
-  for (const { width, height, rgba } of bitmaps) {
-    assert.equal(rgba.length, width * height * 4)
-  }
-  const fills = [...characters.values()]
-    .filter(({ type }) => type === 'shape')
-    .flatMap(({ fills }) => fills)
-    .filter(({ bitmap }) => bitmap)
-  assert.ok(fills.length > 0)
-  for (const { bitmap } of fills) {
-    assert.equal(characters.get(bitmap.id).type, 'bitmap')
-    assert.equal(bitmap.matrix.length, 6)
-  }
+  // Fills place bitmaps from their pixels into twips:
+  const [{ bitmap }] = characters.get(2).fills
+  assert.deepEqual(bitmap, {
+    id: 1,
+    matrix: [200, 0, 0, 200, 0, 0],
+    isClipped: true
+  })
 })
 
 test('reads gradient fills', () => {
-  // The colour chooser's hue bar:
-  const { fills } = readFlash('color chooser').characters.get(30)
-  const { gradient } = fills.find(fill => fill.gradient)
-  assert.equal(gradient.type, 'linear')
-  assert.equal(gradient.matrix.length, 6)
-  assert.ok(gradient.stops.length > 1)
-  for (const { ratio, color } of gradient.stops) {
-    assert.ok(ratio >= 0 && ratio <= 1)
-    assert.equal(color.length, 4)
-  }
+  const [{ gradient }] = readSwf(mediaSwf).characters.get(3).fills
+  assert.deepEqual(gradient, {
+    type: 'linear',
+    matrix: [40 / 1638.4, 0, 0, 40 / 1638.4, 40, 0],
+    stops: [
+      { ratio: 0, color: [255, 0, 0, 1] },
+      { ratio: 1, color: [0, 0, 255, 1] }
+    ]
+  })
 })
 
 test('reads shapes and where frames place them', () => {
@@ -84,23 +74,24 @@ test('tells the points on shapes', () => {
 })
 
 test('reads fonts with their codes and advances', () => {
-  const font = [...readFlash('console').characters.values()].find(
-    character => character.type === 'font'
+  const { codes, glyphs, advances } = readSwf(mediaSwf).characters.get(4)
+  assert.deepEqual(
+    codes,
+    ['a', 'b'].map(char => char.charCodeAt(0))
   )
-  // Vectorama's fonts map lower case codes to their capitals:
-  const index = font.codes.indexOf('a'.charCodeAt(0))
-  assert.ok(index >= 0)
-  assert.ok(font.glyphs[index].length > 0)
-  assert.ok(font.advances[index] > 0)
+  assert.deepEqual(
+    glyphs.map(glyph => glyph.length),
+    [4, 4]
+  )
+  assert.deepEqual(advances, [25.6, 25.6])
 })
 
 test('reads text fields with the variables they show', () => {
-  const { characters, frames } = readFlash('console')
-  const field = [...characters.values()].find(
-    character => character.type === 'editText'
+  const { characters, frames } = readSwf(mediaSwf)
+  const field = characters.get(5)
+  assert.deepEqual(
+    [field.variable, field.fontId, field.usesOutlines],
+    ['output', 4, true]
   )
-  assert.equal(field.variable, 'output')
-  assert.equal(characters.get(field.fontId).type, 'font')
-  // Three frames have actions:
   assert.equal(frames.filter(({ actions }) => actions.length).length, 3)
 })
