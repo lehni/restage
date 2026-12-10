@@ -25,29 +25,32 @@ given with `-n` at another server instead, e.g.
 
 ## Playing the movies of old pages
 
-Serve Restage's `player` and `src` folders with the pages, e.g. under
-`/restage/`, and add this to the start of each page's `<head>`:
-
-```html
-<link rel="stylesheet" href="/restage/player/embed.css" />
-<script type="module" src="/restage/player/embed.js"></script>
+```sh
+node bin/restage.js serve <folder|url> [-p 8080] [-n host=server]…
 ```
 
-`embed.js` plays the movies of all `<embed>` tags for Director and Flash in
-their place, along with the `<object>` tags around them. Their `sw1` to
-`sw9` attributes reach Lingo's `externalParamValue()`. Hosts that movies
-connect to can be pointed at other servers in the script's URL, as
-`embed.js?host=www.example.org=http://localhost:3000`.
+This serves an old site at `http://localhost:8080` with Restage playing the
+movies of its pages, from a folder or from the server the site runs on. Each
+page opens in a screen, where its popup windows open as Netscape 4 drew them on
+Mac OS 9, and Restage plays the movies of its `<embed>` tags for Director and
+Flash in place of the plugins, along with the `<object>` tags around them.
+Their `sw1` to `sw9` attributes reach Lingo's `externalParamValue()`. Hosts
+that the movies connect to can be pointed at other servers with `-n`, as with
+`play`.
 
-For the popup windows, answer a browser's request for a page with a screen
-page instead, which shows the page in a frame and opens the windows above it:
+Servers of their own can do the same with `serveSite()` from `src/serve.js`,
+which answers a web `Request` with a `Response`, and asks the site for anything
+that isn't Restage's own. In a Hono app:
 
-```html
-<script type="module" src="/restage/player/screen.js"></script>
+```js
+import { serveSite } from 'restage/src/serve.js'
+
+app.use('/*', (c, next) =>
+  serveSite(c.req.raw, async () => (await next(), c.res), {
+    hosts: { 'www.example.org': 'http://localhost:3000' }
+  })
+)
 ```
-
-The screen then loads the page itself, which the server can tell from its
-`Sec-Fetch-Dest` header: `document` for the screen, `iframe` for the page.
 
 ## Working with movie files
 

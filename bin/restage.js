@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, dirname, extname, join, normalize } from 'node:path'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import {
@@ -14,6 +15,7 @@ import {
 import { exportMovie } from '../src/export.js'
 import { getCoverage } from '../src/coverage.js'
 import { Player } from '../src/runtime/Player.js'
+import { serveFolder, serveSite } from '../src/serve.js'
 
 const [command, file, ...options] = process.argv.slice(2)
 const getOption = name => {
@@ -176,10 +178,62 @@ if (command === 'export' && file) {
   server.listen(port, 'localhost', () => {
     console.log(`Playing ${file} at http://localhost:${port}`)
   })
+} else if (command === 'serve' && file) {
+  // Serve an old site with Restage playing its movies, from a folder or from
+  // the server it runs on, which gets the requests without their compression,
+  // as fetch() would undo it but keep its header:
+  const port = +(getOption('-p') ?? 8080)
+  const hosts = Object.fromEntries(
+    options
+      .filter((option, index) => options[index - 1] === '-n')
+      .map(host => host.split(/=(.*)/).slice(0, 2))
+  )
+  const fetchSite = /^https?:\/\//.test(file)
+    ? request => {
+        const { pathname, search } = new URL(request.url)
+        const headers = new Headers(request.headers)
+        headers.delete('Host')
+        headers.delete('Accept-Encoding')
+        return fetch(
+          new Request(new URL(pathname + search, file), {
+            method: request.method,
+            headers,
+            body: request.body,
+            duplex: 'half',
+            redirect: 'manual'
+          })
+        )
+      }
+    : serveFolder(file)
+  const server = createServer(async (incoming, outgoing) => {
+    const { method, url, headers } = incoming
+    const request = new Request(new URL(url, `http://${headers.host}`), {
+      method,
+      headers: Object.entries(headers).filter(([, value]) => value != null),
+      body: ['GET', 'HEAD'].includes(method) ? null : Readable.toWeb(incoming),
+      duplex: 'half'
+    })
+    const response = await serveSite(request, fetchSite, { hosts }).catch(
+      error => {
+        console.error(error)
+        return new Response(null, { status: 502 })
+      }
+    )
+    const cookies = response.headers.getSetCookie()
+    outgoing.writeHead(response.status, {
+      ...Object.fromEntries(response.headers),
+      ...(cookies.length ? { 'Set-Cookie': cookies } : {})
+    })
+    outgoing.end(Buffer.from(await response.arrayBuffer()))
+  })
+  server.listen(port, 'localhost', () => {
+    console.log(`Serving ${file} with Restage at http://localhost:${port}`)
+  })
 } else {
   console.error(
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
     '       restage play <movie.dir> [-p <port>] [-z <zoom>] [-n <host>=<server>]…\n' +
+    '       restage serve <folder|url> [-p <port>] [-n <host>=<server>]…\n' +
     '       restage copy-members <movie.dir> <from.dir> <out.dir> <name>…\n' +
     '       restage replace-members <movie.dir> <out.dir> <member> <file.swf|.ls>…\n' +
     '       restage add-members <movie.dir> <out.dir> <member> <file.swf>…\n' +

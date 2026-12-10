@@ -77,6 +77,12 @@ the plugins. `windows.js` and `screen.js` reopen the page's popup windows the
 way Netscape 4 drew them on Mac OS 9. `restage play` serves `index.html` and
 `main.js` to play a single movie.
 
+`src/serve.js` puts this in front of a whole site, for `restage serve` or a
+server of its own. It answers the requests that are Restage's own: its modules,
+the screen in place of pages opened directly, and nothing for the movies that
+the browser would fetch for its missing plugins. Everything else it asks the
+site for, adding Restage's style and script to the pages that come back.
+
 ## Measuring Director
 
 Restage aims to behave like Director 8.5, not like a description of it. When a
@@ -125,6 +131,7 @@ or media.
   Shockwave.
 - `export.js`: members written out as files.
 - `coverage.js`: which of the Lingo that movies use Restage provides.
+- `serve.js`: old sites served with Restage playing their movies.
 - `bytes.js`, `inflate.js`, `png.js`, `gif.js` and `wav.js`: reading bytes,
   zlib, and writing images and sounds.
 
