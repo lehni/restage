@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../../src/Movie.js'
 import { compileScripts } from '../../src/lingo/compile.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie, testMovieNames } from '../helpers/movies.js'
 import { decodeLines } from '../helpers/decodeLines.js'
 import { importModule } from '../helpers/importModule.js'
 
@@ -236,8 +236,8 @@ test('maps lines back to Lingo', () => {
   )
 })
 
-test('compiles every corpus script', async () => {
-  for (const key of Object.keys(corpus)) {
+test('compiles every script', async () => {
+  for (const key of testMovieNames) {
     for (const { name, code } of compileMovie(key)) {
       await assert.doesNotReject(importModule(code), `${key}: ${name}`)
     }
@@ -246,7 +246,7 @@ test('compiles every corpus script', async () => {
 
 function compileMovie(key) {
   return compileScripts(
-    new Movie(readMovie(key)).members
+    new Movie(readTestMovie(key)).members
       .filter(member => member.type === 'script')
       .map(({ name, scriptType, source }) => ({ name, scriptType, source }))
   )

@@ -4,7 +4,7 @@ import { Movie } from '../../src/Movie.js'
 import { readCompiledScripts } from '../../src/lingo/bytecode.js'
 import { decompileScript } from '../../src/lingo/decompile.js'
 import { parseScript } from '../../src/lingo/parse.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie, testMovieNames } from '../helpers/movies.js'
 import { normalize } from '../helpers/lingo.js'
 import { replaceMember } from '../../src/editMovie.js'
 
@@ -22,7 +22,7 @@ test('decompiles ifs that end case branches with an empty else', async () => {
     '  end case',
     'end'
   ].join('\r')
-  const target = new Movie(readMovie('playground'))
+  const target = new Movie(readTestMovie('basic'))
   const { name } = target.members.find(member => member.type === 'script')
   const movie = new Movie(await replaceMember(target, name, source))
   const member = movie.members.find(member => member.name === name)
@@ -36,8 +36,8 @@ test('decompiles ifs that end case branches with an empty else', async () => {
 })
 
 test('decompiles scripts back to their source', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+  for (const key of testMovieNames) {
+    const movie = new Movie(readTestMovie(key))
     const compiledScripts = readCompiledScripts(movie)
     for (const member of movie.members) {
       if (member.type === 'script' && member.source.trim()) {

@@ -9,13 +9,11 @@ import {
   readMovie,
   rubik3d2
 } from './corpus.js'
-import { readRifxTestMovie, readTestMovie } from './helpers/movies.js'
-
-// The movies Director made for the tests:
-const generated = [
-  'basic', 'player', 'casts', 'bitmaps', 'settings', 'spans', 'scripts',
-  'scripts-7', 'scripts-8', 'scripts-mx'
-]
+import {
+  readRifxTestMovie,
+  readTestMovie,
+  testMovieNames
+} from './helpers/movies.js'
 
 const movies = {}
 
@@ -113,7 +111,7 @@ test('xtra names', () => {
 })
 
 test('reads the sources of scripts', () => {
-  for (const key of generated) {
+  for (const key of testMovieNames) {
     const { members } = new Movie(readTestMovie(key))
     for (const member of members.filter(({ type }) => type === 'script')) {
       assert.ok(member.source, `Empty script '${member.name}' in ${key}`)
@@ -133,7 +131,7 @@ test('RIFX matches XFIR', () => {
 })
 
 test('decodes every member', () => {
-  for (const key of generated) {
+  for (const key of testMovieNames) {
     const movie = new Movie(readTestMovie(key))
     const castResources = movie.container.getResources('CASt')
     assert.equal(movie.members.length, castResources.length, key)

@@ -813,8 +813,16 @@ class HandlerDecompiler {
     // exit, which is its jump past the else too:
     const thenEnd = Math.min(this.getJumpIndex(this.instructions[index]), end)
     const last = this.instructions[thenEnd - 1]
+    // `if c then next repeat` compiles as an if with an empty then and an
+    // else that runs to the end of the loop, which no one writes:
+    const isJump = last.name === 'jmp'
+    const isNextRepeat = (
+      isJump &&
+      thenEnd - 1 === index + 1 &&
+      this.getJumpIndex(last) === loop?.nextIndex
+    )
     const elseEnd =
-      last.name === 'jmp' && thenEnd - 1 > index
+      isJump && thenEnd - 1 > index && !isNextRepeat
         ? this.getJumpIndex(last)
         : null
     if (elseEnd !== null && elseEnd >= thenEnd && elseEnd <= end) {
@@ -1141,10 +1149,17 @@ function printNumber({ value, isFloat }) {
   return value < 0 || Object.is(value, -0) ? `-${number}` : number
 }
 
-// Strings can't hold quotes or line breaks, which join them as constants:
+// Strings can't hold quotes, line breaks or enter, which join them as
+// constants:
 function printString(value) {
-  const constants = { '"': 'QUOTE', '\r': 'RETURN', '\n': 'RETURN' }
-  const parts = value.split(/(["\r\n])/).filter(Boolean)
+  const constants = {
+    '"': 'QUOTE',
+    '\r': 'RETURN',
+    '\n': 'RETURN',
+    '\x03': 'ENTER'
+  }
+  const separator = new RegExp(`([${Object.keys(constants).join('')}])`)
+  const parts = value.split(separator).filter(Boolean)
   return parts.length
     ? parts
         .map(part => constants[part] ?? `"${part}"`)

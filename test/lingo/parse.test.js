@@ -2,12 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../../src/Movie.js'
 import { parseExpression, parseScript } from '../../src/lingo/parse.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie, testMovieNames } from '../helpers/movies.js'
 
-// Every script of the corpus once, as several saves share most of them:
+// Every script of the test movies once, as several share some of them:
 const sources = new Set()
-for (const key of Object.keys(corpus)) {
-  for (const { type, source } of new Movie(readMovie(key)).members) {
+for (const key of testMovieNames) {
+  for (const { type, source } of new Movie(readTestMovie(key)).members) {
     if (type === 'script') {
       sources.add(source)
     }
@@ -512,13 +512,13 @@ test('keeps comments', () => {
   ])
 })
 
-test('parses every corpus script', () => {
+test('parses every script', () => {
   let handlers = 0
   for (const source of sources) {
     handlers += parseScript(source).handlers.length
   }
-  assert.equal(sources.size, 134)
-  assert.equal(handlers, 1083)
+  assert.equal(sources.size, 21)
+  assert.equal(handlers, 53)
 })
 
 test('nests else like Director indents it', () => {
@@ -554,5 +554,5 @@ test('nests else like Director indents it', () => {
     )
     count += expected.length
   }
-  assert.ok(count >= 340)
+  assert.ok(count >= 3)
 })

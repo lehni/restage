@@ -6,6 +6,7 @@ const constants = {
   empty: { type: 'String', value: '' },
   quote: { type: 'String', value: '"' },
   return: { type: 'String', value: '\r' },
+  enter: { type: 'String', value: '\x03' },
   tab: { type: 'String', value: '\t' },
   space: { type: 'String', value: ' ' }
 }
@@ -28,6 +29,13 @@ export function normalize(node) {
   } else if (node && typeof node === 'object') {
     if (node.type === 'Constant' && node.name in constants) {
       return constants[node.name]
+    } else if (
+      node.type === 'The' &&
+      node.of?.type === 'CallExpression' &&
+      node.of.callee.toLowerCase() === 'castlib'
+    ) {
+      // `the number of castLib c` is `castLib(c).number`:
+      return normalize({ type: 'Property', object: node.of, name: node.name })
     } else if (node.type === 'Unary' && node.operator === '+') {
       return normalize(node.operand)
     } else if (

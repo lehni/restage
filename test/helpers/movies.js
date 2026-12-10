@@ -1,12 +1,18 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { Movie } from '../../src/Movie.js'
 import { getView } from '../../src/bytes.js'
 import { replaceMember } from '../../src/editMovie.js'
 import { Player } from '../../src/runtime/Player.js'
 import { formSwf } from './swf.js'
 
-// The movies Director 8.5 made for the tests, from the generators next to
-// them in test/movies:
+// The movies Director made for the tests, from the generators next to them
+// in test/movies, and the hosts that ran them:
+export const testMovieNames = readdirSync(
+  new URL('../movies/', import.meta.url)
+)
+  .filter(name => name.endsWith('.dir'))
+  .map(name => name.slice(0, -4))
+
 export function readTestMovie(name) {
   return new Uint8Array(
     readFileSync(new URL(`../movies/${name}.dir`, import.meta.url))

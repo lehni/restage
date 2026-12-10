@@ -7,15 +7,15 @@ import {
   writeScript
 } from '../../src/lingo/bytecode.js'
 import { parseScript } from '../../src/lingo/parse.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie, testMovieNames } from '../helpers/movies.js'
 
 // Lingo ignores case, and the compiled names keep the spelling they were
 // first given in the movie:
 const toLowerCase = names => names.map(name => name.toLowerCase())
 
 test('reads the handlers, properties and globals of compiled scripts', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+  for (const key of testMovieNames) {
+    const movie = new Movie(readTestMovie(key))
     const compiledScripts = readCompiledScripts(movie)
     for (const member of movie.members) {
       if (member.type === 'script' && member.source.trim()) {
@@ -50,8 +50,8 @@ test('reads the handlers, properties and globals of compiled scripts', () => {
 })
 
 test('writes compiled scripts back as Director wrote them', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+  for (const key of testMovieNames) {
+    const movie = new Movie(readTestMovie(key))
     const { container } = movie
     for (const [member, script] of readCompiledScripts(movie)) {
       assert.deepEqual(

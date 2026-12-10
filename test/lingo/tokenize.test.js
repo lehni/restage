@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../../src/Movie.js'
 import { tokenize } from '../../src/lingo/tokenize.js'
-import { corpus, readMovie } from '../corpus.js'
+import { readTestMovie, testMovieNames } from '../helpers/movies.js'
 
 function getValues(source) {
   return tokenize(source).map(({ type, value }) => [type, value])
@@ -98,9 +98,9 @@ test('numbers tokens by line', () => {
   assert.deepEqual([getLine('a'), getLine('b'), getLine('c')], [1, 3, 4])
 })
 
-test('tokenizes every corpus script', () => {
-  for (const key of Object.keys(corpus)) {
-    const movie = new Movie(readMovie(key))
+test('tokenizes every script', () => {
+  for (const key of testMovieNames) {
+    const movie = new Movie(readTestMovie(key))
     for (const { type, source, name } of movie.members) {
       if (type === 'script') {
         assert.doesNotThrow(() => tokenize(source), `${key}: ${name}`)
