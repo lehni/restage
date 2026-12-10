@@ -102,7 +102,7 @@ be copied back as `<name>.dir`. `casts.ls` runs in `casts-host.dir` instead:
 Cast. `settings.ls` runs in `settings-host.dir`: `host.dir` with a stage of
 400 × 300 in #993300, System - Mac as its palette, 200 score channels and a
 tempo of 12, set by hand, and `palette.bmp` imported with its palette.
-`score.ls` and `sprites.ls` record their scores in `host.dir` too. `scripts.ls` runs in the hosts of every version, so each compiles its
+`score.ls`, `sprites.ls` and `texts.ls` run in `host.dir` too. `scripts.ls` runs in the hosts of every version, so each compiles its
 scripts: `host-7.dir` in Director 7 makes `scripts-7.dir`, `host-8.dir` in
 Director 8 `scripts-8.dir`, `host.dir` in 8.5 `scripts.dir` and in MX 2004
 `scripts-mx.dir`. The hosts of 7 and 8 hold `host.ls` as their movie script,

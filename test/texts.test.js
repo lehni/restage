@@ -2,8 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getCharLoc, layoutText } from '../src/texts.js'
 import { Movie } from '../src/Movie.js'
-import { readFileSync } from 'node:fs'
-import { legoImport, readMovie } from './corpus.js'
+import { readTestMovie } from './helpers/movies.js'
 
 // A font with a 9 pixel strike whose glyphs are as wide as their code says,
 // and outline glyphs for other sizes, 8, 12 and 4 pixels wide at 16:
@@ -59,6 +58,12 @@ function createParagraph(position, format = {}) {
   }
 }
 
+function getTextMember(name) {
+  return new Movie(readTestMovie('texts')).members.find(
+    member => member.name === name
+  )
+}
+
 function layout(text, format = {}) {
   return layoutText(createMember(text, format), getFont)
 }
@@ -98,10 +103,10 @@ test('measures embedded fonts as Director 8.5 does', () => {
 })
 
 test('reads long text from all its sections', () => {
-  const movie = new Movie(new Uint8Array(readFileSync(legoImport)))
-  const { text } = movie.members.find(({ name }) => name === 'AI')
-  assert.ok(text.startsWith('%!PS-Adobe-3.0'))
-  assert.ok(text.endsWith('%%EOF\r'))
+  const { text } = getTextMember('long')
+  assert.equal(text.length, 8893)
+  assert.ok(text.startsWith('line 1\r'))
+  assert.ok(text.endsWith('line 1000\r'))
 })
 
 test('lays out lines', () => {
@@ -143,10 +148,11 @@ test('starts paragraphs at their first indent', () => {
     lines.map(({ pieces }) => pieces.map(({ x }) => x)),
     [[0, 15], [0]]
   )
-  const { paragraphs } = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'messages text'
+  const { paragraphs } = getTextMember('messages')
+  assert.deepEqual(
+    [paragraphs[0].leftIndent, paragraphs[0].firstIndent],
+    [30, -30]
   )
-  assert.equal(paragraphs[0].firstIndent, -30)
 })
 
 test('lays out paragraphs in their own formats, spaced before and after', () => {
@@ -165,9 +171,7 @@ test('lays out paragraphs in their own formats, spaced before and after', () => 
   )
   assert.equal(height, 39)
   // As Vectorama's login window puts its instructions below its title:
-  const { text, paragraphs } = new Movie(readMovie('playground')).members.find(
-    member => member.name === 'login title'
-  )
+  const { text, paragraphs } = getTextMember('title')
   assert.deepEqual(
     paragraphs.map(({ position, spaceBefore }) => [position, spaceBefore]),
     [[0, 0], [text.indexOf('please'), 7]]
