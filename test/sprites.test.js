@@ -105,10 +105,11 @@ test(`fills a shape sprite's rectangle with its lines`, () => {
 })
 
 test('draws lines from corner to corner of their rect', () => {
-  // Director 8.5 draws the lines of 2 pixels drawn by hand in 80 × 40 from
-  // (1, 1) to (79, 39), down and up by their direction:
+  // Director 8.5 draws the lines drawn by hand inside their rect: those of 2
+  // pixels in 80 × 40 down and up by their direction, from (1, 1) to
+  // (79, 39), and that of 1 pixel in 40 × 20 from its first pixel to its last:
   const lines = new Movie(readTestMovie('lines'))
-  const [down, up] = lines.score.frames[0].sprites.map(sprite =>
+  const [down, up, thin] = lines.score.frames[0].sprites.map(sprite =>
     getSpriteShape(lines, sprite)
   )
   assert.deepEqual(down, {
@@ -118,6 +119,10 @@ test('draws lines from corner to corner of their rect', () => {
   assert.deepEqual(up, {
     tag: 'line',
     geometry: { x1: 1, y1: 39, x2: 79, y2: 1 }
+  })
+  assert.deepEqual(thin, {
+    tag: 'line',
+    geometry: { x1: 0.5, y1: 0.5, x2: 39.5, y2: 19.5 }
   })
 })
 
