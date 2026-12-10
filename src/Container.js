@@ -512,10 +512,12 @@ export class Container {
       // last first, as u16 major, minor, patch and build. Fcdr lists the
       // compressions used, here only zlib:
       const versions = getView(this.getFirst('VERS'))
-      const [major, minor, build] = [4, 6, 10].map(offset =>
+      const [major, minor, patch, build] = [4, 6, 8, 10].map(offset =>
         versions.getUint16(offset)
       )
-      const versionName = writeText(`${major}.${minor}#${build}`)
+      // Patches only show when there is one, as in 8.5.1:
+      const version = patch ? `${major}.${minor}.${patch}` : `${major}.${minor}`
+      const versionName = writeText(`${version}#${build}`)
       const compressions = concat([
         new Uint8Array(2),
         this.getGuidBytes(zlibCompression),

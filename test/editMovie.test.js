@@ -12,14 +12,16 @@ import {
 import { Player } from '../src/runtime/Player.js'
 import { point } from '../src/lingo/values.js'
 import { rectangleSwf } from './helpers/swf.js'
-import { readRifxTestMovie, readTestMovie } from './helpers/movies.js'
-import { readFileSync } from 'node:fs'
+import {
+  readRifxTestMovie,
+  readTestMovie,
+  readTestShockwave
+} from './helpers/movies.js'
 import {
   getView,
   readListItems,
   readPascalString
 } from '../src/bytes.js'
-import { historyShockwave, playgroundShockwave, readMovie } from './corpus.js'
 
 // A bitmap of the same name but another size in both movies:
 function findChangedBitmap(target, source) {
@@ -38,8 +40,8 @@ function findChangedBitmap(target, source) {
 }
 
 test('copies members from another movie', async () => {
-  const target = new Movie(readMovie('legoEps'))
-  const source = new Movie(readMovie('legoProjector'))
+  const target = new Movie(readTestMovie('basic'))
+  const source = new Movie(readTestMovie('score'))
   const name = findChangedBitmap(target, source)
   const movie = new Movie(await copyMembers(target, source, [name]))
   const copied = movie.members.find(member => member.name === name)
@@ -57,14 +59,10 @@ test('copies members from another movie', async () => {
     decodeBitmap(source, original).rgba
   )
   // Everything else stays as it was:
-  const other = target.members.find(
-    member => member.type === 'bitmap' && member.name !== name
-  )
   assert.deepEqual(
-    decodeBitmap(movie, movie.getMember(other.slot, other.castLib)).rgba,
-    decodeBitmap(target, other).rgba
+    movie.members.filter(member => member !== copied),
+    target.members.filter(member => member.name !== name)
   )
-  assert.equal(movie.members.length, target.members.length)
 })
 
 test('refuses members it cannot copy', async () => {
@@ -166,27 +164,23 @@ test('replaces bitmaps with Flash movies', async () => {
 })
 
 test('replaces Flash movies in Shockwave movies', async () => {
-  // XFIR and RIFX, with the mail window's movie outside the initial load
-  // segment:
-  for (const file of [historyShockwave, playgroundShockwave]) {
-    const target = new Movie(new Uint8Array(readFileSync(file)))
-    const window = target.members.find(member => member.name === 'mail window')
-    const movie = new Movie(
-      await replaceMember(target, 'mail window', rectangleSwf)
-    )
-    const flash = movie.getMember(window.slot, window.castLib)
-    assert.deepEqual(flash.swf, rectangleSwf)
-    assert.deepEqual(
-      movie.members.filter(member => member !== flash),
-      target.members.filter(member => member.index !== window.index)
-    )
-  }
+  // With the Flash movie outside the initial load segment, as Director 8.5
+  // publishes media:
+  const target = new Movie(readTestShockwave('player'))
+  const fixed = target.members.find(member => member.name === 'fixed')
+  const movie = new Movie(await replaceMember(target, 'fixed', rectangleSwf))
+  const flash = movie.getMember(fixed.slot, fixed.castLib)
+  assert.deepEqual(flash.swf, rectangleSwf)
+  assert.deepEqual(
+    movie.members.filter(member => member !== flash),
+    target.members.filter(member => member.index !== fixed.index)
+  )
 })
 
 test('replaces bitmaps in Shockwave movies', async () => {
   // Their members sit in the initial load segment, and their media changes
   // its tag:
-  const target = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const target = new Movie(readTestShockwave('player'))
   const bitmap = target.members.find(
     member => member.type === 'bitmap' && member.width
   )
@@ -260,9 +254,9 @@ test('refuses members it cannot add', async () => {
     () => addMember(target, 'script', 'on startMovie\rend'),
     /^Error: Unable to add 'script': only Flash movies can be added\.$/
   )
-  const shockwave = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const shockwave = new Movie(readTestShockwave('player'))
   await assert.rejects(
-    () => addMember(shockwave, 'rectangle', rectangleSwf),
+    () => addMember(shockwave, 'square', rectangleSwf),
     /^Error: Unable to add members to Shockwave movies\.$/
   )
 })
@@ -310,7 +304,7 @@ test('empties movies', async () => {
 })
 
 test('refuses to empty Shockwave movies', () => {
-  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const movie = new Movie(readTestShockwave('player'))
   assert.throws(
     () => emptyMovie(movie),
     /^Error: Unable to rewrite Shockwave movies\.$/

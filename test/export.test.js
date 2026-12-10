@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Movie } from '../src/Movie.js'
 import { exportMovie } from '../src/export.js'
-import { playgroundShockwave } from './corpus.js'
-import { readTestMovie } from './helpers/movies.js'
+import { readTestMovie, readTestShockwave } from './helpers/movies.js'
 import { readPng } from './helpers/readPng.js'
 
 test('exports media when a script does not compile', async t => {
@@ -117,12 +116,13 @@ test('exports the score', async t => {
 test('exports the MP3 sounds of Shockwave movies', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'restage-'))
   t.after(() => rmSync(directory, { recursive: true }))
-  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  // Director 8.5 compressed the player movie's two sounds to MP3:
+  const movie = new Movie(readTestShockwave('player'))
   await exportMovie(movie, directory)
   const files = readdirSync(directory, { recursive: true }).filter(file =>
     file.endsWith('.mp3')
   )
-  assert.equal(files.length, 4)
+  assert.equal(files.length, 2)
   // Each starts with an MPEG audio frame:
   for (const file of files) {
     const [first, second] = readFileSync(join(directory, file))

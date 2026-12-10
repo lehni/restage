@@ -1,19 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Container } from '../src/Container.js'
 import { Movie } from '../src/Movie.js'
 import { getView } from '../src/bytes.js'
 import { inflate } from '../src/inflate.js'
 import { publishMovie } from '../src/editMovie.js'
 import {
-  corpus,
-  legoShockwavePublished,
-  readMovie,
-  rubikMx2004Published,
-  rubikPublished
-} from './corpus.js'
-import { readRifxTestMovie, readTestMovie } from './helpers/movies.js'
+  readRifxTestMovie,
+  readTestMovie,
+  readTestShockwave
+} from './helpers/movies.js'
 
 test('reads XFIR', () => {
   const container = new Container(readTestMovie('basic'))
@@ -269,57 +265,55 @@ test('plays published movies', async () => {
 })
 
 test('publishes movies as Director did', async () => {
-  // The resources, and the initial load segment in Director's order:
-  const director = new Container(
-    new Uint8Array(readFileSync(legoShockwavePublished))
-  )
+  // The resources, and the initial load segment in Director 8.5's order:
+  const director = new Container(readTestShockwave('player'))
   const published = new Container(
-    await publishMovie(new Movie(readMovie('legoShockwave')))
+    await publishMovie(new Movie(readTestMovie('player')))
   )
   assert.deepEqual(
     published.afterburner.segmentIds,
     director.afterburner.segmentIds
   )
-  assert.deepEqual(
-    getTags(published, director.resources.length),
-    getTags(director, director.resources.length)
-  )
+  // Director compresses sounds with SWA, which turns their sndH and sndS into
+  // snd, and the default font map with its Fontmap compression, to its length.
+  // Restage keeps them as they are:
+  const isCompressed = ({ tag }) => ['snd ', 'FXmp'].includes(tag)
   for (const [index, resource] of director.resources.entries()) {
-    if (resource && resource.tag !== 'ILS ' && resource.tag !== 'CASt') {
-      assert.deepEqual(published.getPayload(index), resource.payload)
+    if (resource && !['ILS ', 'CASt'].includes(resource.tag)) {
+      if (isCompressed(resource)) {
+        assert.equal(published.resources[index].tag, resource.tag)
+      } else {
+        assert.deepEqual(published.getPayload(index), resource.payload)
+      }
     }
   }
-  // Director also leaves out the members' edit info, which nothing reads:
-  assert.deepEqual(
-    new Movie(published.bytes).members,
-    new Movie(director.bytes).members
-  )
-  // Fver and Fcdr, by Director 8 and MX 2004:
-  for (const [key, file] of [
-    ['rubik', rubikPublished],
-    ['rubikMx2004', rubikMx2004Published]
-  ]) {
-    // The Fver section, and the Fcdr section inflated:
-    const getHead = bytes => {
-      let offset = 12
-      const [versions, compressions] = ['Fver', 'Fcdr'].map(() => {
-        let length = 0
-        let byte
-        let position = offset + 4
-        do {
-          byte = bytes[position++]
-          length = length * 128 + (byte & 127)
-        } while (byte & 128)
-        offset = position + length
-        return bytes.subarray(position, offset)
-      })
-      return [versions, inflate(compressions)]
-    }
-    assert.deepEqual(
-      getHead(await publishMovie(new Movie(readMovie(key)))),
-      getHead(new Uint8Array(readFileSync(file))),
-      corpus[key]
+  // Fver, and Fcdr inflated, by Directors 8, 8.5 and MX 2004:
+  const getHead = bytes => {
+    let offset = 12
+    const [versions, compressions] = ['Fver', 'Fcdr'].map(() => {
+      let length = 0
+      let byte
+      let position = offset + 4
+      do {
+        byte = bytes[position++]
+        length = length * 128 + (byte & 127)
+      } while (byte & 128)
+      offset = position + length
+      return bytes.subarray(position, offset)
+    })
+    return [versions, inflate(compressions)]
+  }
+  for (const name of ['scripts-8', 'player', 'scripts-mx']) {
+    const [versions, compressions] = getHead(
+      await publishMovie(new Movie(readTestMovie(name)))
     )
+    const [directorVersions, directorCompressions] = getHead(
+      readTestShockwave(name)
+    )
+    assert.deepEqual(versions, directorVersions, name)
+    if (name !== 'player') {
+      assert.deepEqual(compressions, directorCompressions, name)
+    }
   }
 })
 

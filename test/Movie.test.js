@@ -1,25 +1,14 @@
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Movie } from '../src/Movie.js'
 import { parseScript } from '../src/lingo/parse.js'
-import {
-  historyShockwave,
-  playgroundShockwave,
-  readMovie,
-  rubik3d2
-} from './corpus.js'
+import { normalize } from './helpers/lingo.js'
 import {
   readRifxTestMovie,
   readTestMovie,
+  readTestShockwave,
   testMovieNames
 } from './helpers/movies.js'
-
-const movies = {}
-
-function getMovie(key) {
-  return (movies[key] ||= new Movie(readMovie(key)))
-}
 
 function getMemberByName(movie, name) {
   return movie.members.find(member => member.name === name)
@@ -197,9 +186,7 @@ test('reads the frame rate', () => {
 })
 
 test('leaves out what Shockwave movies drop, as thumbnails', () => {
-  const { container } = new Movie(
-    new Uint8Array(readFileSync(playgroundShockwave))
-  )
+  const { container } = new Movie(readTestShockwave('player'))
   for (const children of container.childrenByOwner.values()) {
     for (const { index } of children) {
       assert.ok(container.resources[index], index)
@@ -208,42 +195,54 @@ test('leaves out what Shockwave movies drop, as thumbnails', () => {
 })
 
 test('decompiles the scripts of Shockwave movies', () => {
-  // The published history is older than its source, which added to some
-  // handlers since, so they only share their names:
-  const getHandlerNames = ({ source }) =>
-    parseScript(source).handlers.map(({ name }) => name.toLowerCase())
-  const movie = new Movie(new Uint8Array(readFileSync(historyShockwave)))
-  const scripts = getMovie('history').members.filter(
-    ({ type }) => type === 'script'
-  )
-  for (const script of scripts) {
-    const member = movie.members.find(({ name }) => name === script.name)
-    assert.deepEqual(getHandlerNames(member), getHandlerNames(script))
-  }
-})
-
-test('runs the compiled form of sources that do not parse', () => {
-  const movie = new Movie(new Uint8Array(readFileSync(rubik3d2)))
-  for (const member of movie.members) {
-    if (member.type === 'script') {
-      assert.doesNotThrow(() => parseScript(member.source), member.name)
+  const movie = new Movie(readTestShockwave('player'))
+  const original = new Movie(readTestMovie('player'))
+  for (const script of original.members) {
+    if (script.type === 'script') {
+      const member = movie.members.find(({ name }) => name === script.name)
+      assert.deepEqual(
+        normalize(parseScript(member.source).handlers),
+        normalize(parseScript(script.source).handlers),
+        script.name
+      )
     }
   }
 })
 
+test('runs the compiled form of sources that do not parse', () => {
+  // Director compiles a stray parenthesis after a loop's condition:
+  const [member] = new Movie(readTestMovie('lenient')).members
+  assert.equal(
+    member.source,
+    [
+      'on count n',
+      '  i = 0',
+      '  repeat while i < n',
+      '    i = i + 1',
+      '  end repeat',
+      '  return i',
+      'end',
+      ''
+    ].join('\n')
+  )
+})
+
 test('reads Shockwave movies', () => {
-  const movie = new Movie(new Uint8Array(readFileSync(historyShockwave)))
   const getNames = ({ members }) =>
     members.map(({ name, type }) => [name, type])
-  assert.deepEqual(getNames(movie), getNames(getMovie('history')))
+  assert.deepEqual(
+    getNames(new Movie(readTestShockwave('player'))),
+    getNames(new Movie(readTestMovie('player')))
+  )
 })
 
 test('reads the compressed sounds of Shockwave movies', () => {
-  const movie = new Movie(new Uint8Array(readFileSync(playgroundShockwave)))
+  const movie = new Movie(readTestShockwave('player'))
   const sounds = movie.members.filter(({ type }) => type === 'sound')
-  assert.equal(sounds.length, 4)
+  assert.equal(sounds.length, 2)
   for (const { mp3 } of sounds) {
-    // Each starts with an MPEG-1 Layer III frame:
-    assert.deepEqual([...mp3.subarray(0, 2)], [0xff, 0xfb])
+    // Each starts with an MPEG-2 Layer III frame, as Director 8.5 compresses
+    // sounds of 22050 Hz:
+    assert.deepEqual([...mp3.subarray(0, 2)], [0xff, 0xf3])
   }
 })

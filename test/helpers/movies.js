@@ -19,6 +19,13 @@ export function readTestMovie(name) {
   )
 }
 
+// The Shockwave movies Director published of them:
+export function readTestShockwave(name) {
+  return new Uint8Array(
+    readFileSync(new URL(`../movies/${name}.dcr`, import.meta.url))
+  )
+}
+
 // The player movie with the form in place of its Flash rectangle, which
 // sprite 7 shows:
 export async function loadForm() {
