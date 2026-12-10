@@ -86,34 +86,57 @@ pnpm test
 pnpm lint
 ```
 
-Most tests play those works, which aren't part of this repository, and fail
-without them.
+[docs/architecture.md](docs/architecture.md) explains how the code fits
+together, and how Restage measures what Director does.
 
-`test/movies` holds movies Director 8.5 made for the tests, from Lingo: each
+The tests run on files made for them: movies that Director 8.5 made in
+`test/movies`, and Flash movies that `test/helpers/swf.js` writes. Tests that
+play the private works Restage grew from live in `test/works`, which git
+ignores, and run only where those works are.
+
+### Test movies
+
+Each movie in `test/movies` comes from a Lingo generator of the same name:
 `<name>.ls` has an `on generate` handler that creates the members and records
-the score. To make `<name>.dir` again, copy `host.dir` and `<name>.ls`, renamed
-to `generate.ls`, into a folder on the Windows machine, so the movie's file info
-holds no other path, along with the files the generator imports, as `player.ls`
-imports `sound1.wav`, `sound2.wav` and `rectangle.swf`, and with the fonts it
-records installed, as `player.ls` records Open Sans. Open `host.dir` in
-Director 8.5 and play it: it saves the result as `movie.dir` in that folder, to
-be copied back as `<name>.dir`. `casts.ls` runs in `casts-host.dir` instead:
-`host.dir` with a second internal cast named `items`, added with File > New >
-Cast. `settings.ls` runs in `settings-host.dir`: `host.dir` with a stage of
-400 × 300 in #993300, System - Mac as its palette, 200 score channels and a
-tempo of 12, set by hand, and `palette.bmp` imported with its palette.
-`score.ls`, `sprites.ls`, `texts.ls` and `lenient.ls` run in `host.dir`
-too, `sprites.ls` with `rectangle.swf`. `lines.dir` is the empty movie of
-`lines.ls`, opened in Director 8.5 with lines drawn by hand with the line
-tool, of 2 pixels from (32, 27) to (112, 67) and from (132, 67) to (212, 27),
-and of 1 pixel from (32, 107) to (72, 127), and saved. `scripts.ls` runs in the hosts of every version, so each
-compiles its scripts: `host-7.dir` in Director 7 makes `scripts-7.dir`, `host-8.dir` in
-Director 8 `scripts-8.dir`, `host.dir` in 8.5 `scripts.dir` and in MX 2004
-`scripts-mx.dir`. The hosts of 7 and 8 hold `host.ls` as their movie script,
-typed into a new movie. The `.dcr` files are what File > Publish made of
-`player.dir` in Director 8.5, `scripts-8.dir` in Director 8 and
-`scripts-mx.dir` in MX 2004, whose Publish Settings were set to Shockwave,
-which MX saves into the movie first.
+the score. To make `<name>.dir` again:
+
+1. On the Windows machine, make a new folder, so the movie's file info holds no
+   other path.
+2. Copy the host into it, with `<name>.ls` renamed to `generate.ls`, and the
+   files the generator imports.
+3. Open the host in Director 8.5, or in the version the table names, and play
+   it. It saves what the generator made as `movie.dir`, which goes back into
+   `test/movies` as `<name>.dir`.
+
+| Movie                                                    | Host                        | Needs                                    |
+| -------------------------------------------------------- | --------------------------- | ---------------------------------------- |
+| `basic`, `bitmaps`, `lenient`, `score`, `spans`, `texts` | `host.dir`                  |                                          |
+| `sprites`                                                | `host.dir`                  | `rectangle.swf`                          |
+| `player`                                                 | `host.dir`                  | `rectangle.swf`, `sound*.wav`, Open Sans |
+| `casts`                                                  | `casts-host.dir`            |                                          |
+| `settings`                                               | `settings-host.dir`         | `palette.bmp`                            |
+| `scripts`                                                | `host.dir`                  |                                          |
+| `scripts-mx`                                             | `host.dir`, in MX 2004      |                                          |
+| `scripts-8`                                              | `host-8.dir`, in Director 8 |                                          |
+| `scripts-7`                                              | `host-7.dir`, in Director 7 |                                          |
+
+Open Sans has to be installed, as `player.ls` sets it as a font. Some hosts
+were set up by hand. `casts-host.dir` is `host.dir` with a second internal cast
+named `items`, added with File > New > Cast. `settings-host.dir`
+is `host.dir` with a stage of 400 × 300 in #993300, System - Mac as its
+palette, 200 score channels and a tempo of 12, and `palette.bmp` imported with
+its palette. `host-7.dir` and `host-8.dir` are new movies with `host.ls` typed
+in as their movie script.
+
+`lines.dir` is drawn by hand, because lines that Lingo makes draw nothing in
+Director 8.5. It is the empty movie of `lines.ls`, opened in Director 8.5, with
+three lines drawn with the line tool and saved: of 2 pixels from (32, 27) to
+(112, 67) and from (132, 67) to (212, 27), and of 1 pixel from (32, 107) to
+(72, 127).
+
+The `.dcr` files are what File > Publish made of `player.dir` in Director 8.5,
+`scripts-8.dir` in Director 8 and `scripts-mx.dir` in MX 2004, with Publish
+Settings set to Shockwave, which MX saves into the movie first.
 
 ## License
 
