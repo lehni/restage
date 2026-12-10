@@ -167,7 +167,8 @@ export class Score {
       script: (
         script && { member: script, span: readSpan(view.getUint32(4), 0) }
       ),
-      tempo: view.getUint8(54),
+      // The tempo channel starts with its span:
+      tempo: view.getUint8(53),
       transition: readMemberRef(view, 96),
       sounds: [readMemberRef(view, 192), readMemberRef(view, 144)],
       // Built-in palettes have negative ids, stored as they are:

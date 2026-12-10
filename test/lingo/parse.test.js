@@ -517,8 +517,8 @@ test('parses every script', () => {
   for (const source of sources) {
     handlers += parseScript(source).handlers.length
   }
-  assert.equal(sources.size, 21)
-  assert.equal(handlers, 53)
+  assert.equal(sources.size, 22)
+  assert.equal(handlers, 54)
 })
 
 test('nests else like Director indents it', () => {
