@@ -1,25 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Movie } from '../src/Movie.js'
 import { FlashMovie } from '../src/runtime/FlashMovie.js'
-import { readFileSync } from 'node:fs'
 import {
-  fontwatch,
-  libraryEditor,
-  libraryItem,
-  readMovie
-} from './corpus.js'
-
-const playground = new Movie(readMovie('playground'))
-
-function createFlash(name) {
-  return new FlashMovie(
-    playground.members.find(member => member.name === name).swf
-  )
-}
+  cellsSwf,
+  chooserSwf,
+  clipsSwf,
+  consoleSwf,
+  dateSwf,
+  loaderSwf,
+  maskSwf,
+  messageSwf,
+  rectangleSwf
+} from './helpers/swf.js'
 
 test('places the first frame', () => {
-  const { root } = createFlash('console')
+  const { root } = new FlashMovie(consoleSwf)
   assert.equal(root.frame, 1)
   assert.deepEqual(
     [...root.items.values()].map(({ character }) => character.type),
@@ -28,7 +23,7 @@ test('places the first frame', () => {
 })
 
 test('plays nested clips on their own timelines', () => {
-  const flash = createFlash('color chooser')
+  const flash = new FlashMovie(chooserSwf)
   const clips = [...flash.root.items.values()].filter(({ clip }) => clip)
   assert.ok(clips.length > 0)
   for (const { clip } of clips) {
@@ -38,7 +33,7 @@ test('plays nested clips on their own timelines', () => {
 })
 
 test('keeps variables on clips, by path', () => {
-  const flash = createFlash('color chooser')
+  const flash = new FlashMovie(chooserSwf)
   const { root } = flash
   const { name, clip } = [...root.items.values()].find(item => item.name)
   root.setVariable('text', 'hello')
@@ -52,13 +47,13 @@ test('keeps variables on clips, by path', () => {
 })
 
 test('reads variables whatever their case, as Flash 4 does', () => {
-  const { root } = createFlash('color chooser')
+  const { root } = new FlashMovie(chooserSwf)
   root.setVariable('xScale', 0.5)
   assert.equal(root.getVariable('xscale'), 0.5)
 })
 
 test('replays the display list when going back', () => {
-  const flash = createFlash('console')
+  const flash = new FlashMovie(consoleSwf)
   const { root } = flash
   root.enterFrame(root.frameCount)
   root.enterFrame(1)
@@ -66,14 +61,11 @@ test('replays the display list when going back', () => {
 })
 
 test('places items anew when going back, as their first frame has them', () => {
-  const { root } = createFlash('draw window')
+  const { root } = new FlashMovie(clipsSwf)
   const width = root.getClip('width')
-  // The width menu's arrows turn white while it's open, and black again when
-  // it goes back to its first frame to close:
+  // The arrow turns white on frame 4, and black again on frame 1:
   const getArrowColors = () =>
-    [...width.items.values()]
-      .filter(({ id }) => id === 20)
-      .map(({ colorTransform }) => colorTransform)
+    [...width.items.values()].map(({ colorTransform }) => colorTransform)
   const colors = getArrowColors()
   width.enterFrame(4)
   assert.notDeepEqual(getArrowColors(), colors)
@@ -82,17 +74,17 @@ test('places items anew when going back, as their first frame has them', () => {
 })
 
 test('keeps the transform of the depth when a move replaces its character', () => {
-  // The font menu's display shows each font as its own text, moved in place:
-  const flash = createFlash('text window')
-  const display = flash.root.getClip('font/disp')
+  // The display moves a bar into the place of its square:
+  const flash = new FlashMovie(clipsSwf)
+  const display = flash.root.getClip('display')
   const { matrix } = display.items.get(1)
   display.goToFrame(2)
-  assert.equal(display.items.get(1).id, 8)
+  assert.equal(display.items.get(1).id, 4)
   assert.deepEqual(display.items.get(1).matrix, matrix)
 })
 
 test('keeps clips and what scripts did to them when going back', () => {
-  const flash = createFlash('color chooser')
+  const flash = new FlashMovie(chooserSwf)
   const { root } = flash
   const { name, clip } = [...root.items.values()].find(item => item.name)
   clip.setVariable('value', 42)
@@ -107,8 +99,7 @@ test('keeps clips and what scripts did to them when going back', () => {
 })
 
 test('types into the input field it focuses', () => {
-  const flash = createFlash('message window')
-  // The message field, placed at (13.4, 27):
+  const flash = new FlashMovie(messageSwf)
   flash.updateMouse([50, 40], true)
   flash.updateMouse([50, 40], false)
   for (const key of 'hi!\b?') {
@@ -123,7 +114,7 @@ test('types into the input field it focuses', () => {
 })
 
 test('types only what the embedded font of the field has', () => {
-  const flash = createFlash('message window')
+  const flash = new FlashMovie(messageSwf)
   flash.updateMouse([50, 40], true)
   flash.updateMouse([50, 40], false)
   // Its font has no capitals, which type as small letters, and no 'ß':
@@ -134,7 +125,7 @@ test('types only what the embedded font of the field has', () => {
 })
 
 test('edits its focused field at the caret and the selection', () => {
-  const flash = createFlash('message window')
+  const flash = new FlashMovie(messageSwf)
   const { root } = flash
   const type = (keys, modifiers) => {
     for (const key of keys) {
@@ -143,12 +134,12 @@ test('edits its focused field at the caret and the selection', () => {
   }
   root.setVariable('message', 'hello')
   // A click at the field's left edge puts the caret before the text:
-  flash.updateMouse([15, 40], true)
-  flash.updateMouse([15, 40], false)
+  flash.updateMouse([11, 40], true)
+  flash.updateMouse([11, 40], false)
   type('x')
   assert.equal(root.getVariable('message'), 'xhello')
   // A drag to its right selects all of it:
-  flash.updateMouse([15, 40], true)
+  flash.updateMouse([11, 40], true)
   flash.updateMouse([150, 40], true)
   flash.updateMouse([150, 40], false)
   assert.equal(flash.getSelectedText(), 'xhello')
@@ -162,10 +153,7 @@ test('edits its focused field at the caret and the selection', () => {
 })
 
 test('tabs to the next input field and selects its text', () => {
-  const history = new Movie(readMovie('history'))
-  const flash = new FlashMovie(
-    history.members.find(member => member.name === 'date input').swf
-  )
+  const flash = new FlashMovie(dateSwf)
   const { root } = flash
   root.setVariable('m', '12')
   root.setVariable('mm', '30')
@@ -184,15 +172,15 @@ test('tabs to the next input field and selects its text', () => {
 })
 
 test('keeps masks out of hits', () => {
-  // Vectorama's text items mask their text, which fills 48 pixels across:
-  const flash = createFlash('-3')
+  // The square masks the bar, which fills 48 pixels across:
+  const flash = new FlashMovie(maskSwf)
   assert.equal(flash.root.items.get(1).clipDepth, 3)
   assert.equal(flash.hitTest(20, 10), true)
   assert.equal(flash.hitTest(100, 100), false)
 })
 
 test('goes to frames and labels, playing or stopped', () => {
-  const flash = createFlash('console')
+  const flash = new FlashMovie(consoleSwf)
   flash.stop()
   flash.goToFrame(3)
   flash.update(0)
@@ -202,7 +190,7 @@ test('goes to frames and labels, playing or stopped', () => {
   flash.update(1000 + 1000 / flash.movie.frameRate)
   assert.equal(flash.root.frame, 4)
   // Labels name frames in clips:
-  const chooser = createFlash('color chooser')
+  const chooser = new FlashMovie(chooserSwf)
   const { clip } = [...chooser.root.items.values()].find(
     ({ clip }) =>
       clip?.timeline.frames.some(({ label }) => label === 'setColor')
@@ -212,14 +200,14 @@ test('goes to frames and labels, playing or stopped', () => {
 })
 
 test('counts changes, to draw them again', () => {
-  const flash = createFlash('console')
+  const flash = new FlashMovie(consoleSwf)
   const { version } = flash
   flash.root.setVariable('text', 'hello')
   assert.ok(flash.version > version)
 })
 
 test('sets properties of named clips', () => {
-  const flash = createFlash('color chooser')
+  const flash = new FlashMovie(chooserSwf)
   const { name, clip } = [...flash.root.items.values()].find(item => item.name)
   flash.setProperty(name, 'scaleX', 50)
   flash.setProperty(name, 'visible', false)
@@ -234,43 +222,45 @@ test('sets properties of named clips', () => {
 })
 
 test('shows the first frame of the clips it places until the next frame', () => {
-  // Casino Fontwatch places its cells on its second frame. Their next frames
-  // show them without their buttons, which only the corners keep:
-  const flash = new FlashMovie(new Uint8Array(readFileSync(fontwatch)))
+  // The movie places its cell on its second frame, which removes its button
+  // on its own second frame:
+  const flash = new FlashMovie(cellsSwf)
+  const frameTime = 1000 / flash.movie.frameRate
   flash.update(0)
-  flash.update(1000)
-  // The ten cells and the button beside them:
-  assert.equal(flash.root.getButtons().length, 11)
+  flash.update(frameTime * 1.5)
+  assert.equal(flash.root.getButtons().length, 1)
+  flash.update(frameTime * 2.5)
+  assert.equal(flash.root.getButtons().length, 0)
 })
 
 test('runs the actions of the frames it shows', () => {
-  const flash = createFlash('console')
+  const flash = new FlashMovie(consoleSwf)
   flash.goToFrame(2)
   flash.root.setVariable('text', 'hello')
   flash.goToFrame(1)
   assert.equal(flash.root.getVariable('output'), 'hello')
   // Frame 3 shows the cursor, frame 5 loops back to 1:
   flash.goToFrame(3)
-  assert.equal(flash.root.getVariable('output'), 'hello¯')
+  assert.equal(flash.root.getVariable('output'), 'hello_')
   flash.goToFrame(5)
   assert.equal(flash.root.frame, 1)
 })
 
 test(`doesn't run the actions of frames again when staying on them`, () => {
-  const flash = createFlash('console')
+  const flash = new FlashMovie(consoleSwf)
   flash.root.setVariable('output', 'hello')
   flash.goToFrame(1)
   assert.equal(flash.root.getVariable('output'), 'hello')
 })
 
 test('calls frames of named clips and sends getURL() on', () => {
-  const flash = createFlash('color chooser')
+  const flash = new FlashMovie(chooserSwf)
   flash.update(0)
   for (let time = 0; time < 1000; time += 50) {
     flash.update(time)
   }
   assert.ok(flash.urlRequests.length > 0)
-  assert.match(flash.urlRequests[0].url, /^lingo: global gColorChooser/)
+  assert.equal(flash.urlRequests[0].url, 'lingo: setColor()')
 })
 
 // A point on a button, by its character:
@@ -287,23 +277,19 @@ function findButtonPoint(flash, id) {
 }
 
 test(`skips the timeline actions sent to targets it can't find`, () => {
-  // The font menu sends frame 1 to its item under the mouse, which is none
-  // outside the menu. Flash skips that, so the menu doesn't loop:
-  const flash = createFlash('text window')
-  flash.update(0)
-  flash.updateMouse([60, 40], true)
+  // The menu sends frame 1 to a missing clip. Flash skips that, so the menu
+  // doesn't go back:
+  const flash = new FlashMovie(clipsSwf)
   for (let time = 0; time < 500; time += 50) {
     flash.update(time)
   }
-  const font = flash.root.getClip('font')
-  assert.equal(font.frame, 3)
-  assert.equal(font.getVariable('i'), 0)
+  assert.equal(flash.root.getClip('menu').frame, 3)
 })
 
 test('runs button actions on release', () => {
   // The colour chooser's red swatch:
-  const flash = createFlash('color chooser')
-  const point = findButtonPoint(flash, 9)
+  const flash = new FlashMovie(chooserSwf)
+  const point = findButtonPoint(flash, 2)
   const picker = flash.root.getClip('picker')
   const getColor = () => ['r', 'g', 'b'].map(name => picker.getVariable(name))
   picker.setVariable('r', '0')
@@ -315,8 +301,8 @@ test('runs button actions on release', () => {
 })
 
 test('shows the states of buttons under the mouse', () => {
-  const flash = createFlash('color chooser')
-  const point = findButtonPoint(flash, 9)
+  const flash = new FlashMovie(chooserSwf)
+  const point = findButtonPoint(flash, 2)
   const { item } = flash.getButtonAt(...point)
   assert.equal(item.buttonState, 'up')
   flash.updateMouse(point, false)
@@ -328,9 +314,9 @@ test('shows the states of buttons under the mouse', () => {
 })
 
 test('drags clips while their button is pressed', () => {
-  // The colour chooser's field drags its mouse position clip:
-  const flash = createFlash('color chooser')
-  const [x, y] = findButtonPoint(flash, 26)
+  // The colour chooser's pad drags its mouse position clip:
+  const flash = new FlashMovie(chooserSwf)
+  const [x, y] = findButtonPoint(flash, 4)
   const dragged = flash.getButtonAt(x, y).clip.getClip('../mousepos')
   flash.updateMouse([x, y], false)
   flash.updateMouse([x, y], true)
@@ -340,15 +326,15 @@ test('drags clips while their button is pressed', () => {
 
 test('runs the actions of buttons for their keys', () => {
   // Enter sends the message window's message:
-  const flash = createFlash('message window')
+  const flash = new FlashMovie(messageSwf)
   flash.pressKey(13)
-  assert.match(flash.urlRequests[0]?.url ?? '', /gMessageWindow\.send\(\)/)
+  assert.equal(flash.urlRequests[0]?.url, 'lingo: send()')
 })
 
 test('starts the sprites of button states when they show', () => {
-  // The draw window frames the pressed tool:
-  const flash = createFlash('draw window')
-  const point = findButtonPoint(flash, 9)
+  // The tool's down state frames it:
+  const flash = new FlashMovie(clipsSwf)
+  const point = findButtonPoint(flash, 11)
   const { clip } = flash.getButtonAt(...point)
   flash.updateMouse(point, false)
   flash.updateMouse(point, true)
@@ -359,21 +345,21 @@ test('starts the sprites of button states when they show', () => {
   )
 })
 
-// The library editor gets the item's URL and settings in its own URL, and loads
-// the item into its clip 'item/item':
-function createEditor({ scale = '0.5' } = {}) {
-  const item = readFileSync(libraryItem).toString('base64')
-  return new FlashMovie(new Uint8Array(readFileSync(libraryEditor)), {
+// The loader gets the URL of the movie it loads and its scale in its own URL:
+function createLoader({ scale = '0.5' } = {}) {
+  const item = Buffer.from(rectangleSwf).toString('base64')
+  return new FlashMovie(loaderSwf, {
     variables: new URLSearchParams({
       url: `data:application/x-shockwave-flash;base64,${item}`,
-      position: '2',
-      scale,
-      regH: '133',
-      regV: '146',
-      colored: 'true',
-      published: 'false'
+      scale
     })
   })
+}
+
+// Play the loader's second frame, which loads the item:
+function startLoading(flash) {
+  flash.update(0)
+  flash.update(1500 / flash.movie.frameRate)
 }
 
 // Play until a condition holds, while loads finish in the background:
@@ -386,63 +372,58 @@ async function playUntil(flash, isDone) {
 }
 
 test('takes variables from its URL', () => {
-  const flash = createEditor()
-  assert.deepEqual(
-    [flash.root.getVariable('scale'), flash.root.getVariable('regH')],
-    ['0.5', '133']
-  )
+  const flash = createLoader()
+  assert.equal(flash.root.getVariable('scale'), '0.5')
 })
 
 test('loads movies into clips, which are empty until they arrive', async () => {
-  const flash = createEditor()
+  const flash = createLoader()
   const clip = flash.root.getClip('item/item')
+  startLoading(flash)
   assert.equal(clip.getProperty('framesLoaded'), 0)
   await playUntil(flash, () => clip.getProperty('framesLoaded') > 0)
-  // The clip shows the item's drawing, from the item's own movie:
+  // The clip shows the rectangle, from the rectangle's own movie:
   assert.notEqual(clip.movie, flash.movie)
-  const [{ clip: drawing }] = clip.items.values()
-  assert.equal(drawing.movie, clip.movie)
+  assert.deepEqual(
+    [...clip.items.values()].map(({ character }) => character.type),
+    ['shape']
+  )
 })
 
 test('measures clips by what they show', async () => {
-  const flash = createEditor()
+  const flash = createLoader()
   const clip = flash.root.getClip('item/item')
+  startLoading(flash)
   await playUntil(flash, () => clip.getProperty('framesLoaded') > 0)
-  // The item is 266.7 × 292.95 pixels, as its file's rect says:
   assert.deepEqual(
-    ['width', 'height'].map(name => Math.round(clip.getProperty(name))),
-    [267, 293]
-  )
-  // The editor fits it into its 200 pixels and scales it by the item's scale:
-  await playUntil(
-    flash,
-    () => flash.root.getVariable('initScale') !== undefined
-  )
-  const scale = 200 / 292.95 * 0.5 * 100
-  assert.ok(
-    Math.abs(flash.root.getClip('item').getProperty('scaleX') - scale) < 0.5
+    ['width', 'height'].map(name => clip.getProperty(name)),
+    [20, 10]
   )
 })
 
-test('selects all with Command-A, also in fields without the letter', async () => {
-  // The scale field's font only has digits and a few letters, not 'a':
-  const flash = createEditor({ scale: '0.75' })
-  await playUntil(flash, () => flash.getFieldAt(50, 215))
-  flash.updateMouse([50, 215], true)
-  flash.updateMouse([50, 215], false)
+test('selects all with Command-A, also in fields without the letter', () => {
+  // The scale field's font only has digits and '.', not 'a':
+  const flash = createLoader({ scale: '0.75' })
+  flash.updateMouse([20, 40], true)
+  flash.updateMouse([20, 40], false)
   flash.typeKey('a', { commandDown: true })
   assert.equal(flash.getSelectedText(), '0.75')
 })
 
-test('stops clips that go to frames, unless they play on', async () => {
-  // The editor's delete box goes to its 'false' frame and stays there:
-  const flash = createEditor()
-  const getClip = () => flash.root.getClip('delete')
-  await playUntil(flash, () => getClip()?.getVariable('value') === 'false')
-  const clip = getClip()
-  const { frame } = clip
-  for (let i = 1; i <= 20; i++) {
-    flash.update(10000 + i * 1000 / flash.movie.frameRate)
-  }
-  assert.deepEqual([clip.frame, clip.getVariable('value')], [frame, 'false'])
+test('stops clips that go to frames, unless they play on', () => {
+  // The delete box goes to its 'false' frame and stays there, as toggle goes
+  // to its frame two and plays on:
+  const flash = createLoader()
+  const deleteBox = flash.root.getClip('delete')
+  const toggle = flash.root.getClip('toggle')
+  assert.deepEqual(
+    [deleteBox.frame, deleteBox.getVariable('value'), toggle.frame],
+    [2, 'false', 2]
+  )
+  flash.update(0)
+  flash.update(1500 / flash.movie.frameRate)
+  assert.deepEqual(
+    [deleteBox.frame, deleteBox.getVariable('value'), toggle.frame],
+    [2, 'false', 3]
+  )
 })
