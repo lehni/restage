@@ -104,6 +104,23 @@ test(`fills a shape sprite's rectangle with its lines`, () => {
   })
 })
 
+test('draws lines from corner to corner of their rect', () => {
+  // Director 8.5 draws the lines of 2 pixels drawn by hand in 80 × 40 from
+  // (1, 1) to (79, 39), down and up by their direction:
+  const lines = new Movie(readTestMovie('lines'))
+  const [down, up] = lines.score.frames[0].sprites.map(sprite =>
+    getSpriteShape(lines, sprite)
+  )
+  assert.deepEqual(down, {
+    tag: 'line',
+    geometry: { x1: 1, y1: 1, x2: 79, y2: 39 }
+  })
+  assert.deepEqual(up, {
+    tag: 'line',
+    geometry: { x1: 1, y1: 39, x2: 79, y2: 1 }
+  })
+})
+
 test('draws nothing for shape sprites of no size', () => {
   // Lingo drags frames open from rect(loc, loc):
   const frame = { ...getSprite(8), width: 0, height: 0 }
