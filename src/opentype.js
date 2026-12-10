@@ -4,7 +4,10 @@
 
 // Write a font as readFont() returns it, its glyphs by character code. Codes
 // become Unicode code points as they are, Latin-1 as text reads them:
-export function writeFont({ unitsPerEm, ascent, descent, glyphs }, name) {
+export function writeFont(
+  { unitsPerEm, ascent, descent, lineGap, glyphs },
+  name
+) {
   const codes = [...glyphs.keys()]
     .filter(code => code > 0 && code < 0xffff)
     .sort((a, b) => a - b)
@@ -39,7 +42,8 @@ export function writeFont({ unitsPerEm, ascent, descent, glyphs }, name) {
       writer.write(4, 0, 0, 0, 0)
       writer.write(1, ...[...'    '].map(char => char.charCodeAt(0)))
       writer.write(2, 0x40, codes[0] ?? 0, codes.at(-1) ?? 0)
-      writer.write(2, ascent, -descent, 0, ascent, descent)
+      // Windows adds the line gap below the text, as Director draws it:
+      writer.write(2, ascent, -descent, lineGap, ascent, descent)
       writer.write(4, 1, 0)
       writer.write(2, 0, 0, 0, 32, 0)
     }),
@@ -52,7 +56,7 @@ export function writeFont({ unitsPerEm, ascent, descent, glyphs }, name) {
     }),
     'hhea': write(writer => {
       writer.write(4, 0x00010000)
-      writer.write(2, ascent, -descent, 0, Math.max(...widths))
+      writer.write(2, ascent, -descent, lineGap, Math.max(...widths))
       writer.write(2, box[0], 0, box[2], 1, 0, 0, 0, 0, 0, 0, 0, count)
     }),
     'hmtx': write(writer => {

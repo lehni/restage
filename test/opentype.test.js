@@ -9,6 +9,7 @@ const font = {
   unitsPerEm: 2048,
   ascent: 1900,
   descent: 500,
+  lineGap: 171,
   glyphs: new Map([
     [0, { width: 1024, commands: [] }],
     [32, { width: 600, commands: [] }],
@@ -51,6 +52,18 @@ test('writes fonts with PostScript outlines', () => {
   assert.equal(result.unitsPerEm, 2048)
   assert.equal(result.ascent, 1900)
   assert.equal(result.descent, -500)
+  // The line gap goes below the text, as Windows draws it with Director:
+  assert.equal(result.lineGap, 171)
+  assert.deepEqual(
+    [
+      result['OS/2'].typoAscender,
+      result['OS/2'].typoDescender,
+      result['OS/2'].typoLineGap,
+      result['OS/2'].winAscent,
+      result['OS/2'].winDescent
+    ],
+    [1900, -500, 171, 1900, 500]
+  )
   assert.equal(result.postscriptName, 'Test')
   assert.equal(result.numGlyphs, 4)
   assert.equal(result.glyphForCodePoint(32).advanceWidth, 600)
