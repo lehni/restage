@@ -227,19 +227,19 @@ function getTextSize(movie, member) {
 }
 
 // The box text draws in. Measured in Director 8.5, #adjust fields make it as
-// high as their text:
+// high as their text, and so do buttons, which have no other box type:
 export function getTextBox(movie, member) {
   const [left, top, right, bottom] = member.rect
   return [
     right - left,
-    isAdjustedField(member)
+    isAdjustedText(member)
       ? layoutText(member, name => movie.getFont(name)).height
       : bottom - top
   ]
 }
 
-export function isAdjustedField({ type, boxType }) {
-  return type === 'field' && boxType === 'adjust'
+export function isAdjustedText({ boxType }) {
+  return boxType === 'adjust'
 }
 
 // A shape sprite as an SVG element and its geometry within the sprite's box.

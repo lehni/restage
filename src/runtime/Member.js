@@ -21,7 +21,7 @@ import {
 import { createFilmLoop } from '../members.js'
 import { getCharLoc, layoutText, styleRuns } from '../texts.js'
 import { readSwf } from '../swf.js'
-import { isAdjustedField } from '../sprites.js'
+import { isAdjustedText } from '../sprites.js'
 import { decodeBitmap } from '../bitmaps.js'
 
 const members = new WeakMap()
@@ -168,7 +168,7 @@ export class Member {
 
   // Other box types keep the box that #adjust gave the text:
   set boxType(boxType) {
-    if (isAdjustedField(this.member)) {
+    if (isAdjustedText(this.member)) {
       this.height = this.layoutText().height
     }
     this.member.boxType = boxType.name
