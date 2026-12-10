@@ -15,7 +15,6 @@ import { getPaletteId } from '../src/palettes.js'
 import { decodeBitmap } from '../src/bitmaps.js'
 import { transformRect } from '../src/matrix.js'
 import { layoutText } from '../src/texts.js'
-import { readMovie } from './corpus.js'
 import { readTestMovie } from './helpers/movies.js'
 
 // One frame of sprites, measured in Director 8.5 with each sprite's quad and
@@ -301,15 +300,14 @@ test('colours and places Flash sprites', () => {
 })
 
 test('shows Flash members without scaling around their origin point', () => {
-  const playground = new Movie(readMovie('playground'))
   const getRect = name => {
-    const member = playground.members.find(member => member.name === name)
+    const member = movie.members.find(member => member.name === name)
     return getFlashRect(member, new FlashMovie(member.swf))
   }
-  // The message button shows 16 of its movie's 18 pixels, around (8, 8):
-  assert.deepEqual(getRect('func message'), [0, 0, 16, 16])
+  // Director 8.5 shows the member's 20 × 10 of its movie around (5, 5):
+  assert.deepEqual(getRect('centered'), [-5, 0, 15, 10])
   // Others stretch their whole movie to their rect:
-  assert.deepEqual(getRect('draw window'), [0, 0, 166, 90.5])
+  assert.deepEqual(getRect('stretched'), [0, 0, 20, 10])
 })
 
 test('fits members into their sprites by their scale mode', () => {

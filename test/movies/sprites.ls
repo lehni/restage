@@ -88,6 +88,17 @@ on generate
   handle.image = img
   handle.regPoint = point(0, 0)
   handle.centerRegPoint = TRUE
+  -- A Flash movie of 20 x 10 stretched to its rect, and one that shows as
+  -- much of it as its rect without scaling, around its point (5, 5):
+  stretched = new(#flash)
+  importFileInto stretched, the moviePath & "rectangle.swf"
+  stretched.name = "stretched"
+  centered = new(#flash)
+  importFileInto centered, the moviePath & "rectangle.swf"
+  centered.name = "centered"
+  centered.scaleMode = #noScale
+  centered.originMode = #point
+  centered.originPoint = point(5, 5)
   beginRecording
   place(1, backdrop, point(160, 0))
   sprite(1).width = 160
@@ -133,6 +144,8 @@ on generate
   sprite(18).ink = 36
   sprite(18).bgColor = rgb(240, 240, 240)
   place(19, handle, point(260, 110))
+  place(20, stretched, point(40, 220))
+  place(21, centered, point(100, 220))
   updateFrame
   endRecording
 end
