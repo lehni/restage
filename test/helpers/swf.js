@@ -617,6 +617,26 @@ export const chooserSwf = createSwf(
   ]
 )
 
+// A Flash 5 movie of 100 × 40 pixels with two buttons of 30 × 30, stopped:
+// at (5, 5) one that is red, green when the mouse is over it and blue when
+// pressed, and at (55, 5) one that is red and blue when pressed, with no over
+// state:
+export const statesSwf = createSwf(
+  [100, 40],
+  [
+    [
+      defineShape(1, [0, 0, 30, 30], solidFill([255, 0, 0])),
+      defineShape(2, [0, 0, 30, 30], solidFill([0, 255, 0])),
+      defineShape(3, [0, 0, 30, 30], solidFill([0, 0, 255])),
+      defineButton(4, [[1, 'up hit'], [2, 'over'], [3, 'down']], []),
+      defineButton(5, [[1, 'up hit'], [3, 'down']], []),
+      placeObject(1, 4, { offset: [5, 5] }),
+      placeObject(2, 5, { offset: [55, 5] }),
+      doAction(stop())
+    ]
+  ]
+)
+
 // A Flash 5 message window of 100 × 60 pixels: an input field for the
 // variable message from (10, 30) to (90, 50), in a font with small letters,
 // 'ü', '!' and '?' only, and a button that sends 'lingo: send()' on Enter:

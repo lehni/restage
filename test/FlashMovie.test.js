@@ -4,6 +4,7 @@ import { FlashMovie } from '../src/runtime/FlashMovie.js'
 import {
   cellsSwf,
   chooserSwf,
+  statesSwf,
   clipsSwf,
   consoleSwf,
   dateSwf,
@@ -311,6 +312,27 @@ test('shows the states of buttons under the mouse', () => {
   assert.equal(item.buttonState, 'down')
   flash.updateMouse(null, false)
   assert.equal(item.buttonState, 'up')
+})
+
+test('shows only the records of a button state', () => {
+  // Director 8.5 shows the over and down states, and nothing for a state
+  // without records, and the up state when the mouse leaves pressed buttons:
+  const flash = new FlashMovie(statesSwf)
+  const getShown = (point, isDown) => {
+    flash.updateMouse(point, isDown)
+    return flash.getButtonAt(...point).item.stateRecords.map(({ id }) => id)
+  }
+  assert.deepEqual(getShown([20, 20], false), [2])
+  assert.deepEqual(getShown([20, 20], true), [3])
+  flash.updateMouse([20, 20], false)
+  assert.deepEqual(getShown([70, 20], false), [])
+  assert.deepEqual(getShown([70, 20], true), [3])
+  flash.updateMouse([70, 38], true)
+  const { item } = flash.getButtonAt(70, 20)
+  assert.deepEqual(
+    item.stateRecords.map(({ id }) => id),
+    [1]
+  )
 })
 
 test('drags clips while their button is pressed', () => {

@@ -615,17 +615,15 @@ export class Clip {
     }
   }
 
-  // Buttons show the records of their state, or else of the up state. Sprites
-  // in them start anew whenever their state shows:
+  // Buttons show the records of their state, nothing in states without any.
+  // Sprites in them start anew whenever their state shows:
   setButtonState(item, state) {
     if (state !== item.buttonState) {
       const { characters } = this.movie
-      const { records } = item.character
-      const getRecords = state => records.filter(({ states }) => states[state])
       item.buttonState = state
-      item.stateRecords = getRecords(state).length
-        ? getRecords(state)
-        : getRecords('up')
+      item.stateRecords = item.character.records.filter(
+        ({ states }) => states[state]
+      )
       item.stateClips = new Map(
         item.stateRecords
           .filter(({ id }) => characters.get(id)?.type === 'sprite')
