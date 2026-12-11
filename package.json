@@ -8,6 +8,7 @@
   "engines": {
     "node": ">=26"
   },
+  "exports": "./src/serve.js",
   "bin": {
     "restage": "bin/restage.js"
   },

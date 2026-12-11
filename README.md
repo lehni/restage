@@ -38,12 +38,12 @@ Their `sw1` to `sw9` attributes reach Lingo's `externalParamValue()`. Hosts
 that the movies connect to can be pointed at other servers with `-n`, as with
 `play`.
 
-Servers of their own can do the same with `serveSite()` from `src/serve.js`,
-which answers a web `Request` with a `Response`, and asks the site for anything
-that isn't Restage's own. In a Hono app:
+Servers of their own can do the same with Restage's `serveSite()`, which
+answers a web `Request` with a `Response`, and asks the site for anything that
+isn't Restage's own. In a Hono app:
 
 ```js
-import { serveSite } from 'restage/src/serve.js'
+import { serveSite } from 'restage'
 
 app.use('/*', (c, next) =>
   serveSite(c.req.raw, async () => (await next(), c.res), {
