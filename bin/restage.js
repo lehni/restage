@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { basename, dirname, extname, join, normalize } from 'node:path'
+import { basename, dirname, extname } from 'node:path'
 import { Readable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
 import { Movie } from '../src/Movie.js'
 import {
   addMember,
@@ -22,6 +21,9 @@ const getOption = name => {
   const index = options.indexOf(name)
   return index >= 0 ? options[index + 1] : undefined
 }
+// The servers of hosts that movies name, as -n <host>=<server>:
+const getHosts = () =>
+  options.filter((option, index) => options[index - 1] === '-n')
 
 if (command === 'export' && file) {
   const directory = getOption('-o') ?? file.replace(/\.[^.]+$/, '') + '_export'
@@ -134,59 +136,26 @@ if (command === 'export' && file) {
     console.log(`\nNot loaded:\n  ${failures.join('\n  ')}`)
   }
 } else if (command === 'play' && existsSync(file ?? '')) {
-  // Serve the player and the modules it imports from this repository, and the
-  // movie under its own name, which Lingo reads as `the movieName`:
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const contentTypes = { '.html': 'text/html', '.js': 'text/javascript' }
-  const port = +(getOption('-p') ?? 8080)
-  // The page's settings, which go into its URL: the movie, the zoom, and the
-  // servers of hosts the movie names, as -n <host>=<server>:
-  const movieName = basename(file)
+  // Play the movie in Restage's page, with the files next to it, which the
+  // movie reaches by their names. The page's settings go into its URL: the
+  // movie, the zoom, and the servers of hosts the movie names:
   const settings = new URLSearchParams([
-    ['movie', movieName],
+    ['movie', `/${basename(file)}`],
     ...(getOption('-z') ? [['zoom', getOption('-z')]] : []),
-    ...options
-      .filter((option, index) => options[index - 1] === '-n')
-      .map(host => ['host', host])
+    ...getHosts().map(host => ['host', host])
   ])
-  const server = createServer((request, response) => {
-    try {
-      const url = new URL(request.url, 'http://localhost')
-      const path = normalize(decodeURIComponent(url.pathname))
-      if (path === '/' && !url.search) {
-        response.writeHead(302, { Location: `/?${settings}` })
-        response.end()
-      } else {
-        const target =
-          path === '/'
-            ? join(root, 'player/index.html')
-            : path === `/${movieName}`
-              ? file
-              : /^\/(src|player)\//.test(path)
-                ? join(root, path)
-                : null
-        const data = readFileSync(target)
-        const type = contentTypes[extname(target)] ?? 'application/octet-stream'
-        response.writeHead(200, { 'Content-Type': type })
-        response.end(data)
-      }
-    } catch {
-      response.writeHead(404)
-      response.end()
-    }
-  })
-  server.listen(port, 'localhost', () => {
-    console.log(`Playing ${file} at http://localhost:${port}`)
-  })
+  const fetchSite = serveFolder(dirname(file))
+  listen(`Playing ${file}`, async request =>
+    new URL(request.url).pathname === '/'
+      ? Response.redirect(new URL(`/restage/player/?${settings}`, request.url))
+      : serveSite(request, fetchSite)
+  )
 } else if (command === 'serve' && file) {
   // Serve an old site with Restage playing its movies, from a folder or from
   // the server it runs on, which gets the requests without their compression,
   // as fetch() would undo it but keep its header:
-  const port = +(getOption('-p') ?? 8080)
   const hosts = Object.fromEntries(
-    options
-      .filter((option, index) => options[index - 1] === '-n')
-      .map(host => host.split(/=(.*)/).slice(0, 2))
+    getHosts().map(host => host.split(/=(.*)/).slice(0, 2))
   )
   const fetchSite = /^https?:\/\//.test(file)
     ? request => {
@@ -205,30 +174,9 @@ if (command === 'export' && file) {
         )
       }
     : serveFolder(file)
-  const server = createServer(async (incoming, outgoing) => {
-    const { method, url, headers } = incoming
-    const request = new Request(new URL(url, `http://${headers.host}`), {
-      method,
-      headers: Object.entries(headers).filter(([, value]) => value != null),
-      body: ['GET', 'HEAD'].includes(method) ? null : Readable.toWeb(incoming),
-      duplex: 'half'
-    })
-    const response = await serveSite(request, fetchSite, { hosts }).catch(
-      error => {
-        console.error(error)
-        return new Response(null, { status: 502 })
-      }
-    )
-    const cookies = response.headers.getSetCookie()
-    outgoing.writeHead(response.status, {
-      ...Object.fromEntries(response.headers),
-      ...(cookies.length ? { 'Set-Cookie': cookies } : {})
-    })
-    outgoing.end(Buffer.from(await response.arrayBuffer()))
-  })
-  server.listen(port, 'localhost', () => {
-    console.log(`Serving ${file} with Restage at http://localhost:${port}`)
-  })
+  listen(`Serving ${file} with Restage`, request =>
+    serveSite(request, fetchSite, { hosts })
+  )
 } else {
   console.error(
     'Usage: restage export <movie.dir> [-o <directory>]\n' +
@@ -242,4 +190,32 @@ if (command === 'export' && file) {
     '       restage coverage <movie.dir>…'
   )
   process.exit(1)
+}
+
+// Answer Node's requests on localhost with `handle`, which takes web requests
+// and returns their responses:
+function listen(name, handle) {
+  const port = +(getOption('-p') ?? 8080)
+  const server = createServer(async (incoming, outgoing) => {
+    const { method, url, headers } = incoming
+    const request = new Request(new URL(url, `http://${headers.host}`), {
+      method,
+      headers: Object.entries(headers).filter(([, value]) => value != null),
+      body: ['GET', 'HEAD'].includes(method) ? null : Readable.toWeb(incoming),
+      duplex: 'half'
+    })
+    const response = await handle(request).catch(error => {
+      console.error(error)
+      return new Response(null, { status: 502 })
+    })
+    const cookies = response.headers.getSetCookie()
+    outgoing.writeHead(response.status, {
+      ...Object.fromEntries(response.headers),
+      ...(cookies.length ? { 'Set-Cookie': cookies } : {})
+    })
+    outgoing.end(Buffer.from(await response.arrayBuffer()))
+  })
+  server.listen(port, 'localhost', () => {
+    console.log(`${name} at http://localhost:${port}`)
+  })
 }

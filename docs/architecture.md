@@ -74,8 +74,8 @@ The `player` folder connects all this to pages. `play.js` loads a movie and
 gives the player its stage, sounds, files and network. `embed.js` finds the
 `<embed>` and `<object>` tags of an old page and plays their movies in place of
 the plugins. `windows.js` and `screen.js` reopen the page's popup windows the
-way Netscape 4 drew them on Mac OS 9. `restage play` serves `index.html` and
-`main.js` to play a single movie.
+way Netscape 4 drew them on Mac OS 9. `restage play` plays a movie in
+`index.html`, with the movies and files next to it, through `serve.js`.
 
 `src/serve.js` puts this in front of a whole site, for `restage serve` or a
 server of its own. It answers the requests that are Restage's own: its modules,

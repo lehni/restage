@@ -18,7 +18,8 @@ Restage needs Node.js 26 or newer, and has no dependencies at runtime.
 node bin/restage.js play movie.dir [-p 8080] [-z 1.5] [-n host=server]…
 ```
 
-This serves the movie at `http://localhost:8080`, zoomed by `-z`. Movies that
+This serves the movie at `http://localhost:8080`, zoomed by `-z`, along with
+the movies and files next to it, which it reaches by their names. Movies that
 connect to servers, with `getNetText()` or the Multiuser Xtra, reach each host
 given with `-n` at another server instead, e.g.
 `-n www.example.org=http://localhost:3000`.
