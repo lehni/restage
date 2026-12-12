@@ -46,11 +46,15 @@ isn't Restage's own. In a Hono app:
 ```js
 import { serveSite } from 'restage'
 
-app.use('/*', (c, next) =>
-  serveSite(c.req.raw, async () => (await next(), c.res), {
-    hosts: { 'www.example.org': 'http://localhost:3000' }
-  })
-)
+app.use('/*', async (c, next) => {
+  const fetchSite = async () => (await next(), c.res)
+  const hosts = { 'www.example.org': 'http://localhost:3000' }
+  const response = await serveSite(c.req.raw, fetchSite, { hosts })
+  // Once the site has answered, Hono only takes a new response by assignment,
+  // and keeps the site's headers unless the old one is cleared first:
+  c.res = undefined
+  c.res = response
+})
 ```
 
 ## Working with movie files
